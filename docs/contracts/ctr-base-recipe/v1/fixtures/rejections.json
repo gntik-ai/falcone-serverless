@@ -1,0 +1,547 @@
+[
+  {
+    "name": "reject-RUN",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 10001,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": [],
+      "RUN": [
+        "echo unsafe"
+      ]
+    }
+  },
+  {
+    "name": "reject-run",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 10001,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": [],
+      "run": [
+        "echo unsafe"
+      ]
+    }
+  },
+  {
+    "name": "reject-steps",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 10001,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": [],
+      "steps": [
+        "echo unsafe"
+      ]
+    }
+  },
+  {
+    "name": "tag-only-from",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "example/base:latest"
+        }
+      },
+      "layers": [
+        {
+          "ref": "example/base:latest"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "example/base:latest"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 10001,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": []
+    }
+  },
+  {
+    "name": "user-0",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 0,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": []
+    }
+  },
+  {
+    "name": "user-root",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": "root",
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": []
+    }
+  },
+  {
+    "name": "user-10001",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": "10001",
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": []
+    }
+  },
+  {
+    "name": "unpinned-latest",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "wasm-profile",
+      "toolchain": {
+        "name": "go",
+        "version": "latest",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "profile": {
+        "name": "go",
+        "version": "1.0.0",
+        "target": "wasm32-wasip2",
+        "world": "falcone:functions/function@1.0.0",
+        "allowed_imports": [
+          "falcone:capabilities/logging@1.0.0"
+        ]
+      }
+    }
+  },
+  {
+    "name": "unpinned-1.26",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "wasm-profile",
+      "toolchain": {
+        "name": "go",
+        "version": "1.26",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "profile": {
+        "name": "go",
+        "version": "1.0.0",
+        "target": "wasm32-wasip2",
+        "world": "falcone:functions/function@1.0.0",
+        "allowed_imports": [
+          "falcone:capabilities/logging@1.0.0"
+        ]
+      }
+    }
+  },
+  {
+    "name": "unpinned-^1.26.1",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "wasm-profile",
+      "toolchain": {
+        "name": "go",
+        "version": "^1.26.1",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "profile": {
+        "name": "go",
+        "version": "1.0.0",
+        "target": "wasm32-wasip2",
+        "world": "falcone:functions/function@1.0.0",
+        "allowed_imports": [
+          "falcone:capabilities/logging@1.0.0"
+        ]
+      }
+    }
+  },
+  {
+    "name": "unpinned-artifact",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "wasm-profile",
+      "toolchain": {
+        "name": "go",
+        "version": "1.26.1",
+        "artifact": {
+          "ref": "example/go:1.26.1"
+        }
+      },
+      "profile": {
+        "name": "go",
+        "version": "1.0.0",
+        "target": "wasm32-wasip2",
+        "world": "falcone:functions/function@1.0.0",
+        "allowed_imports": [
+          "falcone:capabilities/logging@1.0.0"
+        ]
+      }
+    }
+  },
+  {
+    "name": "unknown-profile",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "wasm-profile",
+      "toolchain": {
+        "name": "go",
+        "version": "1.26.1",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "profile": {
+        "name": "go",
+        "version": "1.0.0",
+        "target": "wasm32-wasip2",
+        "world": "falcone:functions/function@1.0.0",
+        "allowed_imports": [
+          "falcone:capabilities/logging@1.0.0"
+        ],
+        "unknown": true
+      }
+    }
+  },
+  {
+    "name": "unknown-package",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": false,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "run": "hook"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 10001,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": []
+    }
+  },
+  {
+    "name": "maintainer-scripts",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "oci-base",
+      "from": {
+        "entry_id": "00000000-0000-4000-8000-000000000001",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "layers": [
+        {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "packages": {
+        "repository": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        "maintainer_scripts": true,
+        "items": [
+          {
+            "name": "example",
+            "version": "1.2.3-1",
+            "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          }
+        ]
+      },
+      "env": [
+        {
+          "name": "LANG",
+          "value": "C"
+        }
+      ],
+      "user": 10001,
+      "workdir": "/app",
+      "entrypoint": [
+        "/app/server"
+      ],
+      "cmd": [],
+      "labels": []
+    }
+  },
+  {
+    "name": "unknown-import",
+    "recipe": {
+      "schema_version": "1",
+      "kind": "wasm-profile",
+      "toolchain": {
+        "name": "go",
+        "version": "1.26.1",
+        "artifact": {
+          "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      },
+      "profile": {
+        "name": "go",
+        "version": "1.0.0",
+        "target": "wasm32-wasip2",
+        "world": "falcone:functions/function@1.0.0",
+        "allowed_imports": [
+          "wasi:sockets/tcp"
+        ]
+      }
+    }
+  }
+]

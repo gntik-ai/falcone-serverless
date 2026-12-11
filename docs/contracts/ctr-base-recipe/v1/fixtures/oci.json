@@ -1,0 +1,41 @@
+{
+  "schema_version": "1",
+  "kind": "oci-base",
+  "from": {
+    "entry_id": "00000000-0000-4000-8000-000000000001",
+    "artifact": {
+      "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  "layers": [
+    {
+      "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  ],
+  "packages": {
+    "repository": {
+      "ref": "mirror.example/tool@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "maintainer_scripts": false,
+    "items": [
+      {
+        "name": "example",
+        "version": "1.2.3-1",
+        "digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    ]
+  },
+  "env": [
+    {
+      "name": "LANG",
+      "value": "C"
+    }
+  ],
+  "user": 10001,
+  "workdir": "/app",
+  "entrypoint": [
+    "/app/server"
+  ],
+  "cmd": [],
+  "labels": []
+}
