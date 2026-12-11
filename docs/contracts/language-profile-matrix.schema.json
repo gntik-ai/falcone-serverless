@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:2",
-  "title": "ctr-language-profile-matrix v2",
+  "$id": "urn:falcone:contracts:language-profile-matrix:3",
+  "title": "ctr-language-profile-matrix v3",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -20,7 +20,9 @@
       "required": [
         "javascript",
         "python",
-        "go"
+        "go",
+        "dotnet",
+        "java"
       ],
       "properties": {
         "javascript": {
@@ -30,6 +32,12 @@
           "$ref": "#/$defs/profile"
         },
         "go": {
+          "$ref": "#/$defs/profile"
+        },
+        "dotnet": {
+          "$ref": "#/$defs/profile"
+        },
+        "java": {
           "$ref": "#/$defs/profile"
         }
       }

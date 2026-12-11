@@ -916,7 +916,7 @@
         "Pin engine, architecture, WASI interface and compiler versions; test qualified Kubernetes 1.37/1.36 lines and the exact OpenShift 4.20 patch reported by the operator, without assuming CRI-O patch numbers identify Kubernetes patches.",
         "Define versioned, capability-controlled Falcone storage, HTTP, event and workflow host interfaces; deny undeclared imports and ambient filesystem/network authority.",
         "Keep untrusted raw Wasm validation, bounded compilation and trusted native cache generation separate; never deserialize a tenant-supplied native compiled artifact.",
-        "Publish exact JavaScript, Python and Go Wasm-mode profile/package capabilities and compatibility diagnostics; reject unsupported native libraries, GPU access, process spawning or install hooks in mode=wasm unless a future separately reviewed capability explicitly supports them.",
+        "Publish exact JavaScript, Python, Go and .NET Wasm-mode profile/package capabilities and compatibility diagnostics; Java runs in OCI mode only until a Wasm profile qualifies; reject unsupported native libraries, GPU access, process spawning or install hooks in mode=wasm unless a future separately reviewed capability explicitly supports them.",
         "Run adversarial guest and host-interface tests covering memory/CPU exhaustion, malformed artifacts, cross-tenant handles, denial of service and worker recovery, and retain security-review evidence."
       ],
       "stories": [
@@ -962,7 +962,7 @@
           "function developer",
           "know which code and packages are supported",
           "I can deploy without hidden compatibility changes",
-          "Test representative legacy JavaScript, real Python analysis dependencies and Go modules before enabling a profile. Risk: R3 (sandbox, host capabilities).",
+          "Test representative legacy JavaScript, real Python analysis dependencies, Go modules and .NET before enabling a Wasm-mode profile (FR-WAS-05). Java runs in OCI mode only until a Wasm profile qualifies. Risk: R3 (sandbox, host capabilities).",
           [
             "Each enabled language has exact runtime/compiler/package versions, allowed interfaces, tested examples and unsupported-feature diagnostics.",
             "The selected legacy JavaScript function and representative Python analysis pass expected results and dependency behavior; a failure blocks that profile or migration claim.",

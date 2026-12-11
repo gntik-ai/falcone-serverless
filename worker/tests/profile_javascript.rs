@@ -176,8 +176,8 @@ fn interfaces_ok(list: &[String], wit: &BTreeSet<String>) -> Result<(), String> 
 fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
-    assert_eq!(matrix["matrixVersion"], "2");
-    assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("2"));
+    assert_eq!(matrix["matrixVersion"], "3");
+    assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("3"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),
         fs::read(worker().join("../docs/contracts/language-profile-matrix.json")).unwrap(),

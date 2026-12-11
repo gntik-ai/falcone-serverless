@@ -38,3 +38,5 @@
 `WASM-PROCESS-SPAWN`
 `WASM-INSTALL-HOOK`
 `WASM-PACKAGE-NOT-IN-CATALOGUE`
+
+Required profiles also include `dotnet` and `java`.

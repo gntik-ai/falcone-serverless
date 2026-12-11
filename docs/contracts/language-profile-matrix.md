@@ -12,9 +12,9 @@ and the [AGENTS.md hard rules](../../AGENTS.md#hard-rules-design-6-do-not-relax-
 ## Versioning and compatibility
 
 `matrixVersion` identifies an immutable published matrix revision. It is a
-non-empty string; revision `1` was the initial seed and revision `2` (this document)
+non-empty string; revision `1` was the initial seed and revision `2`
 adds the diagnostics `WASM-PACKAGE-NOT-IN-CATALOGUE` and `WASM-UNSUPPORTED-API` and the
-WASI version literal `none`. Publish a new revision whenever
+WASI version literal `none`. Revision `3` adds disabled .NET and Java profiles. Publish a new revision whenever
 profile pins, capability ceilings, diagnostic meanings, evidence or lifecycle
 policy change. Consumers must pin a revision and explicitly revalidate before
 adopting another. Never silently reinterpret an existing revision or profile id.
@@ -41,7 +41,7 @@ evidence object make the absence of qualification explicit.
 | Field | Meaning |
 | --- | --- |
 | `matrixVersion` | Immutable revision of this published matrix. |
-| `profiles` | Object keyed by the required languages `javascript`, `python` and `go`. |
+| `profiles` | Object keyed by the required languages `javascript`, `python`, `go`, `dotnet` and `java`. |
 | `id` | Stable, unique language-profile identifier, independent of catalogue entries. |
 | `status` | `disabled` or `enabled`; evidence records use `pending`, `failed` or `passed`. |
 | `wasmtimeVersion` | Exact trusted engine version. |
@@ -120,6 +120,8 @@ human review must assess the policy and prose.
 | JavaScript | `javascript-wasi-v1` | Disabled; tested examples are named, but no evidence is recorded. |
 | Python | `python-wasi-v1` | Disabled; no evidence or tested examples. |
 | Go | `go-wasi-v1` | Disabled; named source fixtures, no runtime evidence. |
+| .NET | `dotnet-wasi-v1` | Disabled; preview componentize-dotnet qualification and pins belong to its own issue. |
+| Java | `java-wasi-v1` | Disabled; no WASI component toolchain qualifies. OCI mode is the explicit alternative, never a fallback. |
 
 Every committed profile is disabled and has an empty evidence object. The Python seed keeps an empty capability ceiling and unqualified versions. Go records
 TinyGo `0.44.0`, Go `1.26.11`, wasm-tools `1.258.3` and WASI `0.2.0`;
@@ -161,3 +163,18 @@ existing log record through the supervised host-call path; the record redacts th
 text before cutting it into lines of at most 4,096 characters; stdout the record does
 not keep in full sets the truncation flag; it keeps an invocation-local count; check-write reports remaining space. No stdout bytes leave
 the host through a file, socket or new logging pipeline. No other WASI is linked.
+
+### Java Wasm re-evaluation
+
+Java has no qualifying WASI component toolchain (operator assessment, 2026-11-19).
+TeaVM 0.16.0 emits browser-oriented Wasm GC modules; GraalVM Web Image targets
+browsers; GraalWasm and Chicory execute Wasm on the JVM.
+The Java compatibility diagnostic is `WASM-UNSUPPORTED-API`: no WASI component
+toolchain qualifies; OCI mode is the explicit alternative, never a fallback.
+OCI requires separate superadmin authorization and explicit deployment under ADR 0010.
+
+A Java Wasm profile may be proposed only when a toolchain emits a component
+that imports nothing but `falcone:host/*@0.2.0`. The operator must pin that
+toolchain, and it must pass the same qualification and enablement evidence
+requirements as the other profiles. Java remains disabled until then.
+.NET remains disabled pending its separate preview componentize-dotnet qualification.

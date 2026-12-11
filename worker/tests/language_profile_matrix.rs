@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const LANGUAGES: &[&str] = &["javascript", "python", "go"];
+const LANGUAGES: &[&str] = &["javascript", "python", "go", "dotnet", "java"];
 const DIAGNOSTICS: &[&str] = &[
     "WASM-NATIVE-LIBRARY",
     "WASM-GPU",
@@ -294,7 +294,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "2", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "3", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -351,6 +351,8 @@ fn language_profile_matrix_json_contract() {
     rejected(&schema, "missing-matrixVersion", "matrixVersion");
     rejected(&schema, "empty-matrixVersion", "minLength");
     rejected(&schema, "blank-matrixVersion", "pattern");
+    validate(&schema, &fixture("valid", "revision-3")).unwrap();
+    rejected(&schema, "enabled-java-no-evidence", "evidence");
     let enabled = fixture("valid", "enabled-all-evidence");
     validate(&schema, &enabled).unwrap();
     // The enablement gate applies to every language, not just the enabled fixture.

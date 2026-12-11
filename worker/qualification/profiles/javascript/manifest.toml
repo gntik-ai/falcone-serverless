@@ -1,4 +1,4 @@
-# JavaScript Wasm profile qualification manifest (matrix revision 2).
+# JavaScript Wasm profile qualification manifest (matrix revision 3).
 # Operator decisions 2026-11-07, 2026-11-19 and 2026-11-20. The toolchain pins are copied from
 # ../../javascript/versions.toml and a static test keeps them equal. Recording this manifest does not
 # qualify or enable the profile: the matrix entry stays disabled until built components and
@@ -6,7 +6,7 @@
 
 [profile]
 id = "javascript-wasi-v1"
-matrix_revision = "2"
+matrix_revision = "3"
 # Never selected or changed by a diagnostic; OCI is only ever named as an alternative in text.
 mode = "wasm"
 status = "disabled"

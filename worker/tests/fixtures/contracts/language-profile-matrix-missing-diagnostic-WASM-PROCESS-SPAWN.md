@@ -39,3 +39,5 @@
 `WASM-INSTALL-HOOK`
 `WASM-PACKAGE-NOT-IN-CATALOGUE`
 `WASM-UNSUPPORTED-API`
+
+Required profiles also include `dotnet` and `java`.

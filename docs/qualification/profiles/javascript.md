@@ -1,6 +1,6 @@
 # JavaScript Wasm profile qualification
 
-Profile `javascript-wasi-v1`, matrix revision `2`
+Profile `javascript-wasi-v1`, matrix revision `3`
 ([matrix](../../contracts/language-profile-matrix.md), WAS-03, FR-WAS-05).
 
 **Status: `disabled`, not qualified.** Nothing in this document enables the profile. It

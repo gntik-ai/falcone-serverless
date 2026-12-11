@@ -5,7 +5,7 @@ id = "go-wasi-v1"
 status = "disabled"
 qualification = "not-qualified"
 mode = "wasm"
-matrix_revision = "2"
+matrix_revision = "3"
 [toolchain]
 target = "wasip2"
 wasmtime = "49.0.5"

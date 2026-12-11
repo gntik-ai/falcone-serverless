@@ -287,7 +287,7 @@
 
 - **WAS-03 — Qualify language profiles and legacy compatibility** · L · M1
   - **Story:** As a function developer, I want to know which code and packages are supported, so that I can deploy without hidden compatibility changes.
-  - **Description:** Test representative legacy JavaScript, real Python analysis dependencies and Go modules before enabling a profile. Risk: R3 (sandbox, host capabilities).
+  - **Description:** Test representative legacy JavaScript, real Python analysis dependencies, Go modules and .NET before enabling a Wasm-mode profile (FR-WAS-05). Java runs in OCI mode only until a Wasm profile qualifies. Risk: R3 (sandbox, host capabilities).
   - **Acceptance:** (1) Each enabled language has exact runtime/compiler/package versions, allowed interfaces, tested examples and unsupported-feature diagnostics. (2) The selected legacy JavaScript function and representative Python analysis pass expected results and dependency behavior; a failure blocks that profile or migration claim. (3) Host-interface fuzz/adversarial tests, fresh-instance leakage tests and a worker-crash recovery exercise are recorded before untrusted production enablement. (4) Each matrix entry has a stable profile id and published qualification evidence; WAS-03 consumes no base-catalog contract and is not gated on catalog work (the catalog later imports these profiles as `wasm-profile` entries). Compatibility diagnostics may name OCI as an explicit alternative but never select it (ADR 0010).
   - **Requirements:** FR-WAS-05, FR-WAS-06. **Dependencies:** WAS-02.
 
