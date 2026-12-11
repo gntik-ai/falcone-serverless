@@ -23,7 +23,7 @@ export CARGO_NET_OFFLINE=true
 
 copy="$temp_dir/workspace"
 inventory="$copy/docs/contracts/runtime-metrics/check-test-inventory.sh"
-source="$copy/worker/src/runtime_metrics.rs"
+source="$copy/worker/src/metrics/tests.rs"
 cp "$source" "$temp_dir/original.rs"
 
 # A passing baseline rules out missing toolchains or dependencies as the cause.
@@ -37,10 +37,10 @@ expect_rejection() {
     fi
     cat "$temp_dir/inventory.log"
     # Require the missing-pass diagnostic, rather than an unrelated cargo failure.
-    grep -Fxq 'expected exactly one passing test: runtime_metrics::tests::committed_catalogue_validates (found 0)' "$temp_dir/inventory.log"
+    grep -Fxq 'expected exactly one passing test: metrics::tests::catalogue_has_exactly_the_listed_metrics (found 0)' "$temp_dir/inventory.log"
 }
 
-sed 's/fn committed_catalogue_validates()/fn renamed_committed_catalogue_validates()/' \
+sed 's/fn catalogue_has_exactly_the_listed_metrics()/fn renamed_catalogue_has_exactly_the_listed_metrics()/' \
     "$temp_dir/original.rs" >"$source"
 if cmp -s "$temp_dir/original.rs" "$source"; then
     printf '%s\n' 'rename mutation did not change the copied source' >&2
@@ -48,7 +48,7 @@ if cmp -s "$temp_dir/original.rs" "$source"; then
 fi
 expect_rejection renamed
 
-sed '/^    fn committed_catalogue_validates()/i\
+sed '/^fn catalogue_has_exactly_the_listed_metrics()/i\
     #[ignore]
 ' "$temp_dir/original.rs" >"$source"
 if cmp -s "$temp_dir/original.rs" "$source"; then
