@@ -1,0 +1,26 @@
+{
+  "schema_version": "audit-events/v1",
+  "event_id": "00000000-0000-4000-8000-000000000001",
+  "occurred_at_unix_ms": 1796947200000,
+  "actor": {
+    "subject_id": "00000000-0000-4000-8000-000000000001",
+    "role": "superadmin"
+  },
+  "event_type": "oci_authorization.grant",
+  "scope": {
+    "tenant_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "data": {
+    "before": {
+      "mode": "none"
+    },
+    "after": {
+      "mode": "selected",
+      "workspace_ids": [
+        "00000000-0000-4000-8000-000000000001"
+      ]
+    },
+    "grace_window_seconds": 0,
+    "residual_risk_version": 1
+  }
+}
