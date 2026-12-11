@@ -37,3 +37,5 @@
 `WASM-GPU`
 `WASM-PROCESS-SPAWN`
 `WASM-INSTALL-HOOK`
+
+Required profiles also include `dotnet` and `java`.

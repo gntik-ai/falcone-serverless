@@ -212,7 +212,7 @@ All 100 statements apply to the accepted Option A design as amended by ADR 0010:
 - [ ] **FR-WAS-02:** The system must pin engine, architecture, WASI interface and compiler versions; test qualified Kubernetes 1.37/1.36 lines and the exact OpenShift 4.20 patch reported by the operator, without assuming CRI-O patch numbers identify Kubernetes patches.
 - [ ] **FR-WAS-03:** The system must define versioned, capability-controlled Falcone storage, HTTP, event and workflow host interfaces; deny undeclared imports and ambient filesystem/network authority.
 - [ ] **FR-WAS-04:** The system must keep untrusted raw Wasm validation, bounded compilation and trusted native cache generation separate; never deserialize a tenant-supplied native compiled artifact.
-- [ ] **FR-WAS-05:** The system must publish exact JavaScript, Python and Go Wasm-mode profile/package capabilities and compatibility diagnostics; reject unsupported native libraries, GPU access, process spawning or install hooks in mode=wasm unless a future separately reviewed capability explicitly supports them.
+- [ ] **FR-WAS-05:** The system must publish exact JavaScript, Python, Go and .NET Wasm-mode profile/package capabilities and compatibility diagnostics; Java runs in OCI mode only until a Wasm profile qualifies; reject unsupported native libraries, GPU access, process spawning or install hooks in mode=wasm unless a future separately reviewed capability explicitly supports them.
 - [ ] **FR-WAS-06:** The system must run adversarial guest and host-interface tests covering memory/CPU exhaustion, malformed artifacts, cross-tenant handles, denial of service and worker recovery, and retain security-review evidence.
 
 ### JOB. Long-running analysis and recovery
@@ -714,7 +714,7 @@ The 100,000-message target is not coupled to the warm-invocation latency target 
 
 - **WAS-03 — Qualify language profiles and legacy compatibility** · L · M1
   - **Story:** As a function developer, I want to know which code and packages are supported, so that I can deploy without hidden compatibility changes.
-  - **Description:** Test representative legacy JavaScript, real Python analysis dependencies and Go modules before enabling a profile. Risk: R3 (sandbox, host capabilities).
+  - **Description:** Test representative legacy JavaScript, real Python analysis dependencies, Go modules and .NET before enabling a Wasm-mode profile (FR-WAS-05). Java runs in OCI mode only until a Wasm profile qualifies. Risk: R3 (sandbox, host capabilities).
   - **Acceptance:** (1) Each enabled language has exact runtime/compiler/package versions, allowed interfaces, tested examples and unsupported-feature diagnostics. (2) The selected legacy JavaScript function and representative Python analysis pass expected results and dependency behavior; a failure blocks that profile or migration claim. (3) Host-interface fuzz/adversarial tests, fresh-instance leakage tests and a worker-crash recovery exercise are recorded before untrusted production enablement. (4) Each matrix entry has a stable profile id and published qualification evidence; WAS-03 consumes no base-catalog contract and is not gated on catalog work (the catalog later imports these profiles as `wasm-profile` entries). Compatibility diagnostics may name OCI as an explicit alternative but never select it (ADR 0010).
   - **Requirements:** FR-WAS-05, FR-WAS-06. **Dependencies:** WAS-02.
 

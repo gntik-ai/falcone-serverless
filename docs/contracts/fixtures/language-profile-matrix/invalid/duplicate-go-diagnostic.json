@@ -61,6 +61,46 @@
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
       "evidence": {}
+    },
+    "dotnet": {
+      "id": "dotnet-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "unqualified",
+      "toolchainVersion": "unqualified",
+      "packageCatalogueVersion": "unqualified",
+      "allowedInterfaces": [],
+      "testedExamples": [],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {}
+    },
+    "java": {
+      "id": "java-wasi-v1",
+      "status": "disabled",
+      "wasmtimeVersion": "49.0.5",
+      "wasiVersion": "unqualified",
+      "toolchainVersion": "unqualified",
+      "packageCatalogueVersion": "unqualified",
+      "allowedInterfaces": [],
+      "testedExamples": [],
+      "diagnostics": [
+        "WASM-NATIVE-LIBRARY",
+        "WASM-GPU",
+        "WASM-PROCESS-SPAWN",
+        "WASM-INSTALL-HOOK",
+        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+        "WASM-UNSUPPORTED-API"
+      ],
+      "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
+      "evidence": {}
     }
   }
 }

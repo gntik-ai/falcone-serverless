@@ -38,3 +38,5 @@
 `WASM-PROCESS-SPAWN`
 `WASM-INSTALL-HOOK`
 `WASM-UNSUPPORTED-API`
+
+Required profiles also include `dotnet` and `java`.
