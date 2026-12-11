@@ -1,0 +1,183 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:contracts:function-manifest:1",
+  "title": "Declarative function manifest v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "manifestVersion": {
+      "const": "1"
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": [
+            "wasm",
+            "oci"
+          ],
+          "default": "wasm"
+        }
+      },
+      "required": [],
+      "default": {
+        "mode": "wasm"
+      }
+    },
+    "base": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "id",
+            "version",
+            "digest"
+          ],
+          "properties": {
+            "kind": {
+              "const": "catalog"
+            },
+            "id": {
+              "type": "string",
+              "pattern": "^[a-z0-9][a-z0-9._-]{0,127}$"
+            },
+            "version": {
+              "type": "string",
+              "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+            },
+            "digest": {
+              "$ref": "#/$defs/digest"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "image_digest",
+            "signer_identity",
+            "attestation_ref"
+          ],
+          "properties": {
+            "kind": {
+              "const": "byo"
+            },
+            "image_digest": {
+              "$ref": "#/$defs/digest"
+            },
+            "signer_identity": {
+              "$ref": "#/$defs/text"
+            },
+            "attestation_ref": {
+              "$ref": "#/$defs/text"
+            }
+          }
+        }
+      ]
+    },
+    "image": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9.:/_-]*@sha256:[0-9a-f]{64}$"
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "oci": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cpu_millis": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "memory_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ephemeral_storage_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "tmp_bytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "cpu_millis",
+            "memory_bytes",
+            "ephemeral_storage_bytes",
+            "tmp_bytes"
+          ]
+        }
+      },
+      "required": [
+        "oci"
+      ]
+    }
+  },
+  "required": [
+    "manifestVersion"
+  ],
+  "$defs": {
+    "digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "text": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "required": [
+          "runtime"
+        ],
+        "properties": {
+          "runtime": {
+            "required": [
+              "mode"
+            ],
+            "properties": {
+              "mode": {
+                "const": "oci"
+              }
+            }
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "base",
+          "image",
+          "resources"
+        ]
+      },
+      "else": {
+        "not": {
+          "anyOf": [
+            {
+              "required": [
+                "image"
+              ]
+            },
+            {
+              "required": [
+                "resources"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
