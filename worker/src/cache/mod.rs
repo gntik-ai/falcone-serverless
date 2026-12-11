@@ -1,4 +1,5 @@
 //! Pod-local, process-owned trusted compile cache for validated components.
+pub mod eviction;
 mod load;
 
 #[cfg(test)]
