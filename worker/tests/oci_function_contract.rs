@@ -2184,3 +2184,33 @@ fn dual_listener_process_fails_binding_naming_the_extra_listener() {
     assert!(lines[0].starts_with("OCI-V1-BINDING: "), "{stdout}");
     assert!(lines[0].contains("also listens on 0.0.0.0:"), "{stdout}");
 }
+
+#[test]
+fn published_oci_semantics_preserve_runtime_policy_and_warm_reuse_notice() {
+    let page = "oci-function-semantics.md";
+    let docs = contracts()
+        .parent()
+        .unwrap()
+        .parent()
+        .unwrap()
+        .to_path_buf();
+    let semantics = fs::read_to_string(docs.join(page))
+        .expect("published OCI function semantics page must exist");
+    for statement in [
+        "Wasm is the default runtime mode.",
+        "OCI is never a fallback.",
+        "## Warm reuse notice",
+        "OCI uses warm reuse within one revision. There is no fresh per-invocation state:",
+        "memory, globals and `/tmp` can persist across invocations of the same revision.",
+    ] {
+        assert!(
+            semantics.contains(statement),
+            "missing OCI semantics: {statement}"
+        );
+    }
+    let index = fs::read_to_string(docs.join("README.md")).unwrap();
+    assert!(
+        index.contains(&format!("]({page})")),
+        "OCI semantics must be linked from the docs index"
+    );
+}

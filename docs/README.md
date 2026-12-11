@@ -4,6 +4,8 @@ Updated 27 October 2026. Option A is selected: Wasmtime/WASI inside restricted p
 
 ## Contents
 
+- [OCI function semantics](oci-function-semantics.md): handler contract, warm reuse, authorization, image rules and shim capabilities.
+
 - `falcone-serverless-design.md`: complete six-section report, including 100 requirements and 58 stories under 16 epics.
 - `contracts/falcone-contract-inventory.md`: frozen Falcone contract inventory v1.2.
 - `backlog.md`: standalone human-readable backlog.
