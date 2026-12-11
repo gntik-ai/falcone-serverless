@@ -1,0 +1,300 @@
+{
+  "version": 1,
+  "max_pools": 200,
+  "histogram_buckets": [
+    0.005,
+    0.01,
+    0.025,
+    0.05,
+    0.1,
+    0.25,
+    0.5,
+    1,
+    2.5,
+    5,
+    10,
+    30
+  ],
+  "series_budgets": {
+    "worker": 500,
+    "controller": 4000,
+    "falcone": 200
+  },
+  "operator_domains": [
+    "pool"
+  ],
+  "label_domains": {
+    "runtime_mode": [
+      "wasm",
+      "oci"
+    ],
+    "profile": [
+      "interactive",
+      "analysis"
+    ],
+    "phase": [
+      "image_pull",
+      "pod_start",
+      "init",
+      "contract_probe"
+    ],
+    "outcome": [
+      "success",
+      "error",
+      "timeout",
+      "interrupted",
+      "cancelled"
+    ],
+    "denial_kind": [
+      "undeclared_import",
+      "egress",
+      "capability",
+      "resource_limit"
+    ],
+    "direction": [
+      "ingress",
+      "egress"
+    ],
+    "trigger_kind": [
+      "http",
+      "kafka",
+      "storage",
+      "webhook",
+      "schedule",
+      "workflow"
+    ],
+    "reason": [
+      "unknown_metric",
+      "unknown_key",
+      "unknown_value",
+      "function_supplied"
+    ]
+  },
+  "metrics": [
+    {
+      "name": "warm_start_seconds",
+      "type": "histogram",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "cold_start_seconds",
+      "type": "histogram",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "queue_wait_seconds",
+      "type": "histogram",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "execution_seconds",
+      "type": "histogram",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "guest_memory_bytes",
+      "type": "gauge",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "host_memory_bytes",
+      "type": "gauge",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "invocation_outcomes_total",
+      "type": "counter",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "outcome"
+      ]
+    },
+    {
+      "name": "security_denials_total",
+      "type": "counter",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "denial_kind"
+      ]
+    },
+    {
+      "name": "cleanup_failures_total",
+      "type": "counter",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "last_update_timestamp_seconds",
+      "type": "gauge",
+      "component": "worker",
+      "labels": [
+        "runtime_mode"
+      ]
+    },
+    {
+      "name": "label_rejections_total",
+      "type": "counter",
+      "component": "worker",
+      "labels": [
+        "runtime_mode",
+        "reason"
+      ]
+    },
+    {
+      "name": "pool_capacity",
+      "type": "gauge",
+      "component": "controller",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ]
+    },
+    {
+      "name": "pool_replicas",
+      "type": "gauge",
+      "component": "controller",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ]
+    },
+    {
+      "name": "activation_seconds",
+      "type": "histogram",
+      "component": "controller",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ]
+    },
+    {
+      "name": "last_reconcile_timestamp_seconds",
+      "type": "gauge",
+      "component": "controller",
+      "labels": [
+        "runtime_mode"
+      ]
+    },
+    {
+      "name": "oci_cold_start_phase_seconds",
+      "type": "histogram",
+      "component": "controller",
+      "labels": [
+        "runtime_mode",
+        "phase"
+      ]
+    },
+    {
+      "name": "deployed_functions",
+      "type": "gauge",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode"
+      ]
+    },
+    {
+      "name": "websocket_connections",
+      "type": "gauge",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode"
+      ]
+    },
+    {
+      "name": "broker_lag_messages",
+      "type": "gauge",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode"
+      ]
+    },
+    {
+      "name": "oldest_queued_age_seconds",
+      "type": "gauge",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    },
+    {
+      "name": "dlq_depth",
+      "type": "gauge",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode",
+        "trigger_kind"
+      ]
+    },
+    {
+      "name": "messages_total",
+      "type": "counter",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode",
+        "direction"
+      ]
+    },
+    {
+      "name": "triggered_invocations_total",
+      "type": "counter",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode",
+        "trigger_kind"
+      ]
+    },
+    {
+      "name": "retries_total",
+      "type": "counter",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode",
+        "trigger_kind"
+      ]
+    },
+    {
+      "name": "admission_queue_wait_seconds",
+      "type": "histogram",
+      "component": "falcone",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ]
+    }
+  ]
+}

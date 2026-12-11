@@ -7,8 +7,10 @@ mod checkpoint;
 
 mod config;
 
+// Not wired into the running worker yet (OBS-02.t1); emission lands in later tasks.
+// Test-only so the release image context (worker/src only) need not contain docs/.
 #[cfg(test)]
-mod runtime_metrics;
+mod metrics;
 
 #[cfg(test)]
 mod oci_execution_profile;

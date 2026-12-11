@@ -6,13 +6,15 @@ workspace=${1:-"$script_dir/../../.."}
 cd "$workspace"
 
 for name in \
-    runtime_metrics::tests::committed_catalogue_validates \
-    runtime_metrics::tests::runtime_mode_values_are_wasm_and_oci \
-    runtime_metrics::tests::oci_phases_are_the_four_cold_start_phases \
-    runtime_metrics::tests::series_inventory_is_exact \
-    runtime_metrics::tests::series_budget_is_bounded_by_8 \
-    runtime_metrics::tests::validator_rejects_single_invariant_mutations \
-    runtime_metrics::tests::constants_match_catalogue \
+    metrics::tests::catalogue_has_exactly_the_listed_metrics \
+    metrics::tests::label_domains_are_closed_and_runtime_mode_is_universal \
+    metrics::tests::histogram_buckets_are_the_twelve_listed \
+    metrics::tests::worst_case_series_fit_their_budgets \
+    metrics::tests::records_with_runtime_mode_from_the_binding \
+    metrics::tests::registries_are_isolated_per_binding \
+    metrics::tests::function_supplied_labels_are_refused \
+    metrics::tests::unknown_keys_values_and_metrics_are_refused \
+    metrics::tests::pool_config_is_validated \
     tests::version_is_the_crate_version
 do
     if output=$(cargo test --workspace --locked -- --exact "$name" 2>&1); then
