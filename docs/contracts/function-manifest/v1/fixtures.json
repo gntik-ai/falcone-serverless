@@ -1,0 +1,533 @@
+[
+  {
+    "name": "default-runtime",
+    "valid": true,
+    "manifest": {
+      "manifestVersion": "1"
+    },
+    "effective_mode": "wasm"
+  },
+  {
+    "name": "default-mode",
+    "valid": true,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {}
+    },
+    "effective_mode": "wasm"
+  },
+  {
+    "name": "explicit-wasm",
+    "valid": true,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "wasm"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      }
+    },
+    "effective_mode": "wasm"
+  },
+  {
+    "name": "catalog",
+    "valid": true,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    },
+    "effective_mode": "oci"
+  },
+  {
+    "name": "byo",
+    "valid": true,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/subject",
+        "attestation_ref": "attestations/example"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    },
+    "effective_mode": "oci"
+  },
+  {
+    "name": "unsupported-version-0",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "0"
+    }
+  },
+  {
+    "name": "unsupported-version-2",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "2"
+    }
+  },
+  {
+    "name": "unsupported-version-1",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": 1
+    }
+  },
+  {
+    "name": "unsupported-version-None",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": null
+    }
+  },
+  {
+    "name": "missing-version",
+    "valid": false,
+    "manifest": {}
+  },
+  {
+    "name": "oci-missing-base",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "oci-missing-image",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/subject",
+        "attestation_ref": "attestations/example"
+      },
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "oci-missing-resources",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/subject",
+        "attestation_ref": "attestations/example"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "name": "byo-missing-kind",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/subject",
+        "attestation_ref": "attestations/example"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "byo-missing-image_digest",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "signer_identity": "https://issuer.example/subject",
+        "attestation_ref": "attestations/example"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "byo-missing-signer_identity",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "attestation_ref": "attestations/example"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "byo-missing-attestation_ref",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "byo",
+        "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "https://issuer.example/subject"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "catalog-missing-kind",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "catalog-missing-id",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "catalog-missing-version",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "catalog-missing-digest",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "unknown-mode",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "native"
+      }
+    }
+  },
+  {
+    "name": "implicit-oci",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "image": "mirror.example/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+  },
+  {
+    "name": "null-runtime",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": null
+    }
+  },
+  {
+    "name": "unknown-field",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "dockerfile": "Dockerfile"
+    }
+  },
+  {
+    "name": "tag-image",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "demo:latest",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "bad-digest",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:abc"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "mixed-base",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "signer_identity": "extra"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "zero-memory",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 1024,
+          "memory_bytes": 0,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  },
+  {
+    "name": "fraction-cpu",
+    "valid": false,
+    "manifest": {
+      "manifestVersion": "1",
+      "runtime": {
+        "mode": "oci"
+      },
+      "base": {
+        "kind": "catalog",
+        "id": "python",
+        "version": "1.0.0",
+        "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "image": "mirror.example/functions/demo@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "resources": {
+        "oci": {
+          "cpu_millis": 0.5,
+          "memory_bytes": 1024,
+          "ephemeral_storage_bytes": 1024,
+          "tmp_bytes": 1024
+        }
+      }
+    }
+  }
+]
