@@ -1,0 +1,532 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Catalog mutation audit v1",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "actor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "subject_id",
+        "role"
+      ],
+      "properties": {
+        "subject_id": {
+          "$ref": "#/$defs/id"
+        },
+        "role": {
+          "const": "superadmin"
+        }
+      }
+    },
+    "tenant_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenant_id"
+      ],
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "project_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tenant_id",
+        "workspace_id"
+      ],
+      "properties": {
+        "tenant_id": {
+          "$ref": "#/$defs/id"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/id"
+        }
+      }
+    },
+    "catalog_scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "const": "global_catalog"
+        }
+      }
+    },
+    "authorization": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "none"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode"
+          ],
+          "properties": {
+            "mode": {
+              "const": "all"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "mode",
+            "workspace_ids"
+          ],
+          "properties": {
+            "mode": {
+              "const": "selected"
+            },
+            "workspace_ids": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/id"
+              },
+              "uniqueItems": true,
+              "maxItems": 10000,
+              "minItems": 1
+            }
+          }
+        }
+      ]
+    },
+    "visibility": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "global",
+        "tenant_ids",
+        "projects"
+      ],
+      "properties": {
+        "global": {
+          "type": "boolean"
+        },
+        "tenant_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/id"
+          },
+          "uniqueItems": true,
+          "maxItems": 10000
+        },
+        "projects": {
+          "type": "array",
+          "uniqueItems": true,
+          "maxItems": 10000,
+          "items": {
+            "$ref": "#/$defs/project_scope"
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "global": {
+                "const": true
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "tenant_ids": {
+                "maxItems": 0
+              },
+              "projects": {
+                "maxItems": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "lifecycle": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "window_end",
+        "replacement_id",
+        "block_invocations"
+      ],
+      "properties": {
+        "status": {
+          "enum": [
+            "draft",
+            "enabled",
+            "deprecated",
+            "retired",
+            "disabled"
+          ]
+        },
+        "window_end": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "minimum": 0
+        },
+        "replacement_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "block_invocations": {
+          "type": "boolean"
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "deprecated"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "window_end": {
+                "type": "integer"
+              },
+              "replacement_id": {
+                "$ref": "#/$defs/id"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "window_end": {
+                "type": "null"
+              },
+              "replacement_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "draft",
+                  "enabled",
+                  "deprecated",
+                  "retired"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "block_invocations": {
+                "const": false
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "event_id",
+        "occurred_at_unix_ms",
+        "actor",
+        "event_type",
+        "scope",
+        "data"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "audit-events/v1"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "occurred_at_unix_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "event_type": {
+          "const": "catalog.register"
+        },
+        "scope": {
+          "$ref": "#/$defs/catalog_scope"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_id",
+            "kind",
+            "digest",
+            "lifecycle",
+            "visibility"
+          ],
+          "properties": {
+            "entry_id": {
+              "$ref": "#/$defs/id"
+            },
+            "kind": {
+              "enum": [
+                "wasm-profile",
+                "oci-base"
+              ]
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[0-9a-f]{64}$"
+            },
+            "lifecycle": {
+              "$ref": "#/$defs/lifecycle"
+            },
+            "visibility": {
+              "$ref": "#/$defs/visibility"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "event_id",
+        "occurred_at_unix_ms",
+        "actor",
+        "event_type",
+        "scope",
+        "data"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "audit-events/v1"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "occurred_at_unix_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "event_type": {
+          "const": "catalog.lifecycle_change"
+        },
+        "scope": {
+          "$ref": "#/$defs/catalog_scope"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_id",
+            "before",
+            "after"
+          ],
+          "properties": {
+            "entry_id": {
+              "$ref": "#/$defs/id"
+            },
+            "before": {
+              "$ref": "#/$defs/lifecycle"
+            },
+            "after": {
+              "$ref": "#/$defs/lifecycle"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "event_id",
+        "occurred_at_unix_ms",
+        "actor",
+        "event_type",
+        "scope",
+        "data"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "audit-events/v1"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "occurred_at_unix_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "event_type": {
+          "const": "catalog.visibility_change"
+        },
+        "scope": {
+          "$ref": "#/$defs/catalog_scope"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_id",
+            "before",
+            "after"
+          ],
+          "properties": {
+            "entry_id": {
+              "$ref": "#/$defs/id"
+            },
+            "before": {
+              "$ref": "#/$defs/visibility"
+            },
+            "after": {
+              "$ref": "#/$defs/visibility"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "event_id",
+        "occurred_at_unix_ms",
+        "actor",
+        "event_type",
+        "scope",
+        "data"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": "audit-events/v1"
+        },
+        "event_id": {
+          "$ref": "#/$defs/id"
+        },
+        "occurred_at_unix_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "actor": {
+          "$ref": "#/$defs/actor"
+        },
+        "event_type": {
+          "const": "catalog.defaults_change"
+        },
+        "scope": {
+          "$ref": "#/$defs/catalog_scope"
+        },
+        "data": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "entry_id",
+            "before",
+            "after"
+          ],
+          "properties": {
+            "entry_id": {
+              "$ref": "#/$defs/id"
+            },
+            "before": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "language"
+                ],
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "wasm",
+                      "oci"
+                    ]
+                  },
+                  "language": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  }
+                }
+              }
+            },
+            "after": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "mode",
+                  "language"
+                ],
+                "properties": {
+                  "mode": {
+                    "enum": [
+                      "wasm",
+                      "oci"
+                    ]
+                  },
+                  "language": {
+                    "type": "string",
+                    "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

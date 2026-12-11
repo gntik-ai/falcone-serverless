@@ -1,0 +1,34 @@
+{
+  "schema_version": "ctr-base-catalog/v1",
+  "entry_id": "00000000-0000-0000-0000-000000000001",
+  "kind": "wasm-profile",
+  "name": "python",
+  "version": "1.0.0",
+  "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+  "source": {
+    "kind": "registry",
+    "reference": "mirror.example.invalid/python@sha256:1111111111111111111111111111111111111111111111111111111111111111"
+  },
+  "verification": {
+    "signature": "not_requested",
+    "record_id": "00000000-0000-0000-0000-000000000010",
+    "was_03_evidence_id": "00000000-0000-0000-0000-000000000011"
+  },
+  "lifecycle": {
+    "status": "enabled",
+    "window_end": null,
+    "replacement_id": null,
+    "block_invocations": false
+  },
+  "visibility": {
+    "global": true,
+    "tenant_ids": [],
+    "projects": []
+  },
+  "defaults": [
+    {
+      "mode": "wasm",
+      "language": "python"
+    }
+  ]
+}
