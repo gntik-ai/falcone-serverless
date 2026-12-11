@@ -1,0 +1,6 @@
+{
+  "register": "catalog.register",
+  "lifecycle_change": "catalog.lifecycle_change",
+  "visibility_change": "catalog.visibility_change",
+  "defaults_change": "catalog.defaults_change"
+}
