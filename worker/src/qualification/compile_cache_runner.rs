@@ -1,8 +1,9 @@
 //! Standalone WAS-02 qualification of embedded fixtures; no worker service.
-pub use falcone_serverless_worker::{artifact, cache};
+pub use falcone_serverless_worker::{artifact, cache, loader};
 mod capability_http;
 mod capability_invocations;
 mod capability_support;
+mod code_cache_cases;
 mod compile_cache_fixtures;
 mod counting_alloc;
 mod execute_api_runner;
@@ -65,6 +66,7 @@ fn budget_case(
 }
 
 fn qualify(root: &Path, child: &Path) -> Result<(), String> {
+    code_cache_cases::qualify(&root.join("run03"), child);
     let directory = root.join("cache");
     let mut cache = Cache::new(&directory, child).map_err(|error| error.code.to_owned())?;
     let first = compiled(&mut cache, &small(), limits())?;

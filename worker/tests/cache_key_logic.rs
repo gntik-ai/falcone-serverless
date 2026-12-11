@@ -155,6 +155,8 @@ fn untrusted_entries_are_misses_before_any_native_load() {
         ("rehashed_tampering", "mac"),
         ("restart", "mac"),
         ("wrong_engine", "provenance"),
+        ("wrong_producer", "provenance"),
+        ("missing_producer", "manifest"),
         ("wrong_config", "provenance"),
         ("wrong_module", "provenance"),
         ("foreign_key", "key"),
@@ -247,6 +249,12 @@ fn untrusted_entries_are_misses_before_any_native_load() {
                 rewrite_manifest(&mut entry, |m| m["bytes_sha256"] = serde_json::json!(hash));
             }
             "restart" => cache = store.cache(),
+            "wrong_producer" => rewrite_manifest(&mut entry, |m| {
+                m["provenance"]["producer"] = "tenant-compiler".into()
+            }),
+            "missing_producer" => rewrite_manifest(&mut entry, |m| {
+                m["provenance"].as_object_mut().unwrap().remove("producer");
+            }),
             "wrong_engine" => rewrite_manifest(&mut entry, |m| {
                 m["provenance"]["engine_version"] = "49.0.6".into()
             }),

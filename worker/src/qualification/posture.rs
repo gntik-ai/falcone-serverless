@@ -12,6 +12,9 @@ pub mod artifact;
 #[path = "../cache/mod.rs"]
 pub mod cache;
 
+#[path = "../loader/mod.rs"]
+pub mod loader;
+
 #[path = "../api/mod.rs"]
 pub mod api;
 

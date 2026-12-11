@@ -15,16 +15,14 @@ use super::supervise::{self, Left};
 use super::{Permit, Shared};
 use crate::api::{self, Code, ExecutionLimits, Reason, Refusal};
 use crate::artifact::supervisor::CompileLimits;
-use crate::cache::{CONTRACT_VERSION, Loaded};
+use crate::cache::Loaded;
 use crate::host::{self, outcome::InvocationOutcome};
-use sha2::{Digest, Sha256};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// Why a supervised compile step did not produce a component.
 enum Compiled {
-    Digest,
     Cache(&'static str),
 }
 
@@ -125,22 +123,13 @@ fn run(
         wall_clock_deadline: until,
     };
     let loaded: Loaded = supervise::step(&shared.abandoned, until, cancel, move |abandoned| {
-        if format!("sha256:{:x}", Sha256::digest(&bytes)) != expected {
-            return Err(Compiled::Digest);
-        }
-        cache
-            .compile_declared(
-                CONTRACT_VERSION,
-                &bytes,
-                compile,
-                &abandoned,
-                Some(&imports),
-            )
-            .map_err(|error| Compiled::Cache(error.code))
+        crate::loader::load(
+            &mut cache, &expected, &bytes, None, &imports, compile, &abandoned,
+        )
+        .map_err(|error| Compiled::Cache(error.code))
     })
     .map_err(left)?
     .map_err(|error| match error {
-        Compiled::Digest => failed(Reason::ArtifactRejected),
         Compiled::Cache("undeclared_import") => {
             Refusal::new(Code::UndeclaredImport, Reason::ImportNotDeclared)
         }
