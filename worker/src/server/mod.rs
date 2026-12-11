@@ -394,8 +394,9 @@ impl Server {
     pub fn start(config: ServerConfig, platform: Arc<dyn Platform>) -> std::io::Result<Self> {
         let execute = TcpListener::bind(config.execute_addr)?;
         let control = TcpListener::bind(config.control_addr)?;
-        let cache = Cache::new(&config.cache_dir, &config.compiler)
+        let mut cache = Cache::new(&config.cache_dir, &config.compiler)
             .map_err(|error| std::io::Error::other(error.code))?;
+        cache.set_enabled(std::env::var_os("FS_CODE_CACHE_DISABLED").is_none());
         let shared = Arc::new(Shared {
             platform,
             cache: Mutex::new(cache),

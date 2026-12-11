@@ -95,7 +95,9 @@ pub(super) fn cached(
     match read(path).and_then(|bytes| verified(cache, &bytes, key, expected, true)) {
         Ok(loaded) => Some(loaded),
         Err(reason) => {
-            let _ = reason;
+            if reason != "unavailable" {
+                eprintln!("compiled_code_cache_rejected reason={reason}");
+            }
             witness!(cache, LoadEvent::Rejected(reason));
             None
         }
@@ -155,6 +157,11 @@ pub(super) fn verified(
             "fresh_harness_output"
         })
     );
+    #[cfg(any(test, feature = "qualification-hooks"))]
+    cache
+        .hooks
+        .deserializations
+        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
     // SAFETY: only this process's successful trusted compiler output can have this
     // MAC. Key, engine/config/module provenance and integrity match this request.
     // The verified in-memory bytes are exactly those passed here; no path is reopened.

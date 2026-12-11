@@ -120,3 +120,19 @@ arbitrary-UID restricted posture and no automatic API token at lines 159,312
 host-held credentials at line 356. Proposed ADRs 0004–0007 provide context,
 without changing their approval status. R3 requires a second reviewer and
 operator approval before merge (`AGENTS.md:34`).
+
+### Compiled-code cache kill switch
+
+Setting `FS_CODE_CACHE_DISABLED` in the worker's trusted startup environment (any
+value, including an empty value) disables cache reads and publication. Every
+load still validates the raw component, checks its revision digest and declared
+imports, and compiles through the bounded trusted child. Native tenant inputs
+and attachments remain rejected unconditionally. Unset the variable and restart
+the worker to restore reuse. The setting is never read from guest environment.
+
+Cache authority is process-local as specified in ADR 0013: the manifest records
+`falcone-artifact-compile-child` as producer, and only successful bounded child
+output receives an owner MAC. A restart invalidates that authority. Rejected
+entries produce a fixed `compiled_code_cache_rejected reason=...` diagnostic and
+are recompiled from raw Wasm. Missing entries are ordinary misses. This does not
+introduce a persistent or cross-worker cache or trust tenant attestations.

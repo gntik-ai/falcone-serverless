@@ -27,6 +27,7 @@ const MAX_ENTRY_BYTES: usize = 4 + MAX_MANIFEST_BYTES + MAX_COMPILED_OUTPUT_BYTE
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Provenance {
+    producer: String,
     engine_version: String,
     config_hash: [u8; 32],
     module_hash: [u8; 32],
@@ -75,6 +76,7 @@ pub struct Cache {
     engine: load::Engine,
     supervisor: Supervisor,
     child: PathBuf,
+    enabled: bool,
     #[cfg(any(test, feature = "qualification-hooks"))]
     hooks: std::sync::Arc<hooks::Hooks>,
     #[cfg(test)]
@@ -104,6 +106,8 @@ pub mod hooks {
         callback: Mutex<Option<Callback>>,
         /// How many times an artifact was validated.
         pub validations: AtomicUsize,
+        /// Native loads after all authentication checks.
+        pub deserializations: AtomicUsize,
     }
 
     impl Hooks {
@@ -147,6 +151,7 @@ impl Cache {
             engine: load::engine()?,
             supervisor: Supervisor::new(child.clone()),
             child,
+            enabled: true,
             #[cfg(any(test, feature = "qualification-hooks"))]
             hooks: std::sync::Arc::default(),
             #[cfg(test)]
@@ -163,6 +168,7 @@ impl Cache {
             engine: self.engine.clone(),
             supervisor: Supervisor::new(self.child.clone()),
             child: self.child.clone(),
+            enabled: self.enabled,
             #[cfg(any(test, feature = "qualification-hooks"))]
             hooks: self.hooks.clone(),
             #[cfg(test)]
@@ -173,6 +179,12 @@ impl Cache {
     #[cfg(any(test, feature = "qualification-hooks"))]
     pub fn hooks(&self) -> std::sync::Arc<hooks::Hooks> {
         self.hooks.clone()
+    }
+
+    /// Trusted startup policy. Disabling reuse still validates, compiles under the
+    /// bounded supervisor and authenticates fresh output; it never reads or publishes entries.
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
     }
 
     pub fn directory(&self) -> &Path {
@@ -245,13 +257,16 @@ impl Cache {
             INTERFACE_VERSION,
         )?;
         let expected = Provenance {
+            producer: "falcone-artifact-compile-child".to_owned(),
             engine_version: ENGINE_VERSION.to_owned(),
             config_hash: Sha256::digest(ENGINE_CONFIG.as_bytes()).into(),
             module_hash: validated.artifact_digest,
         };
         active(limits, cancelled)?;
         let path = self.directory.join(format!("{}.cache", key.as_str()));
-        if let Some(loaded) = load::cached(self, &path, &key, &expected) {
+        if self.enabled
+            && let Some(loaded) = load::cached(self, &path, &key, &expected)
+        {
             active(limits, cancelled)?;
             return Ok(loaded);
         }
@@ -285,7 +300,9 @@ impl Cache {
         entry.extend_from_slice(&output);
         let loaded = load::verified(self, &entry, &key, &expected, false)
             .map_err(|_| error("trusted_cache_unavailable"))?;
-        self.publish(&path, &entry, limits, cancelled)?;
+        if self.enabled {
+            self.publish(&path, &entry, limits, cancelled)?;
+        }
         Ok(loaded)
     }
 
