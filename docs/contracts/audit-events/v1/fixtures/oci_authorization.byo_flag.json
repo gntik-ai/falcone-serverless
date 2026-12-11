@@ -1,0 +1,19 @@
+{
+  "schema_version": "audit-events/v1",
+  "event_id": "00000000-0000-4000-8000-000000000003",
+  "occurred_at_unix_ms": 1796947200000,
+  "actor": {
+    "subject_id": "00000000-0000-4000-8000-000000000001",
+    "role": "superadmin"
+  },
+  "event_type": "oci_authorization.byo_flag",
+  "scope": {
+    "tenant_id": "00000000-0000-4000-8000-000000000001",
+    "workspace_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "data": {
+    "before": false,
+    "after": true,
+    "residual_risk_version": 1
+  }
+}

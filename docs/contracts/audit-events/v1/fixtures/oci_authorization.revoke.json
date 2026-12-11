@@ -1,0 +1,23 @@
+{
+  "schema_version": "audit-events/v1",
+  "event_id": "00000000-0000-4000-8000-000000000002",
+  "occurred_at_unix_ms": 1796947200000,
+  "actor": {
+    "subject_id": "00000000-0000-4000-8000-000000000001",
+    "role": "superadmin"
+  },
+  "event_type": "oci_authorization.revoke",
+  "scope": {
+    "tenant_id": "00000000-0000-4000-8000-000000000001"
+  },
+  "data": {
+    "before": {
+      "mode": "all"
+    },
+    "after": {
+      "mode": "none"
+    },
+    "grace_window_seconds": 300,
+    "residual_risk_version": 1
+  }
+}
