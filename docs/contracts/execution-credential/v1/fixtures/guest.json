@@ -1,0 +1,13 @@
+{
+  "projection": {
+    "schema_version": "1",
+    "holder": "guest-code",
+    "aud": "falcone-host-capabilities",
+    "tenant": "tenant-example",
+    "workspace": "workspace-example",
+    "iat": 1000,
+    "exp": 1300
+  },
+  "now": 1100,
+  "expected": false
+}
