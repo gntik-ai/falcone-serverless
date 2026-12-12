@@ -4,6 +4,8 @@ Updated 27 October 2026. Option A is selected: Wasmtime/WASI inside restricted p
 
 ## Contents
 
+- [Runtime backend driver v1](contracts/runtime-backend-driver/README.md): native Wasm/OCI identity contract and Knative parity fixtures.
+
 - [OCI function semantics](oci-function-semantics.md): handler contract, warm reuse, authorization, image rules and shim capabilities.
 
 - `falcone-serverless-design.md`: complete six-section report, including 100 requirements and 58 stories under 16 epics.
