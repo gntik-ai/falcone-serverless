@@ -1,0 +1,92 @@
+[
+  {
+    "name": "wasm",
+    "exchange": {
+      "knative_record": {
+        "backend": "knative",
+        "public_identity": {
+          "function_id": "fn-synthetic-001",
+          "url_path": "/v1/workspaces/ws-synthetic-001/functions/fn-synthetic-001/invoke",
+          "permission_scope": "functions:invoke:fn-synthetic-001"
+        },
+        "function_revision": "rev-synthetic-wasm-002",
+        "runtime_id": "knative-synthetic-001"
+      },
+      "request": {
+        "version": "1",
+        "public_identity": {
+          "function_id": "fn-synthetic-001",
+          "url_path": "/v1/workspaces/ws-synthetic-001/functions/fn-synthetic-001/invoke",
+          "permission_scope": "functions:invoke:fn-synthetic-001"
+        },
+        "function_revision": "rev-synthetic-wasm-002",
+        "runtime_mode": "wasm",
+        "owner_generation": 7
+      },
+      "response": {
+        "version": "1",
+        "public_identity": {
+          "function_id": "fn-synthetic-001",
+          "url_path": "/v1/workspaces/ws-synthetic-001/functions/fn-synthetic-001/invoke",
+          "permission_scope": "functions:invoke:fn-synthetic-001"
+        },
+        "function_revision": "rev-synthetic-wasm-002",
+        "runtime_mode": "wasm",
+        "owner_generation": 7,
+        "status": "success",
+        "activation_id": "activation-synthetic-003",
+        "runtime_identity": {
+          "backend": "native",
+          "runtime_id": "native-synthetic-wasm",
+          "runtime_mode": "wasm",
+          "function_revision": "rev-synthetic-wasm-002"
+        }
+      }
+    }
+  },
+  {
+    "name": "oci",
+    "exchange": {
+      "knative_record": {
+        "backend": "knative",
+        "public_identity": {
+          "function_id": "fn-synthetic-001",
+          "url_path": "/v1/workspaces/ws-synthetic-001/functions/fn-synthetic-001/invoke",
+          "permission_scope": "functions:invoke:fn-synthetic-001"
+        },
+        "function_revision": "rev-synthetic-oci-002",
+        "runtime_id": "knative-synthetic-001"
+      },
+      "request": {
+        "version": "1",
+        "public_identity": {
+          "function_id": "fn-synthetic-001",
+          "url_path": "/v1/workspaces/ws-synthetic-001/functions/fn-synthetic-001/invoke",
+          "permission_scope": "functions:invoke:fn-synthetic-001"
+        },
+        "function_revision": "rev-synthetic-oci-002",
+        "runtime_mode": "oci",
+        "owner_generation": 7
+      },
+      "response": {
+        "version": "1",
+        "public_identity": {
+          "function_id": "fn-synthetic-001",
+          "url_path": "/v1/workspaces/ws-synthetic-001/functions/fn-synthetic-001/invoke",
+          "permission_scope": "functions:invoke:fn-synthetic-001"
+        },
+        "function_revision": "rev-synthetic-oci-002",
+        "runtime_mode": "oci",
+        "owner_generation": 7,
+        "status": "success",
+        "activation_id": "activation-synthetic-003",
+        "runtime_identity": {
+          "backend": "native",
+          "runtime_id": "native-synthetic-oci",
+          "runtime_mode": "oci",
+          "function_revision": "rev-synthetic-oci-002"
+        }
+      }
+    }
+  }
+]

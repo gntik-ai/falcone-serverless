@@ -1,0 +1,196 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:contracts:runtime-backend-driver:1",
+  "title": "Runtime backend driver v1 identity exchange",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "knative_record",
+    "request",
+    "response"
+  ],
+  "properties": {
+    "knative_record": {
+      "$ref": "#/$defs/knative_record"
+    },
+    "request": {
+      "$ref": "#/$defs/request"
+    },
+    "response": {
+      "$ref": "#/$defs/response"
+    }
+  },
+  "$defs": {
+    "public_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "function_id",
+        "url_path",
+        "permission_scope"
+      ],
+      "properties": {
+        "function_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "url_path": {
+          "type": "string",
+          "pattern": "^/[^?#]*$"
+        },
+        "permission_scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
+    },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "public_identity",
+        "function_revision",
+        "runtime_mode",
+        "owner_generation"
+      ],
+      "properties": {
+        "version": {
+          "const": "1"
+        },
+        "public_identity": {
+          "$ref": "#/$defs/public_identity"
+        },
+        "function_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "runtime_mode": {
+          "enum": [
+            "wasm",
+            "oci"
+          ]
+        },
+        "owner_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "public_identity",
+        "function_revision",
+        "runtime_mode",
+        "owner_generation",
+        "status",
+        "activation_id",
+        "runtime_identity"
+      ],
+      "properties": {
+        "version": {
+          "const": "1"
+        },
+        "public_identity": {
+          "$ref": "#/$defs/public_identity"
+        },
+        "function_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "runtime_mode": {
+          "enum": [
+            "wasm",
+            "oci"
+          ]
+        },
+        "owner_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "status": {
+          "enum": [
+            "success",
+            "failure"
+          ]
+        },
+        "activation_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "runtime_identity": {
+          "$ref": "#/$defs/runtime_identity"
+        }
+      }
+    },
+    "runtime_identity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "runtime_id",
+        "runtime_mode",
+        "function_revision"
+      ],
+      "properties": {
+        "backend": {
+          "const": "native"
+        },
+        "runtime_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "runtime_mode": {
+          "enum": [
+            "wasm",
+            "oci"
+          ]
+        },
+        "function_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
+    },
+    "knative_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "backend",
+        "public_identity",
+        "function_revision",
+        "runtime_id"
+      ],
+      "properties": {
+        "backend": {
+          "const": "knative"
+        },
+        "public_identity": {
+          "$ref": "#/$defs/public_identity"
+        },
+        "function_revision": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "runtime_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        }
+      }
+    }
+  }
+}
