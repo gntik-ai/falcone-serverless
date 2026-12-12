@@ -14,6 +14,7 @@ import (
 type Identity struct {
 	Namespace, Name, PoolID, Owner string
 	generation                     int64
+	revision                       string
 	tenantHash                     string
 }
 
@@ -38,5 +39,10 @@ func (i Identity) Annotations() map[string]string {
 
 // Labels returns informational metadata and Service selector values.
 func (i Identity) Labels() map[string]string {
-	return map[string]string{"falcone.ai/owner": "pool-controller", "falcone.ai/tenant": i.tenantHash, "falcone.ai/pool": i.PoolID, "falcone.ai/runtime-mode": "wasm"}
+	labels := map[string]string{"falcone.ai/owner": "pool-controller", "falcone.ai/tenant": i.tenantHash, "falcone.ai/pool": i.PoolID, "falcone.ai/runtime-mode": "wasm"}
+	if i.revision != "" {
+		labels["falcone.ai/runtime-mode"] = "oci"
+		labels["falcone.ai/revision"] = digest(i.revision)
+	}
+	return labels
 }

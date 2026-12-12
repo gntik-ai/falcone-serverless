@@ -1,7 +1,7 @@
 // Package bindings verifies operator-owned ctr-namespace-bindings v1 snapshots.
 // Callers must supply authenticated tenant identity and trusted profile metadata.
-// It implements Wasm pool placement only; OCI rendering and reconcile wiring are
-// separate tasks. Labels never authorize a write.
+// It checks Wasm and OCI placement; rendering and reconcile wiring are separate
+// tasks. Labels never authorize a write.
 package bindings
 
 import (

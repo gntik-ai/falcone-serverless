@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tenants": [
+    {
+      "tenant_id": "a",
+      "pools": [
+        {
+          "profile": "go",
+          "namespace": "tenant-a"
+        }
+      ]
+    }
+  ]
+}
