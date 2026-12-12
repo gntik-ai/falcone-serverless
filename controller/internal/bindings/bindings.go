@@ -30,7 +30,10 @@ type snapshot struct {
 }
 
 // Set is an immutable validated snapshot. Its zero value refuses every pool.
-type Set struct{ pools map[[2]string]string }
+type Set struct {
+	pools map[[2]string]string
+	oci   map[string]string
+}
 
 // Load validates the entire snapshot before exposing any mapping. The input must
 // come from the operator-owned namespaceBindingsPath, never tenant input.
@@ -50,7 +53,7 @@ func Load(data []byte) (*Set, error) {
 	if raw.Version != 1 || raw.Tenants == nil {
 		return nil, errors.New("namespace bindings v1 requires tenants")
 	}
-	s := &Set{pools: make(map[[2]string]string)}
+	s := &Set{pools: make(map[[2]string]string), oci: make(map[string]string)}
 	tenants := map[string]bool{}
 	owners := map[string]string{}
 	claim := func(ns, id string) bool {
@@ -70,6 +73,9 @@ func Load(data []byte) (*Set, error) {
 		tenants[*t.ID] = true
 		if t.OCI != nil && !claim(*t.OCI, *t.ID) {
 			return nil, errors.New("invalid or conflicting OCI namespace")
+		}
+		if t.OCI != nil {
+			s.oci[*t.ID] = *t.OCI
 		}
 		for _, p := range *t.Pools {
 			if p.Profile == nil || *p.Profile == "" || p.Namespace == nil {
@@ -106,4 +112,12 @@ func (s *Set) Verify(p DesiredPool) (Identity, error) {
 		return Identity{}, ErrUnavailable
 	}
 	return identity(p), nil
+}
+
+// OCINamespace resolves only an operator-owned, validated tenant binding.
+func (s *Set) OCINamespace(tenantID string) string {
+	if s == nil {
+		return ""
+	}
+	return s.oci[tenantID]
 }

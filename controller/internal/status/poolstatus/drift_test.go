@@ -38,7 +38,7 @@ func TestContractReasonCodesMatchGoConstants(t *testing.T) {
 }
 
 func TestSchemaMatchesGoTypesAndConstants(t *testing.T) {
-	schema := readJSON(t, "v1.2/pool-status.schema.json")["$defs"].(map[string]any)["current"].(map[string]any)
+	schema := readJSON(t, "v1.3/pool-status.schema.json")["$defs"].(map[string]any)["current"].(map[string]any)
 	var compare func(map[string]any, reflect.Type, string)
 	compare = func(s map[string]any, typ reflect.Type, path string) {
 		if typ.Kind() == reflect.Pointer {
@@ -82,7 +82,7 @@ func TestSchemaMatchesGoTypesAndConstants(t *testing.T) {
 	}
 	compare(schema, reflect.TypeFor[poolstatus.Report](), "report")
 	props := schema["properties"].(map[string]any)
-	if props["contractRevision"].(map[string]any)["const"] != poolstatus.ContractRevision {
+	if props["contractRevision"].(map[string]any)["const"] != poolstatus.OCIContractRevision {
 		t.Fatal("revision drift")
 	}
 	setEqual := func(got any, want []string) {

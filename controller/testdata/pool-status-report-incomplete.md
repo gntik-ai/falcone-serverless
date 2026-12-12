@@ -3,7 +3,7 @@
 
 Contract: ctr-pool-status-report
 contractVersion: 1
-contractRevision: 1.2
+contractRevision: 1.3
 
 This is the report a namespaced pool controller sends to Falcone for DEP-03,
 implementing FR-DEP-05 (a restarted controller converges on one pool

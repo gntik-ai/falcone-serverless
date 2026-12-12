@@ -211,7 +211,7 @@ func TestValidatorRejectsUnknownRevisionAlone(t *testing.T) {
 	if err := poolstatus.ValidateJSON(encoded(t, r)); err != nil {
 		t.Fatal("control report must be valid", err)
 	}
-	r["contractRevision"] = "1.3"
+	r["contractRevision"] = "1.4"
 	if err := poolstatus.ValidateJSON(encoded(t, r)); err == nil {
 		t.Fatal("unknown revision accepted on an otherwise valid report")
 	}
