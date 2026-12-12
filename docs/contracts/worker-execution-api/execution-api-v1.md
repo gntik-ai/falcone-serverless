@@ -147,7 +147,8 @@ the same activation gets the same status, reason and class. The machine-readable
 | `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling` or `engine_version_mismatch` | non_retryable | worker only |
 | `request_too_large` | 413 | `body_too_large` or `headers_too_large` | non_retryable | worker only |
 | `execution_failed` | 500 | `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
-| `timeout` | 504 | `deadline_exceeded` | uncertain | worker only |
+| `timeout` | 504 | `deadline_exceeded` | retryable | worker only |
+| `worker_lost` | 503 | `worker_lost` | retryable | worker or shim loss observed by dispatcher |
 | `cancelled` | 499 | `cancel_requested` | uncertain | worker only |
 | `busy` | 503 | `at_capacity` | retryable | worker only |
 | `undeclared_import` | 422 | `import_not_declared` | non_retryable | worker only |
@@ -161,8 +162,14 @@ change defines every other code in the table, and no code beyond it: the budget 
 unchanged. Adding `GW_` equivalents to the functions API is a follow-up. A request this worker
 refuses carries no request value in its message.
 
-`timeout` and `cancelled` are `uncertain` because a guest may have made a side effect before it
-ended. `busy` is the only `retryable` code: nothing ran.
+Timeouts, worker loss and capacity rejections are retryable. Validation, import rejection,
+deterministic traps and payload limits are terminal (`non_retryable`). The dispatcher applies
+the configured attempt limit and routes exhausted or terminal deliveries to the DLQ.
+Retries may repeat side effects; they must retain activation/replay identity and use a new
+attempt ID and incremented attempt number. Cancellation and explicitly uncertain side effects
+retain `uncertain` and require platform reconciliation. A lost worker cannot report its own
+loss: the dispatcher synthesizes `worker_lost` with the original attempt and pinned identity.
+These rules apply equally to Wasm workers and OCI shims; they never authorize a runtime switch.
 
 ### The non-wasm refusal
 

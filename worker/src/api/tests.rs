@@ -322,6 +322,7 @@ fn a_result_envelope_always_validates_against_the_request_it_answers() {
     parse_result(&invalid, &request).unwrap();
     for (code, reason, expected) in [
         (Code::Timeout, Reason::DeadlineExceeded, 504),
+        (Code::WorkerLost, Reason::WorkerLost, 503),
         (Code::Cancelled, Reason::CancelRequested, 499),
         (Code::Busy, Reason::AtCapacity, 503),
         (Code::ExecutionFailed, Reason::UncertainSideEffects, 500),

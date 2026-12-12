@@ -11,8 +11,7 @@ use super::{Malformed, constraint};
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-/// How a caller may react to a failure. Every v1 code is `non_retryable`; later revisions add
-/// codes of the other classes without changing these names.
+/// How a caller may react to a failure. `NonRetryable` is terminal for delivery routing.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Class {
@@ -40,6 +39,8 @@ pub enum Code {
     ExecutionFailed,
     #[serde(rename = "timeout")]
     Timeout,
+    #[serde(rename = "worker_lost")]
+    WorkerLost,
     #[serde(rename = "cancelled")]
     Cancelled,
     #[serde(rename = "busy")]
@@ -60,6 +61,7 @@ unit_debug!(
     RequestTooLarge,
     ExecutionFailed,
     Timeout,
+    WorkerLost,
     Cancelled,
     Busy,
     UndeclaredImport,
@@ -96,6 +98,7 @@ pub enum Reason {
     UncertainSideEffects,
     InternalError,
     DeadlineExceeded,
+    WorkerLost,
     CancelRequested,
     AtCapacity,
     ImportNotDeclared,
@@ -130,6 +133,7 @@ unit_debug!(
     UncertainSideEffects,
     InternalError,
     DeadlineExceeded,
+    WorkerLost,
     CancelRequested,
     AtCapacity,
     ImportNotDeclared,
@@ -140,7 +144,7 @@ unit_debug!(
 
 impl Code {
     /// Every code, in the order of `failure-codes.v1.json`.
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::OciNotAuthorized,
         Self::BaseDisabled,
         Self::BaseMismatch,
@@ -149,6 +153,7 @@ impl Code {
         Self::RequestTooLarge,
         Self::ExecutionFailed,
         Self::Timeout,
+        Self::WorkerLost,
         Self::Cancelled,
         Self::Busy,
         Self::UndeclaredImport,
@@ -164,6 +169,7 @@ impl Code {
             Self::RequestTooLarge => 413,
             Self::ExecutionFailed => 500,
             Self::Timeout => 504,
+            Self::WorkerLost => 503,
             Self::Cancelled => 499,
             Self::Busy => 503,
             Self::UndeclaredImport => 422,
@@ -184,6 +190,7 @@ impl Code {
             Self::RequestTooLarge => "The request body exceeds the size budget.",
             Self::ExecutionFailed => "The execution failed.",
             Self::Timeout => "The execution deadline passed.",
+            Self::WorkerLost => "The execution worker was lost.",
             Self::Cancelled => "The execution was cancelled.",
             Self::Busy => "The worker has no free execution capacity.",
             Self::UndeclaredImport => {
@@ -198,10 +205,11 @@ impl Code {
     /// attempt of the same activation gets the same status, reason and class.
     pub(crate) fn class(self, reason: Reason) -> Class {
         match (self, reason) {
-            (Self::Busy, _) => Class::Retryable,
+            (Self::Busy | Self::Timeout | Self::WorkerLost, _) => Class::Retryable,
             // A mutating host call may have committed when the execution ended.
-            (Self::Timeout | Self::Cancelled, _)
-            | (Self::ExecutionFailed, Reason::UncertainSideEffects) => Class::Uncertain,
+            (Self::Cancelled, _) | (Self::ExecutionFailed, Reason::UncertainSideEffects) => {
+                Class::Uncertain
+            }
             _ => Class::NonRetryable,
         }
     }
@@ -243,6 +251,7 @@ impl Code {
                 InternalError,
             ],
             Self::Timeout => &[DeadlineExceeded],
+            Self::WorkerLost => &[WorkerLost],
             Self::Cancelled => &[CancelRequested],
             Self::Busy => &[AtCapacity],
             Self::UndeclaredImport => &[ImportNotDeclared],

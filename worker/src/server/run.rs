@@ -183,7 +183,7 @@ fn run(
 ///
 /// A host call that was cut off by `until` or a cancel may have left a mutation that still
 /// commits, which the engine reports as `Uncertain`. At this boundary the interruption wins:
-/// the answer is `timeout` or `cancelled`, whose class is `uncertain` as well.
+/// the answer is retryable `timeout` or uncertain `cancelled`.
 fn outcome(
     execution: host::Execution,
     logs: &Arc<Mutex<Logs>>,

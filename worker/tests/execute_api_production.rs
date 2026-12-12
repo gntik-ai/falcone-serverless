@@ -593,7 +593,7 @@ fn the_shortest_of_the_request_the_projection_and_the_worker_limit_wins() {
         assert_eq!(result["type"], "result");
         assert_eq!(result["activation_id"], spec.activation);
         assert_eq!(result["identity"]["wasmtime_version"], WORKER_ENGINE);
-        assert_eq!(result["class"], "uncertain");
+        assert_eq!(result["class"], "retryable");
         // The guest ran (its own first log line), and the execution ended at the shortest limit.
         assert!(ran(&reply), "the guest never ran: {}", text(&reply));
         assert!(
@@ -709,4 +709,28 @@ fn http_ceilings_hold_over_a_real_socket_and_the_worker_recovers() {
     // A cancel and an execute both succeed afterwards: no slot leaked.
     assert_eq!(code(&target.cancel("act-none-0001")).1, "not_found");
     assert_eq!(target.run(&ok).status, 200);
+}
+
+#[test]
+fn poison_guests_are_terminal_on_the_first_attempt_and_keep_replay_activation() {
+    let target = Target::start();
+    let poison = [
+        (guest(&[], 64, &[], "unreachable"), "guest_trapped"),
+        (
+            guest(&["progress"], 64, &[(1024, OK_JSON)], &ret(OK_JSON.len())),
+            "import_not_declared",
+        ),
+    ];
+    for (component, reason) in poison {
+        let spec = Spec::new(&target.add(&component)).with(|s| {
+            s.activation = format!("replay-poison-{reason}");
+        });
+        let reply = target.run(&spec);
+        assert_eq!(code(&reply).2, reason);
+        let record = reply.json();
+        assert_eq!(record["class"], "non_retryable");
+        assert_eq!(record["result"]["retryable"], false);
+        assert_eq!(record["attempt_number"], 1);
+        assert_eq!(record["activation_id"], spec.activation);
+    }
 }

@@ -218,6 +218,7 @@
             "request_too_large",
             "execution_failed",
             "timeout",
+            "worker_lost",
             "cancelled",
             "busy",
             "undeclared_import",
@@ -268,7 +269,8 @@
                 "sequence_not_newer",
                 "uncertain_side_effects",
                 "unknown_execution",
-                "unknown_operation"
+                "unknown_operation",
+                "worker_lost"
               ]
             }
           }
@@ -530,7 +532,7 @@
                 "const": 504
               },
               "retryable": {
-                "const": false
+                "const": true
               },
               "detail": {
                 "properties": {
@@ -693,6 +695,37 @@
                   "reason": {
                     "enum": [
                       "sequence_not_newer"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "worker_lost"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 503
+              },
+              "retryable": {
+                "const": true
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "worker_lost"
                     ]
                   }
                 }

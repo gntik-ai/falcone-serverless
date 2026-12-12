@@ -73,3 +73,18 @@ Passing tests prove agreement with these fixtures, **not runtime enforcement**.
 No shim, listener, dispatcher, capability host, pod renderer, audit storage,
 cancellation, progress/checkpoint/log relay or cluster adversarial test is added.
 Later OCI-04 tasks and OCI-07 must prove real enforcement.
+
+## Delivery outcomes
+
+The shim uses the shared [attempt result contract](execution-api-v1.md#result) and
+[failure classification table](failure-codes.v1.json). Validation failures, rejected
+imports, deterministic traps and payload limits are terminal (`non_retryable`);
+timeouts, worker/shim loss and capacity rejections are `retryable`. The dispatcher
+records `worker_lost` when the shim cannot return a result. The tenant localhost
+envelope does not carry routing metadata or execution credentials.
+
+A replay's activation ID remains unchanged in each attempt record; attempt IDs
+and numbers identify individual attempts. The dispatcher owns the configured
+retry bound and DLQ routing, including preserving replay identity when synthesizing
+a lost-worker result. `fixtures/delivery-outcomes/cases.json` in the worker tests
+covers both runtime identities at this boundary without executing OCI workloads.
