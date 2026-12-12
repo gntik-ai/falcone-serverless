@@ -57,6 +57,7 @@ macro_rules! cluster_cases {
     )*};
 }
 cluster_cases! {
+    local_runner => "local-runner",
     import_fields => "import-fields",
     import_limit => "import-limit",
     async_utf16 => "async-utf16",

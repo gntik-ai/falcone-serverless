@@ -40,6 +40,12 @@ pub struct HandlerResult {
     )]
     body: Option<Value>,
 }
+impl HandlerResult {
+    pub(crate) fn valid(&self) -> bool {
+        self.status_code.within(100, 599) && !(self.status_code.is(304) && self.body.is_some())
+    }
+}
+
 redacted!(HandlerResult);
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]

@@ -6,6 +6,7 @@ use std::sync::Arc;
 type Case = (&'static str, fn());
 pub const CASES: &[Case] = &[
     ("echo", cases::echo),
+    ("local-runner", cases::local_runner_security),
     (
         "import-fields",
         cases::in_limit_import_fields_keep_their_existing_budget,

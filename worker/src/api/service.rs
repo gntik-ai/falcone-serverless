@@ -231,7 +231,7 @@ impl Subject<'_> {
 }
 
 /// The legacy handler result of the guest's bytes, or `None` when they are not one.
-fn legacy_result(bytes: &[u8]) -> Option<Value> {
+pub(crate) fn legacy_result(bytes: &[u8]) -> Option<Value> {
     let value: Value = serde_json::from_slice(bytes).ok()?;
     let result = match value {
         Value::Object(object) if object.contains_key("statusCode") => {
@@ -251,6 +251,10 @@ fn legacy_result(bytes: &[u8]) -> Option<Value> {
         Value::Null => json!({"statusCode": 200}),
         other => json!({"statusCode": 200, "body": other}),
     };
+    let handler: super::result::HandlerResult = serde_json::from_value(result.clone()).ok()?;
+    if !handler.valid() {
+        return None;
+    }
     Some(result)
 }
 
