@@ -49,7 +49,8 @@
       "malformed_http",
       "malformed_message",
       "budget_above_worker_ceiling",
-      "engine_version_mismatch"
+      "engine_version_mismatch",
+      "job_profile_not_configured"
     ],
     "retryable": false,
     "class": "non_retryable"
@@ -70,6 +71,7 @@
     "origin": "worker",
     "status": 500,
     "reasons": [
+      "max_runtime_exceeded",
       "handler_failed",
       "invalid_input",
       "invalid_handler_result",

@@ -464,6 +464,34 @@
         },
         "retryable": true
       }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "job_profile_not_configured",
+      "http_status": 400,
+      "body": {
+        "status": 400,
+        "code": "invalid_request",
+        "message": "The request is malformed.",
+        "detail": {
+          "reason": "job_profile_not_configured"
+        },
+        "retryable": false
+      }
+    },
+    {
+      "code": "execution_failed",
+      "reason": "max_runtime_exceeded",
+      "http_status": 500,
+      "body": {
+        "status": 500,
+        "code": "execution_failed",
+        "message": "The execution failed.",
+        "detail": {
+          "reason": "max_runtime_exceeded"
+        },
+        "retryable": false
+      }
     }
   ]
 }

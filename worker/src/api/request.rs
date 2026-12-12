@@ -118,6 +118,13 @@ impl Params {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExecutionKind {
+    Http,
+    Job,
+}
+
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExecuteRequest {
@@ -128,6 +135,12 @@ pub struct ExecuteRequest {
     attempt_id: Id,
     attempt_number: Positive,
     deadline: Deadline,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) execution_kind: Option<ExecutionKind>,
     invocation: Invocation,
     credential: Credential,
     pub(super) projection: Projection,

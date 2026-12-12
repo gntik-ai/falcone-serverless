@@ -1,7 +1,8 @@
 //! One execution, from admission to its result envelope.
 //!
 //! The absolute deadline `until` is computed once, at admission, from the shortest of the
-//! request's own deadline, the projection's `timeout_ms` and the worker's wall-clock limit.
+//! request's own deadline, the projection's `timeout_ms` and the worker's wall-clock limit
+//! for HTTP executions. Jobs instead use their configured profile max_runtime.
 //! Nothing after admission derives a deadline from a duration: the supervised steps, the guest's
 //! epoch deadline and every host call take `until` itself.
 //!
@@ -44,10 +45,20 @@ pub(super) fn execute(shared: &Arc<Shared>, body: &[u8], slot: Permit) -> (u16, 
         Ok(limits) => limits,
         Err(refusal) => return request.failure(refusal, Vec::new()),
     };
-    let until = admitted
-        + limits.timeout.min(Duration::from_millis(
-            plan.request_deadline_millis.saturating_sub(now_millis),
-        ));
+    let until = if plan.is_job {
+        let Some(max_runtime) = shared.config.job_profiles.limit(&plan.profile, false) else {
+            return request.failure(
+                Refusal::new(Code::InvalidRequest, Reason::JobProfileNotConfigured),
+                Vec::new(),
+            );
+        };
+        admitted + Duration::from_millis(max_runtime)
+    } else {
+        admitted
+            + limits.timeout.min(Duration::from_millis(
+                plan.request_deadline_millis.saturating_sub(now_millis),
+            ))
+    };
     let Some(registration) = shared.register((plan.activation_id.clone(), plan.attempt_id.clone()))
     else {
         // The deadline outranks an admission refusal: a duplicate of a running attempt whose
@@ -69,7 +80,10 @@ pub(super) fn execute(shared: &Arc<Shared>, body: &[u8], slot: Permit) -> (u16, 
         claim.as_str()
     });
     let logs = Arc::new(Mutex::new(Logs::new(Redactor::new(claims, until, &cancel))));
-    let ended = run(shared, &plan, limits, until, &cancel, &logs);
+    let mut ended = run(shared, &plan, limits, until, &cancel, &logs);
+    if plan.is_job && Instant::now() >= until {
+        ended = Err(failed(Reason::MaxRuntimeExceeded));
+    }
     // Every exit path takes its log lines from the redacting collector, here and only here.
     let lines = logs
         .lock()

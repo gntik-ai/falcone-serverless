@@ -38,8 +38,8 @@ impl Base {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LanguageProfile {
-    name: Text,
-    version: Text,
+    pub(super) name: Text,
+    pub(super) version: Text,
 }
 redacted!(LanguageProfile);
 

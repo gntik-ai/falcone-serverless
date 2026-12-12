@@ -51,6 +51,7 @@ pub struct ServerConfig {
     /// At most this many executions run at once.
     pub concurrency: usize,
     pub ceilings: Ceilings,
+    pub job_profiles: crate::job::JobProfiles,
     pub cache_dir: std::path::PathBuf,
     /// The trusted compile child, beside the worker binary.
     pub compiler: std::path::PathBuf,
@@ -77,6 +78,7 @@ impl ServerConfig {
             control_addr,
             concurrency: concurrency.max(1),
             ceilings,
+            job_profiles: Default::default(),
             cache_dir,
             compiler,
             execute_deadlines: Deadlines::EXECUTE,
@@ -392,6 +394,12 @@ pub struct Server {
 
 impl Server {
     pub fn start(config: ServerConfig, platform: Arc<dyn Platform>) -> std::io::Result<Self> {
+        if !config.job_profiles.0.is_empty() {
+            config
+                .job_profiles
+                .validate()
+                .map_err(std::io::Error::other)?;
+        }
         let execute = TcpListener::bind(config.execute_addr)?;
         let control = TcpListener::bind(config.control_addr)?;
         let mut cache = Cache::new(&config.cache_dir, &config.compiler)

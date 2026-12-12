@@ -1903,3 +1903,116 @@ fn a_slow_reader_of_a_large_response_is_cut_off_and_releases_its_permit() {
     }
     recovered(&harness, "slow readers");
 }
+
+#[test]
+fn jobs_use_the_profile_limit_even_after_http_expiry() {
+    for runtime_ms in [1200, 1800] {
+        let harness = Arc::new(Harness::with(1, |config| {
+            config.job_profiles = serde_json::from_value(json!({
+                "profile-local@1": {"wasm": {"max_runtime": runtime_ms}, "oci": {"max_runtime": 900}}
+            })).unwrap();
+        }));
+        let digest = harness.world.add(&spin());
+        harness.warm(&Spec::blocking(&digest));
+        let before = harness.world.actions.count.load(Ordering::Acquire);
+        let mut request = Spec::blocking(&digest)
+            .with(|s| {
+                s.deadline_secs = -5;
+                s.timeout_ms = 1;
+            })
+            .request();
+        let profile = &request["projection"]["language_profile"];
+        let key = format!(
+            "{}@{}",
+            profile["name"].as_str().unwrap(),
+            profile["version"].as_str().unwrap()
+        );
+        // Use the fixture's exact pinned profile, without guessing its version.
+        assert_eq!(key, "profile-local@1");
+        request["execution_kind"] = json!("job");
+        let start = Instant::now();
+        let reply = post(
+            harness.execute_addr(),
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(
+            code(&reply),
+            (
+                500,
+                "execution_failed".into(),
+                "max_runtime_exceeded".into()
+            )
+        );
+        assert!(
+            !reply.json()["result"]["retryable"]
+                .as_bool()
+                .unwrap_or(true)
+        );
+        assert!(start.elapsed() >= Duration::from_millis(runtime_ms));
+        assert!(start.elapsed() < Duration::from_millis(runtime_ms) + BUDGET);
+        assert_eq!(
+            harness.world.actions.count.load(Ordering::Acquire),
+            before + 1
+        );
+        assert_eq!(reply.json()["class"], "non_retryable");
+    }
+}
+
+#[test]
+fn disconnect_does_not_cancel_an_accepted_job() {
+    let harness = Arc::new(Harness::with(1, |config| {
+        config.job_profiles = serde_json::from_value(json!({
+            "profile-local@1": {"wasm": {"max_runtime": 1500}, "oci": {"max_runtime": 100}}
+        }))
+        .unwrap();
+    }));
+    let digest = harness.world.add(&spin());
+    harness.warm(&Spec::blocking(&digest));
+    let mut request = Spec::blocking(&digest)
+        .with(|s| s.deadline_secs = -5)
+        .request();
+    request["execution_kind"] = json!("job");
+    let body = request.to_string();
+    let mut stream = connect(harness.execute_addr());
+    let started = Instant::now();
+    write!(
+        stream,
+        "POST /v1/execute HTTP/1.1\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}",
+        body.len(),
+        body
+    )
+    .unwrap();
+    harness.wait_acted(1);
+    drop(stream);
+    assert!(harness.server.wait_running(1, BUDGET).is_some());
+    assert!(
+        harness
+            .server
+            .wait_running(0, Duration::from_secs(4))
+            .is_some()
+    );
+    assert!(started.elapsed() >= Duration::from_millis(1500));
+}
+
+#[test]
+fn a_job_without_a_profile_policy_is_refused_before_execution() {
+    let harness = Harness::new(1);
+    let digest = harness.world.add(&spin());
+    let mut request = Spec::blocking(&digest).request();
+    request["execution_kind"] = json!("job");
+    let reply = post(
+        harness.execute_addr(),
+        "/v1/execute",
+        request.to_string().as_bytes(),
+    );
+    assert_eq!(
+        code(&reply),
+        (
+            400,
+            "invalid_request".into(),
+            "job_profile_not_configured".into()
+        )
+    );
+    assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+}

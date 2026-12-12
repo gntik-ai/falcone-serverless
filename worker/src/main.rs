@@ -113,7 +113,7 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
     let compiler = std::env::current_exe()
         .map_err(|_| "compile_failed")?
         .with_file_name("artifact-compile-child");
-    let server_config = server::ServerConfig::new(
+    let mut server_config = server::ServerConfig::new(
         SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.listen_port)),
         SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.control_port())),
         config.concurrency as usize,
@@ -124,6 +124,7 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
         std::path::PathBuf::from(&config.cache_path),
         compiler,
     );
+    server_config.job_profiles = config.job_profiles.clone();
     let platform = std::sync::Arc::new(server::LocalPlatform::new(config.artifact_path()));
     let _server = server::Server::start(server_config, platform)
         .map_err(|error| format!("start listeners: {error}"))?;

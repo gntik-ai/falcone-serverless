@@ -259,8 +259,10 @@
                 "internal_error",
                 "invalid_handler_result",
                 "invalid_input",
+                "job_profile_not_configured",
                 "malformed_http",
                 "malformed_message",
+                "max_runtime_exceeded",
                 "memory_budget_exceeded",
                 "missing_path",
                 "non_json_body",
@@ -432,7 +434,8 @@
                       "malformed_http",
                       "malformed_message",
                       "budget_above_worker_ceiling",
-                      "engine_version_mismatch"
+                      "engine_version_mismatch",
+                      "job_profile_not_configured"
                     ]
                   }
                 }
@@ -495,6 +498,7 @@
                 "properties": {
                   "reason": {
                     "enum": [
+                      "max_runtime_exceeded",
                       "handler_failed",
                       "invalid_input",
                       "invalid_handler_result",
