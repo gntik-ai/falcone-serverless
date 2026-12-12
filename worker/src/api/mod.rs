@@ -9,6 +9,8 @@
 //!
 //! Parsing is JSON only. Nothing in this module loads, compiles or executes a guest.
 
+pub mod functions_v1;
+
 mod grants;
 mod messages;
 mod projection;
