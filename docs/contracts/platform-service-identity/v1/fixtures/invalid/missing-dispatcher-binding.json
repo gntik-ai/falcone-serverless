@@ -1,0 +1,31 @@
+{
+  "version": "v1",
+  "realm_trust_policy": "falcone",
+  "dispatcher": {},
+  "reservations": [
+    {
+      "audience": "oci-shim",
+      "mutual_tls": {
+        "peer_san": "spiffe://platform.example/ns/fs-test-identity/sa/oci-shim/pod/pod-synthetic-0001",
+        "trust_bundle": "operator-openbao-pki",
+        "rotation": "overlap-reload-fail-closed"
+      }
+    },
+    {
+      "audience": "image-intake",
+      "mutual_tls": {
+        "peer_san": "spiffe://platform.example/ns/fs-test-identity/sa/image-intake/pod/pod-synthetic-0001",
+        "trust_bundle": "operator-openbao-pki",
+        "rotation": "overlap-reload-fail-closed"
+      }
+    },
+    {
+      "audience": "image-assembler",
+      "mutual_tls": {
+        "peer_san": "spiffe://platform.example/ns/fs-test-identity/sa/image-assembler/pod/pod-synthetic-0001",
+        "trust_bundle": "operator-openbao-pki",
+        "rotation": "overlap-reload-fail-closed"
+      }
+    }
+  ]
+}

@@ -57,3 +57,7 @@ a mapping, schema branch, fixture and conformance test before publication.
 
 Run `cargo test -p falcone-serverless-worker --test base_catalog_contract --locked`.
 No runtime behavior changes, so cluster qualification is not applicable.
+
+The image intake service must authenticate platform calls using
+[platform service identity v1](../../platform-service-identity/v1/README.md),
+with the reserved `image-intake` callee audience.
