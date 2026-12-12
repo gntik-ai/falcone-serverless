@@ -80,10 +80,14 @@ pub(super) fn execute(shared: &Arc<Shared>, body: &[u8], slot: Permit) -> (u16, 
         claim.as_str()
     });
     let logs = Arc::new(Mutex::new(Logs::new(Redactor::new(claims, until, &cancel))));
-    let mut ended = run(shared, &plan, limits, until, &cancel, &logs);
+    let mut timing = super::usage::Timing::default();
+    let mut ended = run(shared, &plan, limits, until, &cancel, &logs, &mut timing);
     if plan.is_job && Instant::now() >= until {
         ended = Err(failed(Reason::MaxRuntimeExceeded));
     }
+    shared
+        .platform
+        .usage(&super::usage::AttemptUsage::new(&plan, &ended, &timing));
     // Every exit path takes its log lines from the redacting collector, here and only here.
     let lines = logs
         .lock()
@@ -117,6 +121,7 @@ fn run(
     until: Instant,
     cancel: &Arc<AtomicBool>,
     logs: &Arc<Mutex<Logs>>,
+    timing: &mut super::usage::Timing,
 ) -> Result<Vec<u8>, Refusal> {
     // 1. The artifact, from the platform.
     let platform = shared.platform.clone();
@@ -136,14 +141,15 @@ fn run(
         memory_bytes: 4 * 1024 * 1024 * 1024,
         wall_clock_deadline: until,
     };
-    let loaded: Loaded = supervise::step(&shared.abandoned, until, cancel, move |abandoned| {
+    let load_started = Instant::now();
+    let loaded = supervise::step(&shared.abandoned, until, cancel, move |abandoned| {
         crate::loader::load(
             &mut cache, &expected, &bytes, None, &imports, compile, &abandoned,
         )
         .map_err(|error| Compiled::Cache(error.code))
-    })
-    .map_err(left)?
-    .map_err(|error| match error {
+    });
+    timing.load_duration_ns = Some(load_started.elapsed().as_nanos());
+    let loaded: Loaded = loaded.map_err(left)?.map_err(|error| match error {
         Compiled::Cache("undeclared_import") => {
             Refusal::new(Code::UndeclaredImport, Reason::ImportNotDeclared)
         }
@@ -152,6 +158,7 @@ fn run(
         Compiled::Cache("trusted_cache_unavailable") => failed(Reason::InternalError),
         Compiled::Cache(_) => failed(Reason::ArtifactRejected),
     })?;
+    timing.cold_start = Some(!loaded.cache_hit);
     // 3. Setup: binding the credential, under the same deadline and cancel flag.
     let platform = shared.platform.clone();
     let context = plan.context.clone();
@@ -179,6 +186,7 @@ fn run(
     if let Some(stop) = supervise::expired(until, cancel) {
         return Err(left(stop));
     }
+    timing.execution_started = Some(Instant::now());
     let prepared = match host::Prepared::new(&loaded, host) {
         Ok(prepared) => prepared,
         Err(execution) => return outcome(execution, logs, until, cancel),

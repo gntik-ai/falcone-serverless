@@ -20,6 +20,7 @@ mod platform;
 mod redact;
 mod run;
 mod supervise;
+pub mod usage;
 
 pub use http::Deadlines;
 pub use platform::{LocalPlatform, Platform, Secret, Unavailable};
