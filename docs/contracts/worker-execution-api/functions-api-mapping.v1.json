@@ -364,7 +364,7 @@
         "detail": {
           "reason": "deadline_exceeded"
         },
-        "retryable": false
+        "retryable": true
       }
     },
     {
@@ -449,6 +449,20 @@
           "reason": "sequence_not_newer"
         },
         "retryable": false
+      }
+    },
+    {
+      "code": "worker_lost",
+      "reason": "worker_lost",
+      "http_status": 503,
+      "body": {
+        "status": 503,
+        "code": "worker_lost",
+        "message": "The execution worker was lost.",
+        "detail": {
+          "reason": "worker_lost"
+        },
+        "retryable": true
       }
     }
   ]

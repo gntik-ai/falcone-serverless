@@ -1,0 +1,11 @@
+[
+  {"code":"invalid_request","reason":"malformed_message","retryable":false},
+  {"code":"undeclared_import","reason":"import_not_declared","retryable":false},
+  {"code":"execution_failed","reason":"guest_trapped","retryable":false},
+  {"code":"execution_failed","reason":"artifact_rejected","retryable":false},
+  {"code":"execution_failed","reason":"buffer_limit_exceeded","retryable":false},
+  {"code":"request_too_large","reason":"body_too_large","retryable":false},
+  {"code":"timeout","reason":"deadline_exceeded","retryable":true},
+  {"code":"worker_lost","reason":"worker_lost","retryable":true},
+  {"code":"busy","reason":"at_capacity","retryable":true}
+]

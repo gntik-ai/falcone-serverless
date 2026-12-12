@@ -405,7 +405,7 @@
       "then": {
         "properties": {
           "class": {
-            "const": "uncertain"
+            "const": "retryable"
           }
         }
       }
@@ -556,6 +556,36 @@
         "properties": {
           "class": {
             "const": "non_retryable"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failure"
+          },
+          "result": {
+            "properties": {
+              "code": {
+                "const": "worker_lost"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "retryable"
           }
         }
       }

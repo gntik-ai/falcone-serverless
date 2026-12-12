@@ -1050,6 +1050,7 @@ fn every_functions_api_code_matches_the_pinned_error_fixtures() {
             "stale_update",
             "timeout",
             "undeclared_import",
+            "worker_lost",
         ]
         .map(String::from)
         .into()
@@ -1852,4 +1853,59 @@ fn a_304_result_with_a_body_is_malformed_in_schema_and_parser() {
     let (schema, verdict) = judge("result", &document, Some(&pinned));
     assert!(schema);
     assert!(matches!(verdict, Verdict::Accepted(_)));
+}
+
+#[test]
+fn poison_and_transient_delivery_fixtures_keep_replay_identity_in_both_modes() {
+    use falcone_serverless_worker::api::{Code, Reason, Refusal};
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("fixtures/delivery-outcomes/cases.json")).unwrap();
+    let schemas = Schemas::new();
+    for mode in ["wasm", "oci"] {
+        let pinned = format!("projection/valid/{mode}-catalog-base");
+        let projection = fixture(&pinned);
+        for case in &cases {
+            let code: Code = serde_json::from_value(case["code"].clone()).unwrap();
+            let reason: Reason = serde_json::from_value(case["reason"].clone()).unwrap();
+            let refusal = Refusal::new(code, reason);
+            for attempt in [1, 2] {
+                let mut document =
+                    fixture("result/valid/failure-execution-failed")["result"].clone();
+                document["activation_id"] = json!("replay-delivery-42");
+                document["attempt_id"] = json!(format!("replay-delivery-42-attempt-{attempt}"));
+                document["attempt_number"] = json!(attempt);
+                document["result"] = serde_json::to_value(&refusal).unwrap();
+                document["class"] = serde_json::to_value(refusal.class()).unwrap();
+                document["identity"] = json!({
+                    "function_revision": projection["revision"],
+                    "runtime_mode": projection["runtime_mode"],
+                    "artifact_digest": projection["artifact_digest"],
+                    "base_digest": projection["base"]["digest"],
+                    "wasmtime_version": projection["engine_version"],
+                    "language_profile": projection["language_profile"],
+                    "interface_version": projection["interface_version"],
+                });
+                assert_eq!(document["result"]["retryable"], case["retryable"]);
+                assert_eq!(
+                    document["class"],
+                    if case["retryable"] == true {
+                        "retryable"
+                    } else {
+                        "non_retryable"
+                    }
+                );
+                assert!(
+                    schemas.for_message("result").is_valid(&document),
+                    "{mode}: {document}"
+                );
+                let Verdict::Accepted(record) = parse("result", &document, Some(&json!(pinned)))
+                else {
+                    panic!("{mode}: {document}");
+                };
+                assert_eq!(record["activation_id"], "replay-delivery-42");
+                assert_eq!(record["attempt_id"], document["attempt_id"]);
+                assert_eq!(record["attempt_number"], attempt);
+            }
+        }
+    }
 }

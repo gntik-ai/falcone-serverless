@@ -1060,7 +1060,7 @@ fn timed(harness: &Arc<Harness>, spec: &Spec, shortest: Duration) {
     assert_eq!(result["type"], "result");
     assert_eq!(result["activation_id"], spec.activation);
     assert_eq!(result["identity"]["wasmtime_version"], WORKER_ENGINE);
-    assert_eq!(result["class"], "uncertain");
+    assert_eq!(result["class"], "retryable");
     // The guest ran (its own first action reached the bindings), and the execution ended at
     // the shortest limit, within the budget.
     assert_eq!(
@@ -1269,7 +1269,7 @@ fn memory_fuel_and_host_call_budgets_end_the_execution_with_their_own_reason() {
 // --- tests: a host call blocked across the deadline or a cancel --------------------------
 
 #[test]
-fn a_progress_call_blocked_across_until_is_a_504_timeout_that_stays_uncertain() {
+fn a_progress_call_blocked_across_until_is_a_retryable_504_timeout() {
     let harness = Arc::new(Harness::new(1));
     let digest = harness.world.add(&spin());
     harness.warm(&Spec::blocking(&digest));
@@ -1287,7 +1287,7 @@ fn a_progress_call_blocked_across_until_is_a_504_timeout_that_stays_uncertain() 
         "{}",
         String::from_utf8_lossy(&reply.body)
     );
-    assert_eq!(reply.json()["class"], "uncertain");
+    assert_eq!(reply.json()["class"], "retryable");
     assert!(
         started.elapsed() < Duration::from_millis(1000) + BUDGET,
         "{:?}",

@@ -14,7 +14,7 @@
       "detail": {
         "reason": "deadline_exceeded"
       },
-      "retryable": false
+      "retryable": true
     },
     "logs": [
       "handler started",
@@ -31,6 +31,6 @@
       },
       "interface_version": "0.2.0"
     },
-    "class": "uncertain"
+    "class": "retryable"
   }
 }

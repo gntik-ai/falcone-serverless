@@ -75,7 +75,7 @@ fn unmapped_or_inconsistent_failures_are_rejected() {
         ("/detail/reason", json!("future_reason")),
         ("/detail/reason", json!("base_disabled")),
         ("/status", json!(500)),
-        ("/retryable", json!(true)),
+        ("/retryable", json!(false)),
     ] {
         let mut invalid = baseline.clone();
         *invalid.pointer_mut(pointer).unwrap() = value;
