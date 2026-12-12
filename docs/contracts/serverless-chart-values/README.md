@@ -59,7 +59,7 @@ default is stated; JSON Schema defaults are annotations, applied by consumers.
 | `metricsPort` | Integer 1–65535, default 9090. |
 | `probePort` | Integer 1–65535, default 8081. |
 | `prerequisites` | Optional object of existing facility references, listed below. |
-| `oci` | Optional object; `enabled` is boolean, default false. `intakeMirrorRepository`, if present, uses the same Docker Hub repository rule. |
+| `oci` | Optional object; `enabled` is boolean, default false. `shim.image`, `egressGateway.image`, `imageIntake.image` and `imageAssembler.image` are required when enabled and use the same digest-pinned Docker Hub image rule. `intakeMirrorRepository`, if present, uses the same Docker Hub repository rule. |
 | `watchedOCINamespaces` | Array of unique DNS-1123 labels, each 1–63 characters; conditional requirements below. |
 
 The replica and pool bounds are **provisional v1 installation guardrails chosen
@@ -87,12 +87,19 @@ capabilities, host access, a RuntimeClass or SCC creation at any nesting level.
 ## OCI off by default
 
 An absent `oci`, an empty `oci` object or `oci.enabled: false` requires no OCI
-field and permits only an absent or empty `watchedOCINamespaces`. Consumers must
+field and permits only an absent or empty `watchedOCINamespaces`.
+The four OCI component objects, `oci.intakeMirrorRepository` and
+`platformRegistryPullSecretName` must be absent while OCI is disabled, including
+when `enabled` is omitted. Consumers must
 render no OCI resources in those cases. This repository publishes the contract;
 Helm rendering and runtime enablement are separate changes.
 
 Explicit `oci.enabled: true` requires a non-empty, unique `watchedOCINamespaces`
-list and `platformRegistryPullSecretName`. These are the explicit binding and
+list, `platformRegistryPullSecretName`, and all four component objects:
+`oci.shim`, `oci.egressGateway`, `oci.imageIntake` and `oci.imageAssembler`. Each
+component requires an `image` object with exactly `repository` and `digest`,
+following the Docker Hub rules above. The pull Secret is an existing name-only
+reference, never Secret contents. These are the explicit binding and
 pull-Secret fields in `ctr-controller-config` and ADR 0010 D3/D6. An optional
 `oci.intakeMirrorRepository` follows the Docker Hub rule too: D6 makes the mirror
 operator input, and the 2026-11-07 registry decision restricts that input here.

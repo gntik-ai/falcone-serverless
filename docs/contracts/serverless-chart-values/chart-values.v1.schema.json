@@ -140,6 +140,54 @@
         },
         "intakeMirrorRepository": {
           "$ref": "#/$defs/repository"
+        },
+        "shim": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "$ref": "#/$defs/image"
+            }
+          },
+          "required": [
+            "image"
+          ]
+        },
+        "egressGateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "$ref": "#/$defs/image"
+            }
+          },
+          "required": [
+            "image"
+          ]
+        },
+        "imageIntake": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "$ref": "#/$defs/image"
+            }
+          },
+          "required": [
+            "image"
+          ]
+        },
+        "imageAssembler": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "image": {
+              "$ref": "#/$defs/image"
+            }
+          },
+          "required": [
+            "image"
+          ]
         }
       }
     },
@@ -285,6 +333,14 @@
     "properties": {
       "watchedOCINamespaces": {
         "minItems": 1
+      },
+      "oci": {
+        "required": [
+          "shim",
+          "egressGateway",
+          "imageIntake",
+          "imageAssembler"
+        ]
       }
     }
   },
@@ -292,6 +348,28 @@
     "properties": {
       "watchedOCINamespaces": {
         "maxItems": 0
+      },
+      "oci": {
+        "properties": {
+          "shim": {
+            "not": {}
+          },
+          "egressGateway": {
+            "not": {}
+          },
+          "imageIntake": {
+            "not": {}
+          },
+          "imageAssembler": {
+            "not": {}
+          },
+          "intakeMirrorRepository": {
+            "not": {}
+          }
+        }
+      },
+      "platformRegistryPullSecretName": {
+        "not": {}
       }
     }
   }

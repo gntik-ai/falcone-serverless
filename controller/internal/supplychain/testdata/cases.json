@@ -65,7 +65,31 @@
       },
       "oci": {
         "enabled": true,
-        "intakeMirrorRepository": "docker.io/fs-test/mirror"
+        "intakeMirrorRepository": "docker.io/fs-test/mirror",
+        "shim": {
+          "image": {
+            "repository": "docker.io/fs-test/shim",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "egressGateway": {
+          "image": {
+            "repository": "docker.io/fs-test/egressgateway",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "imageIntake": {
+          "image": {
+            "repository": "docker.io/fs-test/imageintake",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        "imageAssembler": {
+          "image": {
+            "repository": "docker.io/fs-test/imageassembler",
+            "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        }
       }
     },
     "policy": {
@@ -439,8 +463,13 @@
       "rules": [
         {
           "id": "image-digest-pinned",
-          "result": "pass",
-          "violations": []
+          "result": "fail",
+          "violations": [
+            "oci.egressGateway.image: missing",
+            "oci.imageAssembler.image: missing",
+            "oci.imageIntake.image: missing",
+            "oci.shim.image: missing"
+          ]
         },
         {
           "id": "image-trusted-origin",

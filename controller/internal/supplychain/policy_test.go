@@ -205,7 +205,7 @@ func TestOCIRequiredOnlyOnBooleanTrue(t *testing.T) {
 		values["oci"] = map[string]any{"enabled": enabled}
 		report := supplychain.Evaluate(values, loadTable(t), hubPolicy())
 		if enabledBool, _ := enabled.(bool); enabledBool {
-			if !reflect.DeepEqual(report.Rules[1].Violations, []string{"oci.intakeMirrorRepository: missing"}) {
+			if !reflect.DeepEqual(report.Rules[0].Violations, []string{"oci.egressGateway.image: missing", "oci.imageAssembler.image: missing", "oci.imageIntake.image: missing", "oci.shim.image: missing"}) || !reflect.DeepEqual(report.Rules[1].Violations, []string{"oci.intakeMirrorRepository: missing"}) {
 				t.Fatalf("required mirror not reported: %+v", report)
 			}
 		} else if report.Result != "pass" {
@@ -241,7 +241,7 @@ func TestPathsComeFromTableIncludingOCIImages(t *testing.T) {
 	}
 	values["fsTest"].(map[string]any)["active"] = true
 	delete(values["fsTest"].(map[string]any), "shim")
-	if report := supplychain.Evaluate(values, table, hubPolicy()); !reflect.DeepEqual(report.Rules[0].Violations, []string{"fsTest.shim: missing"}) {
+	if report := supplychain.Evaluate(values, table, hubPolicy()); !reflect.DeepEqual(report.Rules[0].Violations, []string{"fsTest.shim: missing", "oci.egressGateway.image: missing", "oci.imageAssembler.image: missing", "oci.imageIntake.image: missing", "oci.shim.image: missing"}) {
 		t.Fatalf("enabled OCI image not required: %+v", report)
 	}
 }
@@ -345,7 +345,7 @@ func TestTableMatchesPinnedSchema(t *testing.T) {
 			if entry.Kind == kind {
 				got = append(got, entry.Path)
 			}
-			if entry.OCI != strings.HasPrefix(entry.Path, "oci.") || (entry.Kind == "image" && entry.Component != strings.Split(entry.Path, ".")[0]) {
+			if entry.OCI != strings.HasPrefix(entry.Path, "oci.") || (entry.Kind == "image" && entry.Component != strings.Split(strings.TrimPrefix(entry.Path, "oci."), ".")[0]) {
 				t.Fatal("table role does not match contract v1")
 			}
 		}

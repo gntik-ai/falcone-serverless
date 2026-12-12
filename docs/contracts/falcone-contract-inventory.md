@@ -206,7 +206,7 @@ published input contract, not Helm rendering or runtime enablement evidence.
 
 | Contract | Version | Schema | sha256 |
 | --- | --- | --- | --- |
-| ctr-serverless-chart-values | v1 | docs/contracts/serverless-chart-values/chart-values.v1.schema.json | 563060d0f30968864ff8b6984d0af16aa48176da11b6c9bcbecbf839ea015ed7 |
+| ctr-serverless-chart-values | v1 | docs/contracts/serverless-chart-values/chart-values.v1.schema.json | d1b4a295080d5e54d6b059aa2951d10ada9dbcafa5bc08ef8e358f3b89b5b41f |
 
 Field descriptions, provisional replica/pool bounds, OCI requirements and
 synthetic valid/invalid fixtures are in
