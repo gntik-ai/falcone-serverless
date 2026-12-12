@@ -1,0 +1,546 @@
+{
+  "schema_version": 1,
+  "capabilities": [
+    {
+      "story": "API-01",
+      "name": "Preserve the Functions API and add CLI operations",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "API-02",
+      "name": "Deliver language starters and declarative manifests",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "API-03",
+      "name": "Integrate runtime status, console and SDK schemas",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "RUN-01",
+      "name": "Implement Wasmtime execution and qualified source adapters",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/guest_execute.rs",
+        "worker/tests/cluster_guest_execute.rs"
+      ]
+    },
+    {
+      "story": "RUN-02",
+      "name": "Enforce guest and host limits with safe draining",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/limits_cancellation.rs",
+        "worker/tests/cluster_limits_cancellation.rs"
+      ]
+    },
+    {
+      "story": "RUN-03",
+      "name": "Enforce fresh instances and runtime support policy",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/code_cache.rs",
+        "worker/tests/cluster_code_cache.rs"
+      ]
+    },
+    {
+      "story": "DEP-01",
+      "name": "Build and verify Wasm function artifacts",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "DEP-02",
+      "name": "Implement revisions, weighted rollout and rollback",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "DEP-03",
+      "name": "Reconcile worker pools and collect artifacts safely",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "INV-01",
+      "name": "Implement authenticated sync and durable async invocation",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "INV-02",
+      "name": "Implement bounded admission and worker-pool activation",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "INV-03",
+      "name": "Preserve WebSocket behavior and benchmark message routing",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "EVT-01",
+      "name": "Implement CloudEvents adapters and trigger management",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "EVT-02",
+      "name": "Implement retry, deduplication, DLQ and replay",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "EVT-03",
+      "name": "Integrate schedules and ordered dispatch",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "WF-01",
+      "name": "Preserve functions.invoke and retry identity",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "WF-02",
+      "name": "Coordinate revision pins, retries and cancellation",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "WF-03",
+      "name": "Expose scoped workflow start and signal operations",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "SEC-01",
+      "name": "Implement Keycloak verification and Falcone authorization",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "SEC-02",
+      "name": "Qualify restricted pods and the application sandbox",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "SEC-03",
+      "name": "Secure host capabilities, egress and audit",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/cluster_capability_gates.rs"
+      ]
+    },
+    {
+      "story": "TEN-01",
+      "name": "Implement tenant scoping and namespace bindings",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "TEN-02",
+      "name": "Enforce Falcone-owned quotas and workload fairness",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "TEN-03",
+      "name": "Implement suspension and durable scoped cleanup",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "STO-01",
+      "name": "Implement Wasm artifact, checkpoint and scoped S3 storage",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "STO-02",
+      "name": "Bridge storage events and rotate OpenBao secrets",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "STO-03",
+      "name": "Implement durable invocation metadata and outbox recovery",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OBS-01",
+      "name": "Add tenant-scoped logs and distributed tracing",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OBS-02",
+      "name": "Deliver metrics, dashboards and operational alerts",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OBS-03",
+      "name": "Add auditable metering and retention controls",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OPS-01",
+      "name": "Package namespace-only installation and resource ownership",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OPS-02",
+      "name": "Implement HA and the integration CI gate",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OPS-03",
+      "name": "Prove restore, upgrades and safe uninstall",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "MIG-01",
+      "name": "Freeze Falcone contracts and accept Option A architecture",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/contract_inventory.rs",
+        "docs/architecture-review.md",
+        "docs/contracts/falcone-contract-inventory.md"
+      ]
+    },
+    {
+      "story": "MIG-02",
+      "name": "Implement backend selection and staged tenant migration",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "MIG-03",
+      "name": "Certify Wasm compatibility and retire owned Knative resources",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "WAS-01",
+      "name": "Prove restricted OpenShift execution feasibility",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/was01_cluster.rs",
+        "docs/qualification/was-01/README.md"
+      ]
+    },
+    {
+      "story": "WAS-02",
+      "name": "Specify host capabilities and safe artifact loading",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/wit_contract.rs",
+        "worker/tests/wasi_host.rs"
+      ]
+    },
+    {
+      "story": "WAS-03",
+      "name": "Qualify language profiles and legacy compatibility",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md",
+        "worker/tests/cluster_profile_go.rs",
+        "worker/tests/cluster_profile_javascript.rs"
+      ]
+    },
+    {
+      "story": "JOB-01",
+      "name": "Implement asynchronous analysis jobs and checkpoint contracts",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "JOB-02",
+      "name": "Recover and cancel analysis jobs through Temporal",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "JOB-03",
+      "name": "Qualify mixed interactive and long-running load",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0001-execution-model-option-a.md"
+      ]
+    },
+    {
+      "story": "OCI-01",
+      "name": "Authorize OCI mode per tenant and project",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-02",
+      "name": "Declare runtime mode and the OCI function contract",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md",
+        "worker/tests/oci_function_contract.rs"
+      ]
+    },
+    {
+      "story": "OCI-03",
+      "name": "Intake catalog-derived and BYO images",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-04",
+      "name": "Serve OCI invocations through a trusted shim",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-05",
+      "name": "Reconcile restricted single-revision OCI pools",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-06",
+      "name": "Give OCI functions capabilities without credentials",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-07",
+      "name": "Qualify OCI isolation and record the accepted risk",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-08",
+      "name": "Meter, limit and observe OCI execution",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-09",
+      "name": "Use OCI as the explicit migration path",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "OCI-10",
+      "name": "Develop and deploy OCI functions",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "CAT-01",
+      "name": "Model the global catalog with visibility",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md",
+        "worker/tests/base_catalog_contract.rs"
+      ]
+    },
+    {
+      "story": "CAT-02",
+      "name": "Select existing bases",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "CAT-03",
+      "name": "Create bases from recipes",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md",
+        "worker/tests/base_recipe_contract.rs"
+      ]
+    },
+    {
+      "story": "CAT-04",
+      "name": "Manage base lifecycle and versions",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "CAT-05",
+      "name": "Use catalog bases in functions and revisions",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    },
+    {
+      "story": "CAT-06",
+      "name": "Superadmin catalog console",
+      "status": "designed",
+      "evidence": [
+        "docs/falcone-serverless-design.md",
+        "docs/adr/0010-oci-execution-mode-and-base-catalog.md"
+      ]
+    }
+  ]
+}
