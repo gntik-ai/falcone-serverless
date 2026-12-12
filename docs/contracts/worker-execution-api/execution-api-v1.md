@@ -445,6 +445,10 @@ protocol conformance, not OCI runtime or cluster qualification. Functions API v1
 publishes only base_disabled and base_mismatch; additional base errors require a
 versioned Falcone contract before they can be mapped here.
 
+[functions.invoke conformance](functions-invoke.md) additionally pins the legacy
+activity envelope and delivery class for every outcome in both runtime modes.
+The table is checked by the workspace test suite.
+
 ### Job lifetime (JOB-01)
 
 `execution_kind` is optional (`http` by default); `job` identifies an asynchronous
