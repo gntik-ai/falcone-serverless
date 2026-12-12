@@ -5,6 +5,10 @@
     {"path": "controller.image", "component": "controller", "kind": "image", "oci": false},
     {"path": "worker.image", "component": "worker", "kind": "image", "oci": false},
     {"path": "compiler.image", "component": "compiler", "kind": "image", "oci": false},
+    {"path": "oci.shim.image", "component": "shim", "kind": "image", "oci": true},
+    {"path": "oci.egressGateway.image", "component": "egressGateway", "kind": "image", "oci": true},
+    {"path": "oci.imageIntake.image", "component": "imageIntake", "kind": "image", "oci": true},
+    {"path": "oci.imageAssembler.image", "component": "imageAssembler", "kind": "image", "oci": true},
     {"path": "oci.intakeMirrorRepository", "component": "intake", "kind": "repository", "oci": true}
   ]
 }

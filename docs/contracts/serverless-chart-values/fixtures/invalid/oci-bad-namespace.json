@@ -30,7 +30,31 @@
   },
   "oci": {
     "enabled": true,
-    "intakeMirrorRepository": "docker.io/fs-test/intake"
+    "intakeMirrorRepository": "docker.io/fs-test/intake",
+    "shim": {
+      "image": {
+        "repository": "docker.io/fs-test/oci-shim",
+        "digest": "sha256:4444444444444444444444444444444444444444444444444444444444444444"
+      }
+    },
+    "egressGateway": {
+      "image": {
+        "repository": "docker.io/fs-test/egress-gateway",
+        "digest": "sha256:5555555555555555555555555555555555555555555555555555555555555555"
+      }
+    },
+    "imageIntake": {
+      "image": {
+        "repository": "docker.io/fs-test/image-intake",
+        "digest": "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+      }
+    },
+    "imageAssembler": {
+      "image": {
+        "repository": "docker.io/fs-test/image-assembler",
+        "digest": "sha256:7777777777777777777777777777777777777777777777777777777777777777"
+      }
+    }
   },
   "watchedOCINamespaces": [
     "FS-test-oci"

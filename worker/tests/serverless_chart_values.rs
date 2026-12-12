@@ -118,6 +118,44 @@ fn published_valid_values_are_accepted() {
 
 // Expected paths name the intended rule, so an unrelated rejection cannot pass.
 const INVALID: &[(&str, &str, &str)] = &[
+    (
+        "oci-disabled-pull-secret",
+        "/platformRegistryPullSecretName",
+        "not",
+    ),
+    ("oci-disabled-mirror", "/oci/intakeMirrorRepository", "not"),
+    ("oci-shim-missing", "/oci", "required"),
+    ("oci-shim-tag-only", "/oci/shim/image", "required"),
+    ("oci-shim-disabled", "/oci/shim", "not"),
+    ("oci-shim-default-off", "/oci/shim", "not"),
+    ("oci-egressGateway-missing", "/oci", "required"),
+    (
+        "oci-egressGateway-tag-only",
+        "/oci/egressGateway/image",
+        "required",
+    ),
+    ("oci-egressGateway-disabled", "/oci/egressGateway", "not"),
+    ("oci-egressGateway-default-off", "/oci/egressGateway", "not"),
+    ("oci-imageIntake-missing", "/oci", "required"),
+    (
+        "oci-imageIntake-tag-only",
+        "/oci/imageIntake/image",
+        "required",
+    ),
+    ("oci-imageIntake-disabled", "/oci/imageIntake", "not"),
+    ("oci-imageIntake-default-off", "/oci/imageIntake", "not"),
+    ("oci-imageAssembler-missing", "/oci", "required"),
+    (
+        "oci-imageAssembler-tag-only",
+        "/oci/imageAssembler/image",
+        "required",
+    ),
+    ("oci-imageAssembler-disabled", "/oci/imageAssembler", "not"),
+    (
+        "oci-imageAssembler-default-off",
+        "/oci/imageAssembler",
+        "not",
+    ),
     ("oci-missing-namespaces", "", "then/required"),
     ("oci-missing-pull-secret", "", "then/required"),
     ("oci-empty-namespaces", "/watchedOCINamespaces", "minItems"),
@@ -355,4 +393,33 @@ fn missing_empty_and_unparsable_fixtures_fail_closed() {
     fs::write(dir.join("broken.json"), b"{\n").unwrap();
     assert!(fixtures_at(&dir).unwrap_err().contains("broken.json"));
     fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn every_oci_component_uses_the_digest_pinned_docker_hub_image_contract() {
+    let schema = read_json(&contract().join("chart-values.v1.schema.json")).unwrap();
+    let validator = compile(&schema).unwrap();
+    let enabled = read_json(&contract().join("fixtures/valid/oci-enabled.json")).unwrap();
+    for component in ["shim", "egressGateway", "imageIntake", "imageAssembler"] {
+        for image in [
+            serde_json::json!({}),
+            serde_json::json!({"repository": "docker.io/fs-test/image"}),
+            serde_json::json!({"repository": "docker.io/fs-test/image:latest", "digest": format!("sha256:{}", "1".repeat(64))}),
+            serde_json::json!({"repository": "ghcr.io/fs-test/image", "digest": format!("sha256:{}", "1".repeat(64))}),
+            serde_json::json!({"repository": "docker.io/fs-test/image", "digest": "sha256:123"}),
+        ] {
+            let mut value = enabled.clone();
+            value["oci"][component]["image"] = image;
+            assert!(
+                !validator.is_valid(&value),
+                "accepted invalid {component} image"
+            );
+        }
+        let mut value = enabled.clone();
+        value["oci"][component] = serde_json::json!({});
+        assert!(
+            !validator.is_valid(&value),
+            "accepted missing {component} image"
+        );
+    }
 }

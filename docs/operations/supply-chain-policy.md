@@ -39,6 +39,10 @@ deployment gate permits only the exact operator policy.
 | `controller.image` | controller | image | false |
 | `worker.image` | worker | image | false |
 | `compiler.image` | compiler | image | false |
+| `oci.shim.image` | shim | image | true |
+| `oci.egressGateway.image` | egressGateway | image | true |
+| `oci.imageIntake.image` | imageIntake | image | true |
+| `oci.imageAssembler.image` | imageAssembler | image | true |
 | `oci.intakeMirrorRepository` | intake | repository | true |
 
 Each entry has these four fields. Validation rejects missing/unsupported
@@ -51,12 +55,12 @@ Moving the Go package requires updating these relative paths and the doc path.
 
 Non-OCI paths are required. OCI paths are required only when the enable path is
 boolean `true`; absent and other values count as disabled. Every present OCI
-entry is checked even when disabled. Contract v1 has no OCI image objects. Its
+entry is checked even when disabled. The four OCI platform images are checked for digest pinning and trusted origin. The
 mirror is checked for origin only, and a required missing mirror produces
 `oci.intakeMirrorRepository: missing` under the origin rule. Requiring this
 mirror when enabled is deliberately stricter than the schema, which allows it
 to be absent. This gate checks its repository location, not mirror contents or
-tenant function images. OCI platform images require a later contract/table.
+tenant function images.
 
 ## Deployment input and refresh
 
