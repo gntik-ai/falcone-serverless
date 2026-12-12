@@ -41,6 +41,7 @@ consume this shape.
 | --- | --- |
 | `activation_id`, `attempt_id` | Identifiers, 1 to 128 characters of `A-Za-z0-9._:@/-`, starting alphanumeric. |
 | `attempt_number` | Integer of at least 1. Retries share `activation_id` and record separate attempts. |
+| `execution_kind` | Optional `http` (default) or `job`; jobs require worker v3 profile policy. |
 | `deadline` | Absolute UTC timestamp `YYYY-MM-DDTHH:MM:SS[.f]Z` (seconds 00 to 59). |
 | `invocation` | `invocation_key`, optional `idempotency_key` and `correlation_id`: the invocation identity of `falcone:host/invocation-context`. `attempt-id` of that interface is `attempt_id`. |
 | `credential` | The ctr-execution-credential v1 claims object, not an opaque string. Its schema is the vendored [claims schema](vendor/execution-credential.v1.claims.schema.json). Signing and transport encoding belong to that contract. |
@@ -144,9 +145,9 @@ the same activation gets the same status, reason and class. The machine-readable
 | `GW_BASE_DISABLED` | 409 | `base_disabled` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_MISMATCH` | 409 | `base_mismatch` | non_retryable | ctr-functions-api v1 |
 | `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm` | non_retryable | worker only |
-| `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling` or `engine_version_mismatch` | non_retryable | worker only |
+| `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured` or `engine_version_mismatch` | non_retryable | worker only |
 | `request_too_large` | 413 | `body_too_large` or `headers_too_large` | non_retryable | worker only |
-| `execution_failed` | 500 | `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
+| `execution_failed` | 500 | `max_runtime_exceeded`, `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
 | `timeout` | 504 | `deadline_exceeded` | retryable | worker only |
 | `worker_lost` | 503 | `worker_lost` | retryable | worker or shim loss observed by dispatcher |
 | `cancelled` | 499 | `cancel_requested` | uncertain | worker only |
@@ -276,7 +277,7 @@ after its integrity and provenance are verified.
 
 ### One absolute deadline
 
-`until` is computed once, at admission, as the shortest of the request's own `deadline`, the
+For HTTP executions, `until` is computed once, at admission, as the shortest of the request's own `deadline`, the
 projection's `budgets.timeout_ms` and the worker's `max_wall_clock_ms`. Nothing after admission
 derives a deadline from a duration:
 
@@ -443,3 +444,22 @@ replays the inventory's eight valid handler envelopes unchanged. This is outcome
 protocol conformance, not OCI runtime or cluster qualification. Functions API v1
 publishes only base_disabled and base_mismatch; additional base errors require a
 versioned Falcone contract before they can be mapped here.
+
+### Job lifetime (JOB-01)
+
+`execution_kind` is optional (`http` by default); `job` identifies an asynchronous
+job dispatched by Falcone. A job requires a configured exact `name@version`
+language profile. Missing policy is `400 invalid_request` with
+`job_profile_not_configured`. Its lifetime starts at admission and includes
+artifact loading, compilation, setup and execution. Only the profile's Wasm
+`max_runtime` bounds that lifetime; HTTP request deadlines, projection
+`timeout_ms` and interactive worker wall-clock ceilings do not shorten it.
+Connection closure and response-write deadlines do not cancel an accepted job.
+The existing cancel endpoint still cancels it explicitly.
+
+At its limit the job is interrupted and reports `500 execution_failed`, reason
+`max_runtime_exceeded`, class `non_retryable`, `retryable: false`. This is a
+terminal outcome even when a host mutation's side effects are uncertain; it
+must never be classified as retryable `timeout`. Falcone owns durable outcome
+storage and delivery after disconnection. Its dispatcher must supply
+`execution_kind: job` and consume this terminal reason (gntik-ai/falcone).

@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 pub struct RuntimeConfig {
     #[serde(default = "default_u32::<1>")]
     pub version: u32,
+    #[serde(skip)]
+    pub job_profiles: falcone_serverless_worker::job::JobProfiles,
     /// The execute listener: serves only `POST /v1/execute`.
     #[serde(default = "default_u16::<8080>")]
     pub listen_port: u16,
@@ -90,6 +92,10 @@ impl RuntimeConfig {
                 extension.artifact_path.clone().into(),
             );
         }
+        if self.version == 3 {
+            value["job_profiles"] =
+                serde_json::to_value(&self.job_profiles).map_err(|e| e.to_string())?;
+        }
         Ok(value)
     }
 }
@@ -146,7 +152,22 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
     let mut table: toml::Table = toml::from_str(input).map_err(parse)?;
     // Version 2 is version 1 plus `control_port` and `artifact_path`. Version 1 stays closed:
     // there the two keys are unknown like any other.
-    let extension = if table.get("version").and_then(toml::Value::as_integer) == Some(2) {
+    let version = table
+        .get("version")
+        .and_then(toml::Value::as_integer)
+        .unwrap_or(1);
+    let jobs = if version == 3 {
+        let profiles: falcone_serverless_worker::job::JobProfiles = table
+            .remove("job_profiles")
+            .ok_or("job_profiles: required in version 3")?
+            .try_into()
+            .map_err(parse)?;
+        profiles.validate()?;
+        profiles
+    } else {
+        Default::default()
+    };
+    let extension = if matches!(version, 2 | 3) {
         let mut extension = ExecuteApiConfig::default();
         if let Some(value) = table.remove("control_port") {
             extension.control_port = value
@@ -167,10 +188,11 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
     };
     let mut config: RuntimeConfig = table.try_into().map_err(parse)?;
     if let Some(extension) = extension {
-        config.version = 2;
+        config.version = version as u32;
+        config.job_profiles = jobs;
         config.execute_api = Some(extension);
     } else if config.version != 1 {
-        return Err("version: only v1 and v2 (version = 1 or 2) are supported".into());
+        return Err("version: only v1, v2 and v3 (version = 1, 2 or 3) are supported".into());
     }
     for (field, value) in [
         ("pool_id", &config.pool_id),
@@ -484,7 +506,7 @@ mod tests {
 
     #[test]
     fn rejects_unsupported_version() {
-        let error = super::load_from_str(&format!("version = 3\n{MINIMAL}")).unwrap_err();
+        let error = super::load_from_str(&format!("version = 4\n{MINIMAL}")).unwrap_err();
         assert!(error.contains("version"), "{error}");
     }
 
@@ -691,5 +713,29 @@ mod tests {
                     .contains(posture[0])
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod job_config_tests {
+    #[test]
+    fn version_three_requires_bounded_profiles_for_both_modes() {
+        let base = "version = 3\npool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'\n";
+        assert!(super::load_from_str(base).is_err());
+        for value in ["0", "2592000001", "'unbounded'"] {
+            let text = format!(
+                "{base}[job_profiles.'python@1'.wasm]\nmax_runtime = {value}\n[job_profiles.'python@1'.oci]\nmax_runtime = 200"
+            );
+            assert!(super::load_from_str(&text).is_err());
+        }
+        let valid = format!(
+            "{base}[job_profiles.'python@1'.wasm]\nmax_runtime = 100\n[job_profiles.'python@1'.oci]\nmax_runtime = 200"
+        );
+        let config = super::load_from_str(&valid).unwrap();
+        assert_eq!(
+            config.effective().unwrap()["job_profiles"]["python@1"]["oci"]["max_runtime"],
+            200
+        );
+        assert!(super::load_from_str(&valid.replace("max_runtime = 200", "")).is_err());
     }
 }

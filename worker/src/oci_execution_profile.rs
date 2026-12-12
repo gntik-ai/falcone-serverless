@@ -381,3 +381,52 @@ fn unknown_rules_and_malformed_inputs_never_grant_access() {
         assert!(!positive(&evaluate(&case.rule, &input)), "{}", case.id);
     }
 }
+
+/// The shim configuration contract stays test-only while OCI execution is guarded off.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ShimJobConfig {
+    job_profiles: falcone_serverless_worker::job::JobProfiles,
+}
+
+fn job_outcome(config: &ShimJobConfig, profile: &str, elapsed_ms: u64) -> Value {
+    if config.job_profiles.validate().is_err() {
+        return json!({"outcome":"invalid_configuration", "retryable":false, "cancelled":false});
+    }
+    match config.job_profiles.limit(profile, true) {
+        None => {
+            json!({"outcome":"job_profile_not_configured", "retryable":false, "cancelled":false})
+        }
+        Some(limit) if elapsed_ms >= limit => {
+            json!({"outcome":"max_runtime_exceeded", "retryable":false, "cancelled":true})
+        }
+        Some(_) => json!({"outcome":"running", "retryable":false, "cancelled":false}),
+    }
+}
+
+#[test]
+fn shim_jobs_have_their_own_profile_runtime_limit() {
+    let fixtures: Value = serde_json::from_str(include_str!(
+        "../../docs/contracts/job-runtime-fixtures.json"
+    ))
+    .unwrap();
+    let config: ShimJobConfig = serde_json::from_value(fixtures["config"].clone()).unwrap();
+    config.job_profiles.validate().unwrap();
+    for case in fixtures["cases"].as_array().unwrap() {
+        // Transport expiry and disconnection have no input to the accepted job's clock.
+        assert!(case["http_expired"].is_boolean() && case["disconnected"].is_boolean());
+        let result = job_outcome(
+            &config,
+            case["profile"].as_str().unwrap(),
+            case["elapsed_ms"].as_u64().unwrap(),
+        );
+        assert_eq!(result["outcome"], case["expected"]);
+        assert_eq!(result["cancelled"], case["expected_cancelled"]);
+        assert_eq!(result["retryable"], false);
+    }
+    assert!(serde_json::from_value::<ShimJobConfig>(json!({})).is_err());
+    assert!(
+        serde_json::from_value::<ShimJobConfig>(json!({"job_profiles":{}, "unknown":true}))
+            .is_err()
+    );
+}

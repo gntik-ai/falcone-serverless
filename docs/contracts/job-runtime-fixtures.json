@@ -1,0 +1,72 @@
+{
+  "config": {
+    "job_profiles": {
+      "python@1": {
+        "wasm": {
+          "max_runtime": 100
+        },
+        "oci": {
+          "max_runtime": 200
+        }
+      },
+      "javascript@2": {
+        "wasm": {
+          "max_runtime": 300
+        },
+        "oci": {
+          "max_runtime": 400
+        }
+      }
+    }
+  },
+  "cases": [
+    {
+      "profile": "python@1",
+      "elapsed_ms": 199,
+      "http_expired": true,
+      "disconnected": false,
+      "expected": "running",
+      "expected_cancelled": false
+    },
+    {
+      "profile": "python@1",
+      "elapsed_ms": 200,
+      "http_expired": false,
+      "disconnected": false,
+      "expected": "max_runtime_exceeded",
+      "expected_cancelled": true
+    },
+    {
+      "profile": "python@1",
+      "elapsed_ms": 201,
+      "http_expired": true,
+      "disconnected": true,
+      "expected": "max_runtime_exceeded",
+      "expected_cancelled": true
+    },
+    {
+      "profile": "javascript@2",
+      "elapsed_ms": 200,
+      "http_expired": true,
+      "disconnected": true,
+      "expected": "running",
+      "expected_cancelled": false
+    },
+    {
+      "profile": "javascript@2",
+      "elapsed_ms": 400,
+      "http_expired": false,
+      "disconnected": false,
+      "expected": "max_runtime_exceeded",
+      "expected_cancelled": true
+    },
+    {
+      "profile": "missing@1",
+      "elapsed_ms": 0,
+      "http_expired": false,
+      "disconnected": false,
+      "expected": "job_profile_not_configured",
+      "expected_cancelled": false
+    }
+  ]
+}

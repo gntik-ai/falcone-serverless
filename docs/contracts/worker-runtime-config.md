@@ -136,3 +136,22 @@ output receives an owner MAC. A restart invalidates that authority. Rejected
 entries produce a fixed `compiled_code_cache_rejected reason=...` diagnostic and
 are recompiled from raw Wasm. Missing entries are ordinary misses. This does not
 introduce a persistent or cross-worker cache or trust tenant attestations.
+
+## Version 3 job policy
+
+Version 3 extends version 2 with required `job_profiles`. Versions 1 and 2 remain
+closed and cannot admit jobs. Every profile entry uses the exact pinned
+`name@version`; both runtime modes are required. Each `max_runtime` is an integer
+in milliseconds in `1..=2592000000` (thirty days). Missing, zero, negative,
+noninteger and unbounded values are rejected. There is no unlimited sentinel or
+fallback profile. Interactive budgets retain their existing semantics.
+
+    # In a version = 3 configuration, alongside the required v2 fields:
+    [job_profiles."python@1".wasm]
+    max_runtime = 3600000
+    [job_profiles."python@1".oci]
+    max_runtime = 7200000
+
+The chart must project version 3 and these profile policies before enabling job
+dispatch (integration owned by gntik-ai/falcone-charts). OCI shim configuration
+uses the same closed profile policy; see `oci-shim-config.md`.

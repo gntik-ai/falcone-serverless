@@ -85,6 +85,12 @@
       "required": [
         "__ow_path"
       ]
+    },
+    "execution_kind": {
+      "enum": [
+        "http",
+        "job"
+      ]
     }
   }
 }
