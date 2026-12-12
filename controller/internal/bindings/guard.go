@@ -2,6 +2,7 @@ package bindings
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 )
 
@@ -36,6 +37,10 @@ func (s *Set) Guard(ctx context.Context, w Writer, op Operation, kind string, p 
 	if err != nil {
 		return err
 	}
+	return guardWrite(ctx, w, op, kind, id)
+}
+
+func guardWrite(ctx context.Context, w Writer, op Operation, kind string, id Identity) error {
 	if op != Create && op != Update && op != Delete {
 		return errors.New("unsupported write operation")
 	}
@@ -49,4 +54,26 @@ func (s *Set) Guard(ctx context.Context, w Writer, op Operation, kind string, p 
 		return err
 	}
 	return w.Write(ctx, Write{Operation: op, Kind: kind, Identity: id})
+}
+
+// DesiredOCI identifies a single immutable OCI revision materialization.
+type DesiredOCI struct {
+	TenantID, Profile, Namespace, Revision string
+	Generation                             int64
+}
+
+// GuardOCI checks OCI placement before any writer call. Authorization, restricted
+// posture and fresh ownership checks remain the concrete writer's responsibility.
+func (s *Set) GuardOCI(ctx context.Context, w Writer, op Operation, kind string, p DesiredOCI) error {
+	ns := s.OCINamespace(p.TenantID)
+	if ns == "" || ns != p.Namespace || p.Profile == "" || p.Revision == "" || p.Generation < 0 {
+		return ErrUnavailable
+	}
+	id := identity(DesiredPool{TenantID: p.TenantID, Profile: p.Profile, Namespace: ns, Generation: p.Generation})
+	id.PoolID = digest(p.TenantID, p.Profile, p.Revision)
+	id.Name = "falcone-oci-" + id.PoolID
+	owner, _ := json.Marshal([]string{p.TenantID, p.Profile, p.Revision})
+	id.Owner = string(owner)
+	id.revision = p.Revision
+	return guardWrite(ctx, w, op, kind, id)
 }

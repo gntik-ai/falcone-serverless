@@ -2,7 +2,7 @@
 
 `Load` consumes the operator-owned JSON snapshot specified by
 [ctr-namespace-bindings v1](https://github.com/gntik-ai/falcone/blob/main/docs/contracts/serverless/namespace-bindings/README.md)
-(schema blob `1b995dd4c7c4aa158a9da8ceb334df833c454e13`). It validates the whole
+with a local [schema and fixtures](../../../docs/contracts/namespace-bindings/v1/namespace-bindings.schema.json). It validates the whole
 snapshot, including optional OCI namespaces and namespace collisions across
 both kinds of binding. A failed replacement must stop work or retain the last
 validated snapshot; it must never install partial mappings.
@@ -30,3 +30,8 @@ Kubernetes writer (TEN-01.t5) must make the guard unavoidable and also perform
 fresh ownership reads, leadership fencing and concurrency checks. This placement
 guard alone never authorizes adoption or deletion of an existing object. OCI
 placement/rendering and create/shared mode activation are separate work.
+
+`Set.GuardOCI` checks the authenticated tenant and exact namespace against only
+`oci_namespace` before calling the writer. Missing OCI bindings never fall back
+to a Wasm pool namespace. It derives revision ownership under the same resource
+ownership contract; it does not establish OCI authorization or egress readiness.
