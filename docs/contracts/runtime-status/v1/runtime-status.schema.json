@@ -1,0 +1,125 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falcone.dev/contracts/runtime-status/v1/runtime-status.schema.json",
+  "title": "TenantRuntimeStatusV1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "contractRevision",
+    "runtimeMode",
+    "state"
+  ],
+  "properties": {
+    "contractRevision": {
+      "type": "string",
+      "const": "1"
+    },
+    "runtimeMode": {
+      "type": "string",
+      "enum": [
+        "wasm",
+        "oci"
+      ]
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "disabled",
+        "unavailable",
+        "deploying",
+        "active",
+        "deletion_pending"
+      ]
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "runtime_unavailable",
+        "oci_not_authorized",
+        "base_disabled",
+        "base_mismatch",
+        "image_unavailable",
+        "container_start_failed",
+        "contract_probe_failed",
+        "scaled_to_zero"
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "state": {
+            "const": "unavailable"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "enum": [
+              "runtime_unavailable",
+              "oci_not_authorized",
+              "base_disabled",
+              "base_mismatch",
+              "image_unavailable",
+              "container_start_failed",
+              "contract_probe_failed"
+            ]
+          }
+        }
+      },
+      "else": {
+        "if": {
+          "properties": {
+            "state": {
+              "const": "active"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "reason": {
+              "const": "scaled_to_zero"
+            }
+          }
+        },
+        "else": {
+          "not": {
+            "required": [
+              "reason"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "enum": [
+              "oci_not_authorized",
+              "image_unavailable",
+              "container_start_failed",
+              "contract_probe_failed",
+              "scaled_to_zero"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "runtimeMode": {
+            "const": "oci"
+          }
+        }
+      }
+    }
+  ]
+}

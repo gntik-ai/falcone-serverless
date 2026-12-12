@@ -330,7 +330,9 @@ it only after it has verified that the resources it owned are absent.
 
 ## Status mapping
 
-Each row maps to one of the five statuses of `ctr-runtime-status-model`. Status
+Each row maps to one of the five statuses of
+[`ctr-runtime-status-model` v1](runtime-status/v1/README.md), whose tenant JSON
+schema is published for OpenAPI generation. Status
 is not a routing input: traffic gating uses readiness only.
 
 | Status | Derivation |
