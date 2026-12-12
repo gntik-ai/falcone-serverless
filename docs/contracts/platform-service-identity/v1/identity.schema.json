@@ -1,0 +1,139 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version",
+    "realm_trust_policy",
+    "dispatcher",
+    "reservations"
+  ],
+  "properties": {
+    "version": {
+      "const": "v1"
+    },
+    "realm_trust_policy": {
+      "const": "falcone"
+    },
+    "dispatcher": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "mutual_tls"
+      ],
+      "properties": {
+        "mutual_tls": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "peer_san",
+            "trust_bundle",
+            "rotation"
+          ],
+          "properties": {
+            "peer_san": {
+              "type": "string",
+              "pattern": "^spiffe://[a-z0-9][a-z0-9.-]*/ns/[a-z0-9][a-z0-9-]*/sa/[a-z0-9][a-z0-9-]*/pod/[a-z0-9][a-z0-9-]*$"
+            },
+            "trust_bundle": {
+              "const": "operator-openbao-pki"
+            },
+            "rotation": {
+              "const": "overlap-reload-fail-closed"
+            }
+          }
+        }
+      }
+    },
+    "reservations": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "audience",
+          "mutual_tls"
+        ],
+        "properties": {
+          "audience": {
+            "enum": [
+              "oci-shim",
+              "image-intake",
+              "image-assembler"
+            ]
+          },
+          "mutual_tls": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "peer_san",
+              "trust_bundle",
+              "rotation"
+            ],
+            "properties": {
+              "peer_san": {
+                "type": "string",
+                "pattern": "^spiffe://[a-z0-9][a-z0-9.-]*/ns/[a-z0-9][a-z0-9-]*/sa/[a-z0-9][a-z0-9-]*/pod/[a-z0-9][a-z0-9-]*$"
+              },
+              "trust_bundle": {
+                "const": "operator-openbao-pki"
+              },
+              "rotation": {
+                "const": "overlap-reload-fail-closed"
+              }
+            }
+          }
+        }
+      },
+      "allOf": [
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "audience"
+            ],
+            "properties": {
+              "audience": {
+                "const": "oci-shim"
+              }
+            }
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "audience"
+            ],
+            "properties": {
+              "audience": {
+                "const": "image-intake"
+              }
+            }
+          },
+          "minContains": 1,
+          "maxContains": 1
+        },
+        {
+          "contains": {
+            "type": "object",
+            "required": [
+              "audience"
+            ],
+            "properties": {
+              "audience": {
+                "const": "image-assembler"
+              }
+            }
+          },
+          "minContains": 1,
+          "maxContains": 1
+        }
+      ]
+    }
+  }
+}

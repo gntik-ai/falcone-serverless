@@ -35,3 +35,7 @@ validator in `worker/tests/base_recipe_contract.rs`. Run:
 `cargo test -p falcone-serverless-worker --test base_recipe_contract --locked`.
 Fixtures are illustrative, not qualified artifacts. There is no runtime behavior
 change, so cluster qualification is not applicable.
+
+The trusted image assembler service must authenticate platform calls using
+[platform service identity v1](../../platform-service-identity/v1/README.md),
+with the reserved `image-assembler` callee audience.

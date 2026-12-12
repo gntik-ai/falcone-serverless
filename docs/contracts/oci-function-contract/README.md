@@ -104,3 +104,8 @@ refresh the snapshot too. `source_only_image_context_has_identical_contract_asse
 and the fixture inventory test fail on any byte difference or missing fixture;
 CI cannot accept a contract/code drift. The worker entry point and image's final
 COPY remain unchanged; the conformance and reference tools are not shipped.
+
+Platform callers of the trusted shim use
+[platform service identity v1](../platform-service-identity/v1/README.md)
+with the reserved `oci-shim` audience. The tenant localhost hop never carries
+that identity or the execution credential.
