@@ -563,3 +563,21 @@ pub fn async_latin1_before_host_call() {
         "unsupported_string_encoding",
     );
 }
+
+/// Shared local-run security checks, also selected by the restricted pod harness.
+#[cfg_attr(test, test)]
+pub fn local_runner_security() {
+    use falcone_serverless_worker::local_runner::{self, Manifest};
+    let compiler = compiler();
+    let mut cache = compiler.cache.borrow_mut();
+    let manifest = Manifest::parse(br#"{"grants":[]}"#).unwrap();
+    assert_eq!(
+        local_runner::invoke(&mut cache, b"\x7fELF", b"{}", &manifest),
+        Err("precompiled_rejected")
+    );
+    assert_eq!(
+        local_runner::invoke(&mut cache, adversarial(), b"{}", &manifest),
+        Err("undeclared_import")
+    );
+    assert!(Manifest::parse(br#"{"grants":[{"family":"http","interface":"falcone:host/http@0.1.0","scope":{"hosts":["*"]}}]}"#).is_err());
+}

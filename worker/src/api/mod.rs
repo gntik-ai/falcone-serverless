@@ -11,13 +11,13 @@
 
 pub mod functions_v1;
 
-mod grants;
+pub(crate) mod grants;
 mod messages;
 mod projection;
 mod refusal;
 mod request;
 mod result;
-mod service;
+pub(crate) mod service;
 mod types;
 mod wire;
 

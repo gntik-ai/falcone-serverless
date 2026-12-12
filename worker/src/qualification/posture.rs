@@ -426,3 +426,6 @@ mod tests {
         }
     }
 }
+
+#[path = "../local_runner.rs"]
+pub mod local_runner;

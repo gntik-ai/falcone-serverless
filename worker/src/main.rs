@@ -58,6 +58,35 @@ fn command(args: &[std::ffi::OsString], stdout: &mut dyn std::io::Write) -> Resu
         [command, path] if command == "serve" => {
             return serve_command(std::path::Path::new(path));
         }
+        [command, component, params, manifest] if command == "local-run" => {
+            let read = |path: &std::ffi::OsStr, limit: u64| -> Result<Vec<u8>, String> {
+                use std::io::Read;
+                let mut bytes = Vec::new();
+                std::fs::File::open(path)
+                    .map_err(|_| "input_unavailable")?
+                    .take(limit + 1)
+                    .read_to_end(&mut bytes)
+                    .map_err(|_| "input_unavailable")?;
+                if bytes.len() as u64 > limit {
+                    return Err("buffer_limit_exceeded".into());
+                }
+                Ok(bytes)
+            };
+            let manifest =
+                falcone_serverless_worker::local_runner::Manifest::parse(&read(manifest, 16384)?)?;
+            let bytes = read(component, 64 * 1024 * 1024)?;
+            let params = read(params, falcone_serverless_worker::host::BUFFER_BYTES as u64)?;
+            let compiler = std::env::current_exe()
+                .map_err(|_| "compile_failed")?
+                .with_file_name("artifact-compile-child");
+            let scratch = Scratch::new()?;
+            let mut cache = falcone_serverless_worker::cache::Cache::new(&scratch.0, compiler)
+                .map_err(|e| e.code)?;
+            let envelope = falcone_serverless_worker::local_runner::invoke(
+                &mut cache, &bytes, &params, &manifest,
+            )?;
+            return writeln!(stdout, "{envelope}").map_err(|_| "output_unavailable".into());
+        }
         [command, component, params] if command == "execute" => {
             return execute_command(component, params, None, stdout);
         }
@@ -66,7 +95,7 @@ fn command(args: &[std::ffi::OsString], stdout: &mut dyn std::io::Write) -> Resu
         }
         _ => {
             return Err(
-                "usage: falcone-serverless-worker [--version | --check-config PATH | serve CONFIG | execute COMPONENT PARAMS [LIMITS]]".into(),
+                "usage: falcone-serverless-worker [--version | --check-config PATH | serve CONFIG | execute COMPONENT PARAMS [LIMITS] | local-run COMPONENT PARAMS MANIFEST]".into(),
             );
         }
     };
