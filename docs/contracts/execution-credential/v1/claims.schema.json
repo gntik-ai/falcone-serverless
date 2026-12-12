@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://falcone.dev/contracts/serverless/execution-credential-holder/v1",
+  "title": "Execution credential v1 holder and validation profile",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "holder", "aud", "tenant", "workspace", "iat", "exp"],
+  "properties": {
+    "schema_version": {"const": "1"},
+    "holder": {"enum": ["worker-host-binding", "trusted-oci-shim"]},
+    "aud": {"const": "falcone-host-capabilities"},
+    "tenant": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "workspace": {"type": "string", "minLength": 1, "pattern": "\\S"},
+    "iat": {"type": "integer", "minimum": 0},
+    "exp": {"type": "integer", "minimum": 0}
+  },
+  "$comment": "Conformance additionally requires 0 < exp - iat <= 300 seconds, iat <= now < exp, and exact trusted tenant/workspace scope. JSON Schema cannot compare sibling numeric fields. This is a validation projection, not a signed token or replacement for Falcone's claims schema."
+}

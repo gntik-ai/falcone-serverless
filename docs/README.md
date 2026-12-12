@@ -4,6 +4,7 @@ Updated 27 October 2026. Option A is selected: Wasmtime/WASI inside restricted p
 
 ## Contents
 
+- [Execution credential v1](contracts/execution-credential/v1/README.md): permitted runtime holders, audience, lifetime and tenant/workspace scope.
 - [Runtime backend driver v1](contracts/runtime-backend-driver/README.md): native Wasm/OCI identity contract and Knative parity fixtures.
 
 - [OCI function semantics](oci-function-semantics.md): handler contract, warm reuse, authorization, image rules and shim capabilities.
