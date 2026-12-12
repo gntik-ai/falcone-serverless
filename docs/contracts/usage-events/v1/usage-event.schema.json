@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Attempt usage event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "tenant",
+    "workspace",
+    "revision",
+    "invocation_id",
+    "attempt_id",
+    "contract_version",
+    "event_id",
+    "runtime_mode",
+    "outcome",
+    "retry",
+    "cold_start",
+    "billable_units"
+  ],
+  "properties": {
+    "tenant": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,128}$"
+    },
+    "workspace": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,128}$"
+    },
+    "revision": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,128}$"
+    },
+    "invocation_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,128}$"
+    },
+    "attempt_id": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9._-]{1,128}$"
+    },
+    "contract_version": {
+      "const": "1"
+    },
+    "event_id": {
+      "type": "string",
+      "pattern": "^usage-v1:[0-9a-f]{64}$"
+    },
+    "runtime_mode": {
+      "enum": [
+        "wasm",
+        "oci"
+      ]
+    },
+    "outcome": {
+      "enum": [
+        "succeeded",
+        "failed",
+        "timed_out",
+        "cancelled",
+        "rejected",
+        "uncertain"
+      ]
+    },
+    "retry": {
+      "type": "boolean"
+    },
+    "cold_start": {
+      "type": "boolean"
+    },
+    "billable_units": {
+      "type": "integer",
+      "enum": [
+        0,
+        1
+      ]
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "outcome": {
+            "enum": [
+              "succeeded",
+              "failed",
+              "timed_out",
+              "cancelled"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "billable_units": {
+            "const": 1
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "billable_units": {
+            "const": 0
+          }
+        }
+      }
+    }
+  ]
+}
