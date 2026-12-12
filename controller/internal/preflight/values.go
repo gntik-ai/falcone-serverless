@@ -22,14 +22,16 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 // ctr-serverless-chart-values). Every other key is ignored. Prerequisite fields
 // hold trimmed names, empty when absent or blank.
 type Values struct {
-	WatchedPoolNamespaces    []string
-	ControllerNamespace      string
-	Gateway                  string
-	Storage                  string
-	Broker                   string
-	RBAC                     string
-	NetworkPolicyEnforcement string
-	ExistingSCC              string
+	OCIEnabled                     bool
+	PlatformRegistryPullSecretName string
+	WatchedPoolNamespaces          []string
+	ControllerNamespace            string
+	Gateway                        string
+	Storage                        string
+	Broker                         string
+	RBAC                           string
+	NetworkPolicyEnforcement       string
+	ExistingSCC                    string
 }
 
 type namedRef struct {
@@ -37,10 +39,14 @@ type namedRef struct {
 }
 
 type rawValues struct {
-	WatchedPoolNamespaces []string        `json:"watchedPoolNamespaces"`
-	ControllerNamespace   string          `json:"controllerNamespace"`
-	NamespaceMode         json.RawMessage `json:"namespaceMode"`
-	Prerequisites         struct {
+	OCI struct {
+		Enabled bool `json:"enabled"`
+	} `json:"oci"`
+	PlatformRegistryPullSecretName string          `json:"platformRegistryPullSecretName"`
+	WatchedPoolNamespaces          []string        `json:"watchedPoolNamespaces"`
+	ControllerNamespace            string          `json:"controllerNamespace"`
+	NamespaceMode                  json.RawMessage `json:"namespaceMode"`
+	Prerequisites                  struct {
 		GatewayRoute namedRef `json:"gatewayRoute"`
 		Storage      namedRef `json:"storage"`
 		Broker       namedRef `json:"broker"`
@@ -88,14 +94,16 @@ func ParseValues(data []byte) (Values, error) {
 	}
 	p := raw.Prerequisites
 	return Values{
-		WatchedPoolNamespaces:    raw.WatchedPoolNamespaces,
-		ControllerNamespace:      raw.ControllerNamespace,
-		Gateway:                  strings.TrimSpace(p.GatewayRoute.Name),
-		Storage:                  strings.TrimSpace(p.Storage.Name),
-		Broker:                   strings.TrimSpace(p.Broker.Name),
-		RBAC:                     strings.TrimSpace(p.RBAC.ControllerRoleBinding),
-		NetworkPolicyEnforcement: strings.TrimSpace(p.NetworkPolicyEnforcement.Name),
-		ExistingSCC:              strings.TrimSpace(p.ExistingSCC.Name),
+		OCIEnabled:                     raw.OCI.Enabled,
+		PlatformRegistryPullSecretName: strings.TrimSpace(raw.PlatformRegistryPullSecretName),
+		WatchedPoolNamespaces:          raw.WatchedPoolNamespaces,
+		ControllerNamespace:            raw.ControllerNamespace,
+		Gateway:                        strings.TrimSpace(p.GatewayRoute.Name),
+		Storage:                        strings.TrimSpace(p.Storage.Name),
+		Broker:                         strings.TrimSpace(p.Broker.Name),
+		RBAC:                           strings.TrimSpace(p.RBAC.ControllerRoleBinding),
+		NetworkPolicyEnforcement:       strings.TrimSpace(p.NetworkPolicyEnforcement.Name),
+		ExistingSCC:                    strings.TrimSpace(p.ExistingSCC.Name),
 	}, nil
 }
 

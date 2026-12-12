@@ -61,8 +61,9 @@ type PoolRef struct {
 	Name      string `json:"name"`
 }
 type Revision struct {
-	Revision string `json:"revision"`
-	Ready    bool   `json:"ready"`
+	Materialized *bool  `json:"materialized,omitempty"`
+	Revision     string `json:"revision"`
+	Ready        bool   `json:"ready"`
 }
 type ObjectRef struct {
 	Kind string `json:"kind"`
@@ -99,6 +100,7 @@ type VerifiedAbsence struct {
 	Absent     Absent `json:"absent"`
 }
 type Report struct {
+	OCI                *OCIStatus        `json:"oci,omitempty"`
 	PoolRef            PoolRef           `json:"poolRef"`
 	ObservedGeneration int64             `json:"observedGeneration"`
 	ReporterEpoch      int64             `json:"reporterEpoch"`
@@ -278,11 +280,15 @@ func ValidateJSON(data []byte) error {
 		return errors.New("trailing JSON data")
 	}
 	rev, extended := doc["contractRevision"]
-	if extended && rev != revision11 && rev != ContractRevision {
+	if extended && rev != revision11 && rev != ContractRevision && rev != OCIContractRevision {
 		return errors.New("unsupported contractRevision")
 	}
 	// Revision 1.1 keeps its strict field set, so a lineage there is an unknown field.
-	shape := wireShape(extended, rev == ContractRevision)
+	shape := wireShape(extended, rev == ContractRevision || rev == OCIContractRevision)
+	if rev == OCIContractRevision {
+		shape.properties["oci"] = object(map[string]field{"tenantID": text, "mode": text, "reasons": array(text), "pullSecretName": text}, "tenantID", "mode", "reasons")
+		shape.properties["revisions"].item.properties["materialized"] = boolean
+	}
 	if err := shape.check(doc, extended); err != nil {
 		return err
 	}
@@ -329,6 +335,14 @@ func blocksCompletion(typ string) bool {
 	return slices.Contains([]string{UIDMismatch, ResourceVersionMismatch, OwnershipMismatch, MissingPreconditions, TerminationPending}, typ)
 }
 func validate(r Report, extended bool) error {
+	if r.OCI != nil && (r.ContractRevision != OCIContractRevision || !validOCI(*r.OCI)) {
+		return errors.New("invalid OCI prerequisite status")
+	}
+	for _, rev := range r.Revisions {
+		if rev.Materialized != nil && (r.RuntimeMode != "oci" || r.ContractRevision != OCIContractRevision) {
+			return errors.New("revision materialized requires OCI revision 1.3")
+		}
+	}
 	switch r.RuntimeMode {
 	case "oci":
 		if r.Materialized == nil || len(r.Revisions) != 1 || r.Revision == "" || r.Revisions[0].Revision != r.Revision {
@@ -344,7 +358,7 @@ func validate(r Report, extended bool) error {
 	if !extended {
 		return nil
 	}
-	if r.ContractRevision == ContractRevision && (r.ReporterLineage == "" || strings.IndexFunc(r.ReporterLineage, unicode.IsSpace) >= 0) {
+	if (r.ContractRevision == ContractRevision || r.ContractRevision == OCIContractRevision) && (r.ReporterLineage == "" || strings.IndexFunc(r.ReporterLineage, unicode.IsSpace) >= 0) {
 		return errors.New("revision 1.2 requires a reporterLineage without whitespace")
 	}
 	absenceClaim := r.AbsenceVerified || len(r.VerifiedAbsence) != 0

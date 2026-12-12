@@ -52,6 +52,14 @@ func Encode(r Report, scope Scope, observed []ObservedObject, options Options) (
 		r.Conditions = []Condition{}
 	}
 	r.ContractRevision = ContractRevision
+	if r.OCI != nil {
+		r.ContractRevision = OCIContractRevision
+	}
+	for _, revision := range r.Revisions {
+		if revision.Materialized != nil {
+			r.ContractRevision = OCIContractRevision
+		}
+	}
 	occupied := false
 	for _, o := range observed {
 		if o.Namespace == scope.Namespace && o.Name == scope.Name && !singleton(o.Name) {
@@ -90,6 +98,11 @@ func Encode(r Report, scope Scope, observed []ObservedObject, options Options) (
 	})
 	if options.DisableExtensions {
 		r.ContractRevision = ""
+		r.OCI = nil
+		r.Revisions = slices.Clone(r.Revisions)
+		for i := range r.Revisions {
+			r.Revisions[i].Materialized = nil
+		}
 		r.ReporterLineage = ""
 		r.OwnedObjects = nil
 		r.VerifiedAbsence = nil

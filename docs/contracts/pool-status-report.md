@@ -2,7 +2,7 @@
 
 Contract: ctr-pool-status-report
 contractVersion: 1
-contractRevision: 1.2
+contractRevision: 1.3
 
 This is the report a namespaced pool controller sends to Falcone for DEP-03,
 implementing FR-DEP-05 (a restarted controller converges on one pool
@@ -22,6 +22,12 @@ changes take a minor `contractRevision`; breaking changes bump the integer
 `contractVersion`. Both update the conformance test and reference comparator
 (`controller/pool_status_report_contract_test.go`). This follows the additive
 versioning policy in [the inventory](falcone-contract-inventory.md).
+
+Revision 1.3 adds optional per-tenant OCI prerequisite mode and reasons and
+per-revision materialization observations; see the
+[v1.3 contract and fixture](pool-status/v1.3/README.md). Its
+[schema](pool-status/v1.3/pool-status.schema.json) retains all earlier branches.
+These fields are operator-visible only and do not authorize OCI admission.
 
 Revision 1.2 adds the reporter lineage (`reporterLineage`) to the fence; see
 [Generation semantics](#generation-semantics) and [Ordering cases](#ordering-cases).

@@ -355,7 +355,7 @@ var orderingScenarios = map[string]orderingScenario{
 func checkPoolStatusReport(doc string) []string {
 	var errs []string
 	lines := strings.Split(doc, "\n")
-	for _, want := range []string{"Contract: ctr-pool-status-report", "contractVersion: 1", "contractRevision: 1.2"} {
+	for _, want := range []string{"Contract: ctr-pool-status-report", "contractVersion: 1", "contractRevision: 1.3"} {
 		if !slices.Contains(lines, want) {
 			errs = append(errs, fmt.Sprintf("header: missing line %q", want))
 		}
