@@ -417,3 +417,22 @@ pinned excerpts were supplied by the operator (issue #124, 2026-11-08 and 2026-1
 The legacy envelope and invocation-identity fixtures are those of
 `docs/contracts/falcone-contract-inventory.md` (MIG-01.t3, #278); their sources and hashes are
 recorded there. This task does not edit the inventory.
+
+### Functions API v1 backend projection
+
+[functions-api-mapping.v1.json](functions-api-mapping.v1.json) freezes the HTTP
+status and ErrorResponse core for every published code/reason pair, including
+sandbox rejection, deadline expiry and unavailable artifacts/capacity. The
+`api::functions_v1::failure` projection accepts either backend's failure core,
+validates the code/reason/status/retryability combination and returns canonical
+contract text. Unknown codes or reasons are errors, never generic 500 fallbacks.
+The public Falcone facade supplies requestId, correlationId, timestamp and resource;
+execution identity and logs remain in the execution result, outside ErrorResponse.
+
+`cargo test --locked -p falcone-serverless-worker --test functions_api_mapping`
+checks the table exhaustively against the worker's typed outcomes and an OCI
+conformance stub, compares the three pinned Functions API error baselines, and
+replays the inventory's eight valid handler envelopes unchanged. This is outcome
+protocol conformance, not OCI runtime or cluster qualification. Functions API v1
+publishes only base_disabled and base_mismatch; additional base errors require a
+versioned Falcone contract before they can be mapped here.
