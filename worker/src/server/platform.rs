@@ -47,6 +47,14 @@ pub enum Unavailable {
 /// bound to capabilities. Both calls may block; the server supervises them under the
 /// execution's deadline and leaves them at `until` or on cancel.
 pub trait Platform: Send + Sync + 'static {
+    /// Emits one structured usage fact per admitted attempt. No charging policy lives here.
+    fn usage(&self, fact: &super::usage::AttemptUsage) {
+        eprintln!(
+            "{}",
+            serde_json::to_string(fact).expect("usage fact is serializable")
+        );
+    }
+
     /// The artifact bytes of the revision, by digest (`sha256:<hex>`). The server verifies
     /// the digest of what it gets.
     fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable>;

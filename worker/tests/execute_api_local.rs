@@ -41,6 +41,7 @@ fn calling() -> Vec<u8> {
 #[derive(Default)]
 struct World {
     artifacts: Mutex<HashMap<String, Vec<u8>>>,
+    usage: Mutex<Vec<serde_json::Value>>,
     /// Operations that reached the platform's bindings.
     host_calls: Arc<AtomicUsize>,
     actions: Arc<Actions>,
@@ -96,6 +97,12 @@ impl Bindings for Counting {
 }
 
 impl Platform for World {
+    fn usage(&self, fact: &falcone_serverless_worker::server::usage::AttemptUsage) {
+        self.usage
+            .lock()
+            .unwrap()
+            .push(serde_json::to_value(fact).unwrap());
+    }
     fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable> {
         self.artifacts
             .lock()
@@ -303,6 +310,9 @@ fn a_wasm_execute_returns_the_legacy_envelope_with_the_runtime_identity() {
         assert_eq!(identity["interface_version"], "0.2.0");
         assert_eq!(identity["base_digest"].is_string(), with_base);
     }
+    let records = harness.world.usage.lock().unwrap();
+    assert_eq!(records.len(), 2);
+    assert!(records.iter().all(|record| record["outcome"] == "success"));
     // The first run compiled; the second is served from the cache, and both ran the guest.
     assert_eq!(harness.world.binds.load(Ordering::Acquire), 2);
     // Each artifact is validated once per execution, never twice.
@@ -1328,6 +1338,10 @@ fn a_cancel_during_a_blocked_progress_call_is_a_499_cancelled_that_stays_uncerta
         String::from_utf8_lossy(&reply.body)
     );
     assert_eq!(reply.json()["class"], "uncertain");
+    assert_eq!(
+        harness.world.usage.lock().unwrap().last().unwrap()["outcome"],
+        "cancelled"
+    );
     harness.world.actions.unblock();
     drop(release);
 }
@@ -2015,4 +2029,64 @@ fn a_job_without_a_profile_policy_is_refused_before_execution() {
         )
     );
     assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn usage_keeps_failed_cold_and_retried_attempts_separate_without_prices() {
+    let harness = Harness::new(1);
+    let digest = harness.world.add(&guest(&[], 64, &[], "unreachable"));
+    let spec = Spec::new(&digest);
+    for number in 1..=2 {
+        let mut request = spec.request();
+        let attempt = format!("usage-attempt-{number}");
+        request["attempt_id"] = json!(attempt);
+        request["attempt_number"] = json!(number);
+        request["credential"]["attempt"] = json!(attempt);
+        let reply = post(
+            harness.execute_addr(),
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(reply.json()["status"], "failure", "{}", reply.json());
+    }
+    let records = harness.world.usage.lock().unwrap();
+    assert_eq!(records.len(), 2);
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../docs/contracts/wasm-attempt-usage/v1.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    for (index, record) in records.iter().enumerate() {
+        assert!(validator.is_valid(record));
+        for field in ["price", "cost", "currency", "rate", "billable"] {
+            let mut priced = record.clone();
+            priced[field] = json!(1);
+            assert!(!validator.is_valid(&priced));
+        }
+        assert_eq!(record["outcome"], "failed");
+        assert_eq!(record["retry_ordinal"], index);
+        assert_eq!(record["cold_start"], index == 0);
+        assert!(record["load_duration_ns"].as_u64().unwrap() > 0);
+        assert!(record["execution_duration_ns"].as_u64().unwrap() > 0);
+        let expected = [
+            "event",
+            "activation_id",
+            "attempt_id",
+            "logical_key",
+            "tenant",
+            "workspace",
+            "function_revision",
+            "retry_ordinal",
+            "outcome",
+            "cold_start",
+            "load_duration_ns",
+            "execution_duration_ns",
+        ];
+        let fields = record.as_object().unwrap();
+        assert_eq!(fields.len(), expected.len());
+        assert!(expected.iter().all(|field| fields.contains_key(*field)));
+    }
+    assert_ne!(records[0]["attempt_id"], records[1]["attempt_id"]);
+    assert_eq!(records[0]["logical_key"], records[1]["logical_key"]);
+    assert_eq!(records[0]["activation_id"], records[1]["activation_id"]);
 }

@@ -22,11 +22,9 @@ pub fn version() -> &'static str {
 
 /// Run CLI arguments excluding the executable name, including explicit execution.
 pub fn run(args: &[std::ffi::OsString]) -> i32 {
-    run_with_io(
-        args,
-        &mut std::io::stdout().lock(),
-        &mut std::io::stderr().lock(),
-    )
+    // serve runs indefinitely; a lifetime stderr lock would block attempt facts emitted
+    // by the connection threads. Each write acquires its own stream lock instead.
+    run_with_io(args, &mut std::io::stdout(), &mut std::io::stderr())
 }
 
 /// CLI I/O boundary, also usable in-process without redirecting global streams.

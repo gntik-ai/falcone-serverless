@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Wasm attempt usage fact v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "activation_id",
+    "attempt_id",
+    "logical_key",
+    "tenant",
+    "workspace",
+    "function_revision",
+    "event",
+    "retry_ordinal",
+    "outcome",
+    "cold_start",
+    "load_duration_ns",
+    "execution_duration_ns"
+  ],
+  "properties": {
+    "activation_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "attempt_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "logical_key": {
+      "type": "string",
+      "minLength": 1
+    },
+    "tenant": {
+      "type": "string",
+      "minLength": 1
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1
+    },
+    "function_revision": {
+      "type": "string",
+      "minLength": 1
+    },
+    "event": {
+      "const": "wasm_attempt_usage.v1"
+    },
+    "retry_ordinal": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "outcome": {
+      "enum": [
+        "success",
+        "failed",
+        "cancelled"
+      ]
+    },
+    "cold_start": {
+      "type": [
+        "boolean",
+        "null"
+      ]
+    },
+    "load_duration_ns": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "execution_duration_ns": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}
