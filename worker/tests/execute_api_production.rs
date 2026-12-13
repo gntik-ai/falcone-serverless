@@ -132,10 +132,11 @@ impl Target {
         std::fs::create_dir_all(&artifacts).unwrap();
         let (execute, control) = (free_port(), free_port());
         let config = scratch.join("worker.toml");
+        let trust_roots = scratch.join("trust-roots").display().to_string();
         std::fs::write(
             &config,
             format!(
-                "version = 2\npool_id = \"pool-local\"\nfalcone_api_endpoint = \"https://api.invalid\"\n\
+                "artifact_trust_roots_path = \"{trust_roots}\"\nversion = 2\npool_id = \"pool-local\"\nfalcone_api_endpoint = \"https://api.invalid\"\n\
                  falcone_dispatcher_endpoint = \"https://dispatcher.invalid\"\n\
                  listen_port = {execute}\ncontrol_port = {control}\n\
                  concurrency = {CONCURRENCY}\nmax_wall_clock_ms = {MAX_WALL_CLOCK_MS}\n\
@@ -166,9 +167,27 @@ impl Target {
 
     /// Publishes an artifact to the worker's platform and returns its digest.
     fn add(&self, bytes: &[u8]) -> String {
+        self.add_revision(bytes, "rev-local-0001")
+    }
+
+    fn add_revision(&self, bytes: &[u8], revision: &str) -> String {
         let hex = format!("{:x}", Sha256::digest(bytes));
         std::fs::write(self.artifacts.join(format!("{hex}.wasm")), bytes).unwrap();
-        format!("sha256:{hex}")
+        let digest = format!("sha256:{hex}");
+        let evidence = artifact_evidence_for_revision(&digest, revision);
+        let roots = self.artifacts.parent().unwrap().join("trust-roots");
+        std::fs::create_dir_all(&roots).unwrap();
+        std::fs::write(
+            roots.join(format!("{}.json", evidence.key_id)),
+            serde_json::to_vec(&artifact_root()).unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            self.artifacts.join(format!("{hex}.signature.json")),
+            serde_json::to_vec(&evidence).unwrap(),
+        )
+        .unwrap();
+        digest
     }
 
     fn run(&self, spec: &Spec) -> Reply2 {
@@ -751,7 +770,7 @@ fn activity_retries_keep_the_durable_pin_after_a_new_revision_is_published() {
     // Publishing a newer revision must not affect dispatch of the accepted invocation.
     // The deployment/default selection belongs to Falcone; here we publish its artifact
     // and execute its projection as a separate invocation.
-    let newer = target.add(&guest(&[], 64, &[], "unreachable"));
+    let newer = target.add_revision(&guest(&[], 64, &[], "unreachable"), "rev-new-deployment");
     let mut deployed = Spec::new(&newer).request();
     deployed["activation_id"] = json!("act-new-deployment");
     deployed["credential"]["activation"] = deployed["activation_id"].clone();
@@ -825,6 +844,76 @@ fn task_workspace_override_is_rejected() {
         assert_eq!(
             code(&reply),
             (400, "invalid_request".into(), "workspace_mismatch".into())
+        );
+    }
+}
+
+#[test]
+fn signatures_are_required_even_for_cached_artifacts() {
+    let target = Target::start();
+    let raw = success();
+    let digest = target.add(&raw);
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    let evidence_path = target.artifacts.join(format!("{hex}.signature.json"));
+    let artifact_path = target.artifacts.join(format!("{hex}.wasm"));
+    let spec = Spec::new(&digest);
+    assert_eq!(target.run(&spec).status, 200);
+    for case in [
+        "unsigned",
+        "tampered",
+        "wrong-signer",
+        "unknown-root",
+        "revoked-root",
+        "malformed",
+        "oversized",
+    ] {
+        target.add(&raw);
+        match case {
+            "unsigned" => std::fs::remove_file(&evidence_path).unwrap(),
+            "tampered" => std::fs::write(&artifact_path, b"tampered").unwrap(),
+            "wrong-signer" => {
+                let mut evidence = artifact_evidence(&digest);
+                let rng = ring::rand::SystemRandom::new();
+                let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+                let other = ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap();
+                evidence.signature = other
+                    .sign(
+                        &falcone_serverless_worker::artifact_signature::signing_message(
+                            &evidence.provenance,
+                        ),
+                    )
+                    .as_ref()
+                    .to_vec();
+                std::fs::write(&evidence_path, serde_json::to_vec(&evidence).unwrap()).unwrap();
+            }
+            "unknown-root" => {
+                let mut evidence = artifact_evidence(&digest);
+                evidence.key_id = "unknown-root".into();
+                std::fs::write(&evidence_path, serde_json::to_vec(&evidence).unwrap()).unwrap();
+            }
+            "revoked-root" => {
+                let root = target
+                    .artifacts
+                    .parent()
+                    .unwrap()
+                    .join("trust-roots")
+                    .join(format!("{}.json", artifact_evidence(&digest).key_id));
+                std::fs::remove_file(root).unwrap();
+            }
+            "malformed" => std::fs::write(&evidence_path, b"{}").unwrap(),
+            "oversized" => std::fs::write(&evidence_path, vec![b' '; 16385]).unwrap(),
+            _ => unreachable!(),
+        }
+        let reply = target.run(&spec);
+        assert_eq!(
+            code(&reply),
+            (
+                422,
+                "artifact_signature_invalid".into(),
+                "artifact_signature_invalid".into()
+            ),
+            "{case}: {}",
+            text(&reply)
         );
     }
 }

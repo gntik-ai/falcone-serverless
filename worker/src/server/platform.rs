@@ -67,6 +67,22 @@ pub trait Platform: Send + Sync + 'static {
     /// the digest of what it gets.
     fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable>;
 
+    /// Verify detached provenance against operator-configured roots. Missing support fails closed.
+    fn verify_artifact(&self, _: &str, _: &str, _: &[u8]) -> bool {
+        false
+    }
+
+    /// Records a signature refusal without retaining artifact, provenance or signature bytes.
+    fn artifact_rejected(&self, revision: &str, digest: &str) {
+        eprintln!(
+            "{}",
+            serde_json::json!({
+                "event": "artifact_signature_rejected.v1", "revision": revision,
+                "artifact_digest": digest, "code": "artifact_signature_invalid"
+            })
+        );
+    }
+
     /// Binds the credential for one execution and returns the bindings for the capability
     /// host. Log operations never reach them: the server captures and redacts logs.
     fn bind(&self, context: &Context, credential: Secret)
@@ -78,12 +94,19 @@ pub trait Platform: Send + Sync + 'static {
 /// The credential is held by the bindings and used for nothing.
 pub struct LocalPlatform {
     directory: std::path::PathBuf,
+    trust_roots: std::path::PathBuf,
 }
 
 impl LocalPlatform {
+    pub fn with_trust_roots(mut self, directory: impl Into<std::path::PathBuf>) -> Self {
+        self.trust_roots = directory.into();
+        self
+    }
+
     pub fn new(directory: impl Into<std::path::PathBuf>) -> Self {
         Self {
             directory: directory.into(),
+            trust_roots: "/etc/falcone/artifact-trust-roots".into(),
         }
     }
 }
@@ -99,7 +122,45 @@ impl Bindings for Denied {
     }
 }
 
+fn bounded_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .ok()?
+        .take(crate::artifact_signature::MAX_EVIDENCE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .ok()?;
+    if bytes.len() as u64 > crate::artifact_signature::MAX_EVIDENCE_BYTES {
+        return None;
+    }
+    serde_json::from_slice(&bytes).ok()
+}
+
 impl Platform for LocalPlatform {
+    fn verify_artifact(&self, revision: &str, digest: &str, raw: &[u8]) -> bool {
+        use crate::artifact_signature::{Evidence, TrustRoot, key_id_valid, verify};
+        let Some(hex) = digest.strip_prefix("sha256:") else {
+            return false;
+        };
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return false;
+        }
+        let Some(evidence) =
+            bounded_json::<Evidence>(&self.directory.join(format!("{hex}.signature.json")))
+        else {
+            return false;
+        };
+        if !key_id_valid(&evidence.key_id) {
+            return false;
+        }
+        let Some(root) =
+            bounded_json::<TrustRoot>(&self.trust_roots.join(format!("{}.json", evidence.key_id)))
+        else {
+            return false;
+        };
+        verify(&root, &evidence, revision, digest, raw)
+    }
+
     fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable> {
         use std::io::Read;
         let hex = digest

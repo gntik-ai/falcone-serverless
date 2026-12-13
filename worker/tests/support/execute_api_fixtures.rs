@@ -494,3 +494,50 @@ pub fn code(reply: &Reply2) -> (u16, String, String) {
             .to_owned(),
     )
 }
+
+// Synthetic signing material exists only in memory. Persist only detached signatures and
+// public verification material; never write a signing key into the fixture workspace.
+pub fn artifact_signer() -> &'static ring::signature::Ed25519KeyPair {
+    static SIGNER: std::sync::OnceLock<ring::signature::Ed25519KeyPair> =
+        std::sync::OnceLock::new();
+    SIGNER.get_or_init(|| {
+        let rng = ring::rand::SystemRandom::new();
+        let pkcs8 = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+        ring::signature::Ed25519KeyPair::from_pkcs8(pkcs8.as_ref()).unwrap()
+    })
+}
+
+pub fn artifact_root() -> falcone_serverless_worker::artifact_signature::TrustRoot {
+    use ring::signature::KeyPair;
+    falcone_serverless_worker::artifact_signature::TrustRoot {
+        public_key: artifact_signer().public_key().as_ref().try_into().unwrap(),
+        builder: "qualification-builder".into(),
+    }
+}
+
+pub fn artifact_evidence(digest: &str) -> falcone_serverless_worker::artifact_signature::Evidence {
+    artifact_evidence_for_revision(digest, "rev-local-0001")
+}
+
+pub fn artifact_evidence_for_revision(
+    digest: &str,
+    revision: &str,
+) -> falcone_serverless_worker::artifact_signature::Evidence {
+    use falcone_serverless_worker::artifact_signature::{Evidence, Provenance, signing_message};
+    let provenance = Provenance {
+        version: 1,
+        revision: revision.into(),
+        artifact_digest: digest.into(),
+        source_digest: format!("sha256:{}", "a".repeat(64)),
+        builder: "qualification-builder".into(),
+    };
+    let signature = artifact_signer()
+        .sign(&signing_message(&provenance))
+        .as_ref()
+        .to_vec();
+    Evidence {
+        key_id: format!("qualification-{}", std::process::id()),
+        provenance,
+        signature,
+    }
+}

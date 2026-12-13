@@ -164,5 +164,15 @@
     ],
     "retryable": false,
     "class": "non_retryable"
+  },
+  {
+    "code": "artifact_signature_invalid",
+    "origin": "worker",
+    "status": 422,
+    "reasons": [
+      "artifact_signature_invalid"
+    ],
+    "retryable": false,
+    "class": "non_retryable"
   }
 ]

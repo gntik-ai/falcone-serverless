@@ -155,6 +155,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `busy` | 503 | `at_capacity` | retryable | worker only |
 | `undeclared_import` | 422 | `import_not_declared` | non_retryable | worker only |
 | `not_found` | 404 | `unknown_operation` or `unknown_execution` | non_retryable | worker only |
+| `artifact_signature_invalid` | 422 | `artifact_signature_invalid` | non_retryable | worker only |
 | `stale_update` | 409 | `sequence_not_newer` | non_retryable | worker only |
 
 The three `GW_` codes are referenced, not defined: their names, statuses and reasons are those of
@@ -490,3 +491,44 @@ suite publishes a newer revision between attempts and verifies the original
 projection still executes and an attempted pin change is refused. The same suite
 runs in the restricted cluster qualification pod; it does not deploy Falcone
 function metadata or exercise its external Activity implementation.
+
+## Function artifact authentication
+
+Before validation, compilation, native cache loading or instantiation, every admitted
+attempt verifies detached Ed25519 build provenance, including on a cache hit. The local
+platform reads `<artifact_path>/<hex digest>.signature.json`, bounded to 16 KiB.
+Missing, malformed, oversized, unsigned, tampered or untrusted evidence produces
+`422 artifact_signature_invalid`, non-retryable, and one structured
+`artifact_signature_rejected.v1` audit event containing only revision, artifact digest
+and the fixed failure code. Signature bytes, build inputs and credentials are never
+included in that event. Execution cancellation and deadline precedence are unchanged.
+
+The closed JSON evidence object has `key_id`, `provenance` and `signature` (an array
+of the 64 Ed25519 signature octets). `provenance` is a closed object in this field order:
+`version` (integer 1), `revision`, `artifact_digest`, `source_digest`, `builder`.
+The signature covers the bytes `falcone.function-artifact.v1` followed by a NUL and
+compact UTF-8 JSON serialization of that typed provenance object, in the stated field
+order. The digests use lowercase `sha256:<64 hex digits>`. Both the requested revision
+and digest must match; the actual component bytes must hash to that digest. The
+source digest identifies immutable build inputs. The trusted signing builder attests
+this provenance; the worker does not fetch or execute source inputs.
+
+`artifact_trust_roots_path` configures an operator-owned directory (default
+`/etc/falcone/artifact-trust-roots`), separate from tenant artifact storage. Each
+`<key_id>.json` is a closed object with `public_key` (32 public Ed25519 verification
+octets) and `builder` (the authorized builder identity). Key IDs contain 1–128 ASCII
+letters, digits, hyphens or underscores; paths and algorithms are never selected by
+the artifact. No private signing material belongs on the worker. Roots are read on
+each attempt to support rotation and revocation without trusting warm cache entries.
+Missing roots fail closed. Operators must mount roots read-only from trusted platform
+configuration, outside any tenant-writable directory.
+
+Falcone integration finding: its artifact publisher must supply this detached signed
+provenance alongside the raw component. The existing source-build contract exposes
+attestation/signature references but the worker's local artifact adapter previously
+received only component bytes. Falcone owns resolving those references through its
+storage binding; falcone-charts owns mounting the public trust directory and configuring
+its path. No unsigned compatibility fallback is provided.
+
+This security-sensitive change requires a second reviewer and explicit operator approval
+under Hermes R3 before rollout.

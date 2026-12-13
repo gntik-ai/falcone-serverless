@@ -432,3 +432,6 @@ mod tests {
 
 #[path = "../local_runner.rs"]
 pub mod local_runner;
+
+#[path = "../artifact_signature.rs"]
+pub mod artifact_signature;

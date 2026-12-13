@@ -520,6 +520,20 @@
         },
         "retryable": false
       }
+    },
+    {
+      "code": "artifact_signature_invalid",
+      "reason": "artifact_signature_invalid",
+      "http_status": 422,
+      "body": {
+        "status": 422,
+        "code": "artifact_signature_invalid",
+        "message": "Artifact signature verification failed.",
+        "detail": {
+          "reason": "artifact_signature_invalid"
+        },
+        "retryable": false
+      }
     }
   ]
 }
