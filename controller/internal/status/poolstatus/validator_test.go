@@ -400,3 +400,19 @@ func TestEncoderCarriesTheLineageAndTheKillSwitchEmitsV1(t *testing.T) {
 		t.Fatalf("kill switch must emit plain v1: %s", legacy)
 	}
 }
+
+func TestDecodeJSONPreservesExactInteger(t *testing.T) {
+	r := readJSON(t, "v1.2/conformance.json")["valid"].([]any)[0].(map[string]any)["report"].(map[string]any)
+	r["observationSeq"] = json.Number("9007199254740993e0")
+	report, err := poolstatus.DecodeJSON(encoded(t, r))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.ObservationSeq != 9007199254740993 {
+		t.Fatalf("sequence rounded: %d", report.ObservationSeq)
+	}
+	r["observationSeq"] = json.Number("1.5")
+	if _, err := poolstatus.DecodeJSON(encoded(t, r)); err == nil {
+		t.Fatal("fractional sequence accepted")
+	}
+}
