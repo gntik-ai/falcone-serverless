@@ -96,6 +96,33 @@
     "admitted_revision": {
       "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/id",
       "description": "Immutable revision recorded at first durable admission; required on every attempt and must equal projection.revision."
+    },
+    "activity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workflow_id",
+        "run_id",
+        "activity_id"
+      ],
+      "properties": {
+        "workflow_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "activity_id": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "workspace": {
+      "type": "string",
+      "minLength": 1
     }
   }
 }

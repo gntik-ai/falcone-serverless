@@ -805,3 +805,26 @@ fn activity_retries_keep_the_durable_pin_after_a_new_revision_is_published() {
     assert_eq!(refused.json()["class"], "non_retryable");
     assert_eq!(refused.json()["logs"], json!([]));
 }
+
+#[test]
+fn task_workspace_override_is_rejected() {
+    let target = Target::start();
+    let digest = target.add(&guest(&[], 64, &[], &ret(0)));
+    for in_params in [false, true] {
+        let mut request = Spec::new(&digest).request();
+        if in_params {
+            request["params"]["workspace"] = json!("other-workspace");
+        } else {
+            request["workspace"] = json!("other-workspace");
+        }
+        let reply = post(
+            target.execute,
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(
+            code(&reply),
+            (400, "invalid_request".into(), "workspace_mismatch".into())
+        );
+    }
+}

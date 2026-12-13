@@ -100,6 +100,7 @@ pub enum Reason {
     MaxRuntimeExceeded,
     JobProfileNotConfigured,
     RevisionPinMismatch,
+    WorkspaceMismatch,
     DeadlineExceeded,
     WorkerLost,
     CancelRequested,
@@ -138,6 +139,7 @@ unit_debug!(
     MaxRuntimeExceeded,
     JobProfileNotConfigured,
     RevisionPinMismatch,
+    WorkspaceMismatch,
     DeadlineExceeded,
     WorkerLost,
     CancelRequested,
@@ -241,6 +243,7 @@ impl Code {
                 EngineVersionMismatch,
                 JobProfileNotConfigured,
                 RevisionPinMismatch,
+                WorkspaceMismatch,
             ],
             Self::RequestTooLarge => &[BodyTooLarge, HeadersTooLarge],
             Self::ExecutionFailed => &[

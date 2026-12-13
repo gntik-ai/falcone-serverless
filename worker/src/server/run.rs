@@ -32,7 +32,10 @@ enum Compiled {
 pub(super) fn execute(shared: &Arc<Shared>, body: &[u8], slot: Permit) -> (u16, Vec<u8>) {
     let request = match api::parse_request(body) {
         Ok(request) => request,
-        Err(rejection) => return rejection.response(),
+        Err(rejection) => {
+            shared.platform.rejected(&rejection.refusal());
+            return rejection.response();
+        }
     };
     // Admission: the one place `until` is computed.
     let admitted = Instant::now();

@@ -103,3 +103,42 @@ fn frozen_legacy_corpus_preserves_http_errors_as_handler_results() {
     }
     assert_eq!(count, 8);
 }
+
+#[test]
+fn workspace_assertions_never_replace_credential_scope() {
+    let mut document = serde_json::to_value(request()).unwrap();
+    let workspace = document["credential"]["workspace"].clone();
+    document["workspace"] = workspace.clone();
+    document["params"]["workspace"] = workspace.clone();
+    let accepted = api::parse_request(&serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(
+        accepted.plan().context.workspace,
+        workspace.as_str().unwrap()
+    );
+    for value in [json!("other-workspace"), json!(null), json!(42)] {
+        document["params"]["workspace"] = value;
+        let rejection = api::parse_request(&serde_json::to_vec(&document).unwrap()).unwrap_err();
+        assert_eq!(
+            serde_json::to_value(rejection.refusal()).unwrap()["detail"]["reason"],
+            "workspace_mismatch"
+        );
+    }
+}
+
+#[test]
+fn temporal_identifiers_preserve_unicode_and_long_workflow_names() {
+    let mut document = serde_json::to_value(request()).unwrap();
+    let workflow = "工作流".repeat(200);
+    document["activity"] =
+        json!({"workflow_id": workflow, "run_id": "run-1", "activity_id": "任务-1"});
+    let parsed = api::parse_request(&serde_json::to_vec(&document).unwrap()).unwrap();
+    assert_eq!(
+        serde_json::to_value(parsed.plan().activity).unwrap(),
+        document["activity"]
+    );
+    for key in ["workflow_id", "run_id", "activity_id"] {
+        let mut malformed = document.clone();
+        malformed["activity"][key] = json!("");
+        assert!(api::parse_request(&serde_json::to_vec(&malformed).unwrap()).is_err());
+    }
+}

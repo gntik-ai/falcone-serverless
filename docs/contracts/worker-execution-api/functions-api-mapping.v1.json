@@ -506,6 +506,20 @@
         },
         "retryable": false
       }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "workspace_mismatch",
+      "http_status": 400,
+      "body": {
+        "status": 400,
+        "code": "invalid_request",
+        "message": "The request is malformed.",
+        "detail": {
+          "reason": "workspace_mismatch"
+        },
+        "retryable": false
+      }
     }
   ]
 }

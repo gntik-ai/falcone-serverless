@@ -47,6 +47,14 @@ pub enum Unavailable {
 /// bound to capabilities. Both calls may block; the server supervises them under the
 /// execution's deadline and leaves them at `until` or on cancel.
 pub trait Platform: Send + Sync + 'static {
+    /// Audits execute-message parsing and protocol admission rejections without retaining untrusted input or credential claims.
+    fn rejected(&self, refusal: &crate::api::Refusal) {
+        eprintln!(
+            "{}",
+            serde_json::json!({"event": "execution_rejected.v1", "refusal": refusal})
+        );
+    }
+
     /// Emits one structured usage fact per admitted attempt. No charging policy lives here.
     fn usage(&self, fact: &super::usage::AttemptUsage) {
         eprintln!(

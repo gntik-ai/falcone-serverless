@@ -19,6 +19,8 @@ pub struct AttemptUsage {
     pub activation_id: String,
     pub attempt_id: String,
     pub logical_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<crate::api::ActivityIdentity>,
     pub tenant: String,
     pub workspace: String,
     pub function_revision: String,
@@ -36,6 +38,7 @@ impl AttemptUsage {
             activation_id: plan.activation_id.clone(),
             attempt_id: plan.attempt_id.clone(),
             logical_key: plan.context.invocation_key.clone(),
+            activity: plan.activity.clone(),
             tenant: plan.context.tenant.clone(),
             workspace: plan.context.workspace.clone(),
             function_revision: plan.revision.clone(),

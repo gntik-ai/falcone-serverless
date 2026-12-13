@@ -216,7 +216,7 @@ fn built_legacy_components() {
         wire["projection"]["imports"] = json!(validated.imports);
         wire["params"]["result"] = expected["success"].clone();
         wire["params"]["tenant"] = json!("forged-tenant");
-        wire["params"]["workspace"] = json!("forged-workspace");
+        wire["params"]["workspace"] = wire["credential"]["workspace"].clone();
         wire["params"]["invocation_key"] = json!("forged-invocation");
         wire["params"]["__ow_headers"] =
             json!({"x-auth-tenant-id":"forged-tenant","x-workspace-id":"forged-workspace"});

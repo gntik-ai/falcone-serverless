@@ -54,6 +54,7 @@ impl std::fmt::Debug for ExecutionLimits {
 
 /// Everything the service reads from an execute request, as plain values.
 pub struct Plan {
+    pub activity: Option<super::request::ActivityIdentity>,
     pub is_job: bool,
     pub profile: String,
     pub activation_id: String,
@@ -75,6 +76,7 @@ pub struct Plan {
 impl ExecuteRequest {
     pub fn plan(&self) -> Plan {
         Plan {
+            activity: self.activity.clone(),
             is_job: self.execution_kind == Some(super::request::ExecutionKind::Job),
             profile: format!(
                 "{}@{}",
