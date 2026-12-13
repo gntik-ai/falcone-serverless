@@ -272,18 +272,25 @@ func (f field) canonicalValue(v any, discardUnknown bool) any {
 // ValidateJSON validates required keys, wire types, and revision-specific rules.
 // Without contractRevision, v1 accepts unknown fields and condition values.
 func ValidateJSON(data []byte) error {
+	_, err := DecodeJSON(data)
+	return err
+}
+
+// DecodeJSON validates and decodes the wire report, preserving exact integers
+// including JSON Schema integer forms such as 1.0 and 1e0.
+func DecodeJSON(data []byte) (Report, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var doc map[string]any
 	if err := dec.Decode(&doc); err != nil {
-		return err
+		return Report{}, err
 	}
 	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("trailing JSON data")
+		return Report{}, errors.New("trailing JSON data")
 	}
 	rev, extended := doc["contractRevision"]
 	if extended && rev != revision11 && rev != ContractRevision && rev != OCIContractRevision {
-		return errors.New("unsupported contractRevision")
+		return Report{}, errors.New("unsupported contractRevision")
 	}
 	// Revision 1.1 keeps its strict field set, so a lineage there is an unknown field.
 	shape := wireShape(extended, rev == ContractRevision || rev == OCIContractRevision)
@@ -292,21 +299,21 @@ func ValidateJSON(data []byte) error {
 		shape.properties["revisions"].item.properties["materialized"] = boolean
 	}
 	if err := shape.check(doc, extended); err != nil {
-		return err
+		return Report{}, err
 	}
 	// OCI-only keys are forbidden by presence in Wasm reports, even when their
 	// values would decode to an empty Go string.
 	if doc["runtimeMode"] == "wasm" {
 		for _, key := range []string{"revision", "materialized"} {
 			if _, ok := doc[key]; ok {
-				return errors.New("Wasm cannot carry OCI fields")
+				return Report{}, errors.New("Wasm cannot carry OCI fields")
 			}
 		}
 		if extended {
 			if entries, ok := doc["verifiedAbsence"].([]any); ok {
 				for _, entry := range entries {
 					if _, ok := entry.(map[string]any)["revision"]; ok {
-						return errors.New("Wasm absence cannot carry revision")
+						return Report{}, errors.New("Wasm absence cannot carry revision")
 					}
 				}
 			}
@@ -316,13 +323,16 @@ func ValidateJSON(data []byte) error {
 	shape.canonicalValue(doc, !extended)
 	canonical, err := json.Marshal(doc)
 	if err != nil {
-		return err
+		return Report{}, err
 	}
 	var r Report
 	if err := json.Unmarshal(canonical, &r); err != nil {
-		return err
+		return Report{}, err
 	}
-	return validate(r, extended)
+	if err := validate(r, extended); err != nil {
+		return Report{}, err
+	}
+	return r, nil
 }
 
 // Validate checks a typed report by the same wire boundary as ValidateJSON.

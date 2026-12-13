@@ -1,0 +1,88 @@
+[
+  {
+    "Name": "replay",
+    "Credential": "verified"
+  },
+  {
+    "Name": "out-of-order",
+    "Field": "observationSeq",
+    "Value": 9,
+    "Credential": "verified"
+  },
+  {
+    "Name": "older-epoch",
+    "Field": "reporterEpoch",
+    "Value": 1,
+    "Credential": "verified"
+  },
+  {
+    "Name": "older-generation",
+    "Field": "observedGeneration",
+    "Value": 4,
+    "Credential": "verified"
+  },
+  {
+    "Name": "expired",
+    "Age": 60000000000,
+    "Credential": "verified"
+  },
+  {
+    "Name": "future-time",
+    "Age": -1000000000,
+    "Credential": "verified"
+  },
+  {
+    "Name": "unbound",
+    "Field": "poolRef",
+    "Value": {
+      "namespace": "other",
+      "name": "revision-a"
+    },
+    "Credential": "verified"
+  },
+  {
+    "Name": "unverified",
+    "Credential": "forged"
+  },
+  {
+    "Name": "lineage",
+    "Field": "reporterLineage",
+    "Value": "replacement",
+    "Credential": "verified"
+  },
+  {
+    "Name": "future-generation",
+    "Field": "observedGeneration",
+    "Value": 7,
+    "Credential": "verified"
+  },
+  {
+    "Name": "newer",
+    "Field": "observationSeq",
+    "Value": 11,
+    "Accepted": true,
+    "Credential": "verified"
+  },
+  {
+    "Name": "new-epoch",
+    "Field": "reporterEpoch",
+    "Value": 3,
+    "Accepted": true,
+    "Credential": "verified",
+    "Sequence": 1
+  },
+  {
+    "Name": "generation-with-reused-sequence",
+    "Field": "observedGeneration",
+    "Value": 6,
+    "Credential": "verified"
+  },
+  {
+    "Name": "draining",
+    "Field": "draining",
+    "Value": true,
+    "Credential": "verified",
+    "Sequence": 11,
+    "Accepted": true
+  }
+]
