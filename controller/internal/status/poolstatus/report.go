@@ -61,9 +61,11 @@ type PoolRef struct {
 	Name      string `json:"name"`
 }
 type Revision struct {
-	Materialized *bool  `json:"materialized,omitempty"`
-	Revision     string `json:"revision"`
-	Ready        bool   `json:"ready"`
+	Routable       *bool  `json:"routable,omitempty"`
+	ProbeCondition string `json:"probeCondition,omitempty"`
+	Materialized   *bool  `json:"materialized,omitempty"`
+	Revision       string `json:"revision"`
+	Ready          bool   `json:"ready"`
 }
 type ObjectRef struct {
 	Kind string `json:"kind"`
@@ -145,7 +147,7 @@ func wireShape(extended, lineage bool) field {
 		"poolRef":            object(map[string]field{"namespace": text, "name": text}, RequiredPoolRefFields...),
 		"observedGeneration": integer, "reporterEpoch": integer, "observationSeq": integer,
 		"desiredReplicas": integer, "readyReplicas": integer, "readyCapacity": integer, "draining": boolean,
-		"revisions":       array(object(map[string]field{"revision": text, "ready": boolean}, RequiredRevisionFields...)),
+		"revisions":       array(object(map[string]field{"revision": text, "ready": boolean, "routable": boolean, "probeCondition": text}, RequiredRevisionFields...)),
 		"absenceVerified": boolean, "runtimeMode": text, "revision": text, "materialized": boolean,
 	}
 	if extended {
@@ -339,6 +341,12 @@ func validate(r Report, extended bool) error {
 		return errors.New("invalid OCI prerequisite status")
 	}
 	for _, rev := range r.Revisions {
+		if rev.Routable != nil && (*rev.Routable != rev.Ready || (*rev.Routable && rev.ProbeCondition != "")) {
+			return errors.New("routable revision requires readiness without probe failure")
+		}
+		if rev.ProbeCondition != "" && rev.ProbeCondition != "StartupProbePending" && rev.ProbeCondition != "StartupProbeFailed" && rev.ProbeCondition != "ReadinessProbePending" && rev.ProbeCondition != "ReadinessProbeFailed" && rev.ProbeCondition != "ArtifactMismatch" {
+			return errors.New("unknown revision probe condition")
+		}
 		if rev.Materialized != nil && (r.RuntimeMode != "oci" || r.ContractRevision != OCIContractRevision) {
 			return errors.New("revision materialized requires OCI revision 1.3")
 		}
