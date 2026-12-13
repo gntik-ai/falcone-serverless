@@ -28,7 +28,11 @@ type ObservedObject struct {
 
 // Options controls only this encoder; controller configuration and emission are
 // separate work. Disabling extensions always clears the completion signal.
-type Options struct{ DisableExtensions bool }
+type Options struct {
+	DisableExtensions bool
+	// Readiness is fresh evidence from the trusted pool observer, never tenant input.
+	Readiness []RevisionReadiness
+}
 
 // Encode builds a deterministic report, discarding caller-supplied OwnedObjects
 // and replacing objectRef names with the authoritative pool name. Observations
@@ -43,6 +47,14 @@ func Encode(r Report, scope Scope, observed []ObservedObject, options Options) (
 		return nil, errors.New("authoritative pool scope is required")
 	}
 	r.PoolRef = scope.PoolRef
+	if r.AbsenceVerified || len(r.VerifiedAbsence) != 0 {
+		for _, revision := range r.Revisions {
+			if revision.Ready {
+				return nil, errors.New("verified absence conflicts with ready revision")
+			}
+		}
+	}
+	r.Revisions = gateRevisions(r.Revisions, options.Readiness)
 	r.OwnedObjects = nil
 	r.Conditions = slices.Clone(r.Conditions)
 	if r.Revisions == nil {

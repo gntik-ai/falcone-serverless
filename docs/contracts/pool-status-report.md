@@ -369,3 +369,27 @@ the following mapping only when runtimeMode is oci.
 An idle OCI revision is dematerialized and activates on demand, so it stays
 `active`. Revocation of OCI authorization is reported by Falcone as
 `oci_not_authorized`, not through this report.
+
+### Revision traffic readiness
+
+The encoder emits the following optional extensions to the per-revision status:
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `revisions[].routable` | boolean | Traffic eligibility after probe and artifact checks |
+| `revisions[].probeCondition` | string | Stable pending or failure condition; omitted on probe success |
+
+Older reports may omit these extensions; new encoder output always includes
+`routable`.
+It clears both `ready` and `routable` unless fresh trusted pool observations
+confirm startup and readiness probes passed for the desired pinned artifact.
+An absent observation, duplicate observation, pending or failed probe, or an
+artifact mismatch cannot grant traffic eligibility. `probeCondition` is one of
+`StartupProbePending`, `StartupProbeFailed`, `ReadinessProbePending`,
+`ReadinessProbeFailed`, or `ArtifactMismatch`; successful probes omit it.
+A dematerialized OCI revision remains non-routable. These gates also apply to
+legacy encoding so receivers using `ready` cannot receive a failed revision as
+an eligible target. Observers supply evidence through `Options.Readiness` after
+resolving trusted desired and observed pins in the authoritative pool scope.
+Falcone must consume the readiness-gated report; this repository does not
+implement Falcone's traffic admission or the status transport.

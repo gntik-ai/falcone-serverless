@@ -201,6 +201,12 @@
               },
               "ready": {
                 "type": "boolean"
+              },
+              "routable": {
+                "type": "boolean"
+              },
+              "probeCondition": {
+                "type": "string"
               }
             },
             "required": [
@@ -850,6 +856,12 @@
               },
               "materialized": {
                 "type": "boolean"
+              },
+              "routable": {
+                "type": "boolean"
+              },
+              "probeCondition": {
+                "type": "string"
               }
             },
             "required": [
@@ -1604,6 +1616,12 @@
               },
               "ready": {
                 "type": "boolean"
+              },
+              "routable": {
+                "type": "boolean"
+              },
+              "probeCondition": {
+                "type": "string"
               }
             },
             "required": [
