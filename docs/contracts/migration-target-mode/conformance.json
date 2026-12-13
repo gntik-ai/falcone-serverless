@@ -1,0 +1,1631 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "name": "wasm-candidate-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-candidate-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "oci-candidate-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-candidate-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-candidate-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-candidate-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "oci-candidate-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-candidate-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-candidate-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-candidate-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "oci-candidate-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-candidate-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-candidate-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-candidate-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "oci-candidate-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-candidate-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-needs-port-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-needs-port-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-needs-port-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "needs-port",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-unsupported-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unsupported-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unsupported-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "candidate",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-candidate-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-candidate-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "candidate",
+        "reasons": []
+      }
+    },
+    {
+      "name": "wasm-unclassified-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "needs-port",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-needs-port-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-needs-port-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unsupported",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-unsupported-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-unsupported-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unsupported",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "wasm-unclassified-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unclassified",
+          "target_mode": "wasm"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-unclassified-authorized-False",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    },
+    {
+      "name": "oci-unclassified-unclassified-authorized-True",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "unclassified",
+          "oci_verdict": "unclassified",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "missing-classification",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": null
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "no-classification"
+        ]
+      }
+    },
+    {
+      "name": "invalid-function-id-other",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "other",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "function-mismatch"
+        ]
+      }
+    },
+    {
+      "name": "invalid-function-revision-other",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "other",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "revision-mismatch"
+        ]
+      }
+    },
+    {
+      "name": "invalid-function-id-",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "function-mismatch"
+        ]
+      }
+    },
+    {
+      "name": "invalid-function-revision-",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "revision-mismatch"
+        ]
+      }
+    },
+    {
+      "name": "invalid-target_mode-",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": ""
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-target-mode"
+        ]
+      }
+    },
+    {
+      "name": "invalid-target_mode-native",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "native"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-target-mode"
+        ]
+      }
+    },
+    {
+      "name": "invalid-wasm_verdict-",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-classification"
+        ]
+      }
+    },
+    {
+      "name": "invalid-wasm_verdict-future",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "future",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-classification"
+        ]
+      }
+    },
+    {
+      "name": "invalid-oci_verdict-",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-classification",
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "invalid-oci_verdict-oci-candidate",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "oci-candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-classification",
+          "verdict-not-candidate"
+        ]
+      }
+    },
+    {
+      "name": "missing-function-id",
+      "request": {
+        "function-id": "",
+        "pinned_revision": "revision-1",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-request",
+          "function-mismatch"
+        ]
+      }
+    },
+    {
+      "name": "missing-pinned_revision",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "",
+        "oci_authorized": true,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "revision-1",
+          "wasm_verdict": "candidate",
+          "oci_verdict": "candidate",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "invalid-request",
+          "revision-mismatch"
+        ]
+      }
+    },
+    {
+      "name": "multiple-blockers",
+      "request": {
+        "function-id": "function-a",
+        "pinned_revision": "revision-1",
+        "oci_authorized": false,
+        "classification": {
+          "function-id": "function-a",
+          "function-revision": "old",
+          "wasm_verdict": "unsupported",
+          "oci_verdict": "needs-port",
+          "target_mode": "oci"
+        }
+      },
+      "expected": {
+        "outcome": "blocker",
+        "reasons": [
+          "revision-mismatch",
+          "verdict-not-candidate",
+          "oci-not-authorized"
+        ]
+      }
+    }
+  ]
+}
