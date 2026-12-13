@@ -400,4 +400,19 @@ pub fn one_memory_and_only_declared_functions_are_linked() {
         "[method]output-stream.unlinked",
     );
     assert!(host::instantiate(&engine, unlinked, host()).is_err());
+    // The error resource is available as a type, but no debug or constructor API
+    // is exposed. Likewise, streams must not grow an input or polling surface.
+    let source = r#"(component (import "wasi:io/error@0.2.0"
+        (instance (export "error" (type (sub resource))))))"#;
+    assert!(host::instantiate(&engine, source, host()).is_ok());
+    for (interface, function) in [
+        ("wasi:io/error@0.2.0", "[method]error.to-debug-string"),
+        ("wasi:io/streams@0.2.0", "[method]input-stream.read"),
+        ("wasi:io/streams@0.2.0", "[method]output-stream.subscribe"),
+    ] {
+        let source = format!(
+            "(component (import \"{interface}\" (instance (export \"{function}\" (func)))))"
+        );
+        assert!(host::instantiate(&engine, source, host()).is_err());
+    }
 }
