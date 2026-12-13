@@ -42,6 +42,7 @@ fn calling() -> Vec<u8> {
 struct World {
     artifacts: Mutex<HashMap<String, Vec<u8>>>,
     usage: Mutex<Vec<serde_json::Value>>,
+    rejected: Mutex<Vec<serde_json::Value>>,
     /// Operations that reached the platform's bindings.
     host_calls: Arc<AtomicUsize>,
     actions: Arc<Actions>,
@@ -97,6 +98,13 @@ impl Bindings for Counting {
 }
 
 impl Platform for World {
+    fn rejected(&self, refusal: &falcone_serverless_worker::api::Refusal) {
+        self.rejected
+            .lock()
+            .unwrap()
+            .push(serde_json::to_value(refusal).unwrap());
+    }
+
     fn usage(&self, fact: &falcone_serverless_worker::server::usage::AttemptUsage) {
         self.usage
             .lock()
@@ -2038,6 +2046,8 @@ fn usage_keeps_failed_cold_and_retried_attempts_separate_without_prices() {
     let spec = Spec::new(&digest);
     for number in 1..=2 {
         let mut request = spec.request();
+        request["activity"] =
+            json!({"workflow_id":"workflow-1", "run_id":"run-1", "activity_id":"activity-1"});
         let attempt = format!("usage-attempt-{number}");
         request["attempt_id"] = json!(attempt);
         request["attempt_number"] = json!(number);
@@ -2069,6 +2079,7 @@ fn usage_keeps_failed_cold_and_retried_attempts_separate_without_prices() {
         assert!(record["load_duration_ns"].as_u64().unwrap() > 0);
         assert!(record["execution_duration_ns"].as_u64().unwrap() > 0);
         let expected = [
+            "activity",
             "event",
             "activation_id",
             "attempt_id",
@@ -2086,7 +2097,55 @@ fn usage_keeps_failed_cold_and_retried_attempts_separate_without_prices() {
         assert_eq!(fields.len(), expected.len());
         assert!(expected.iter().all(|field| fields.contains_key(*field)));
     }
+    assert_eq!(records[0]["activity"], records[1]["activity"]);
+    assert_eq!(
+        records[0]["activity"],
+        json!({"workflow_id":"workflow-1", "run_id":"run-1", "activity_id":"activity-1"})
+    );
+    assert_eq!(
+        records[0]["function_revision"],
+        spec.request()["admitted_revision"]
+    );
+    assert_eq!(
+        records[0]["function_revision"],
+        records[1]["function_revision"]
+    );
     assert_ne!(records[0]["attempt_id"], records[1]["attempt_id"]);
     assert_eq!(records[0]["logical_key"], records[1]["logical_key"]);
+    assert_eq!(
+        records[0]["logical_key"],
+        spec.request()["invocation"]["invocation_key"]
+    );
     assert_eq!(records[0]["activation_id"], records[1]["activation_id"]);
+}
+
+#[test]
+fn workspace_override_is_refused_and_audited_before_binding() {
+    let harness = Harness::new(1);
+    let digest = harness.world.add(&guest(&[], 64, &[], &ret(0)));
+    let spec = Spec::new(&digest);
+    for in_params in [false, true] {
+        let mut request = spec.request();
+        if in_params {
+            request["params"]["workspace"] = json!("other-workspace");
+        } else {
+            request["workspace"] = json!("other-workspace");
+        }
+        let reply = post(
+            harness.execute_addr(),
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(
+            code(&reply),
+            (400, "invalid_request".into(), "workspace_mismatch".into())
+        );
+    }
+    let audits = harness.world.rejected.lock().unwrap();
+    assert_eq!(audits.len(), 2);
+    for audit in audits.iter() {
+        assert_eq!(audit["detail"]["reason"], "workspace_mismatch");
+        assert!(!audit.to_string().contains("other-workspace"));
+    }
+    assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
 }

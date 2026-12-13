@@ -273,7 +273,8 @@
                 "uncertain_side_effects",
                 "unknown_execution",
                 "unknown_operation",
-                "worker_lost"
+                "worker_lost",
+                "workspace_mismatch"
               ]
             }
           }
@@ -437,7 +438,8 @@
                       "budget_above_worker_ceiling",
                       "engine_version_mismatch",
                       "job_profile_not_configured",
-                      "revision_pin_mismatch"
+                      "revision_pin_mismatch",
+                      "workspace_mismatch"
                     ]
                   }
                 }

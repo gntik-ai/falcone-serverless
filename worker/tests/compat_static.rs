@@ -145,7 +145,7 @@ fn request() -> ExecuteRequest {
     ))
     .unwrap();
     input["params"]["tenant"] = json!("forged-tenant");
-    input["params"]["workspace"] = json!("forged-workspace");
+    input["params"]["workspace"] = input["credential"]["workspace"].clone();
     input["params"]["invocation_key"] = json!("forged-invocation");
     input["params"]["__ow_headers"] = json!({"x-auth-tenant-id":"forged-tenant","x-workspace-id":"forged-workspace","x-invocation-key":"forged-invocation"});
     api::parse_request(&serde_json::to_vec(&input).unwrap()).unwrap()

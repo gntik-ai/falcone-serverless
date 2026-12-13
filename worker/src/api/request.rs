@@ -53,6 +53,16 @@ pub struct Invocation {
 }
 redacted!(Invocation);
 
+/// Temporal identity supplied by the dispatcher for functions.invoke attempts.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivityIdentity {
+    pub workflow_id: NonEmpty,
+    pub run_id: NonEmpty,
+    pub activity_id: NonEmpty,
+}
+redacted!(ActivityIdentity);
+
 /// The legacy `main(params)` object: `__ow_*` request fields beside the action parameters.
 #[derive(Clone, PartialEq, Serialize)]
 #[serde(transparent)]
@@ -144,6 +154,18 @@ pub struct ExecuteRequest {
     )]
     pub(super) execution_kind: Option<ExecutionKind>,
     invocation: Invocation,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(super) activity: Option<ActivityIdentity>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    workspace: Option<NonEmpty>,
     credential: Credential,
     pub(super) projection: Projection,
     params: Params,
@@ -260,6 +282,20 @@ impl ExecuteRequest {
             && self.projection.revision.same_as(&self.credential.revision))
         {
             return Err(constraint("credential.binding").into());
+        }
+        // Task input can assert a workspace, but never selects the execution scope.
+        if self
+            .workspace
+            .as_ref()
+            .is_some_and(|workspace| workspace != &self.credential.workspace)
+            || self.params.0.get("workspace").is_some_and(|workspace| {
+                workspace.as_str() != Some(self.credential.workspace.as_str())
+            })
+        {
+            return Err(refuse(
+                &self,
+                Refusal::new(Code::InvalidRequest, Reason::WorkspaceMismatch),
+            ));
         }
         self.params
             .check()

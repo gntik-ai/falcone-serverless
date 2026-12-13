@@ -146,7 +146,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `GW_BASE_DISABLED` | 409 | `base_disabled` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_MISMATCH` | 409 | `base_mismatch` | non_retryable | ctr-functions-api v1 |
 | `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm` | non_retryable | worker only |
-| `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured`, `revision_pin_mismatch` or `engine_version_mismatch` | non_retryable | worker only |
+| `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured`, `revision_pin_mismatch`, `workspace_mismatch` or `engine_version_mismatch` | non_retryable | worker only |
 | `request_too_large` | 413 | `body_too_large` or `headers_too_large` | non_retryable | worker only |
 | `execution_failed` | 500 | `max_runtime_exceeded`, `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
 | `timeout` | 504 | `deadline_exceeded` | retryable | worker only |

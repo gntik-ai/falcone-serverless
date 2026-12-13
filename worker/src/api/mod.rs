@@ -217,3 +217,5 @@ pub fn parse_result(bytes: &[u8], pinned: &impl Pinned) -> Result<ExecutionResul
 
 #[cfg(test)]
 mod tests;
+
+pub use request::ActivityIdentity;
