@@ -97,5 +97,6 @@
     },
     "__ow_path": "/v1/workspaces/ws-synthetic-0001/openapi",
     "__ow_query": {}
-  }
+  },
+  "admitted_revision": "rev-synthetic-0003"
 }

@@ -40,6 +40,7 @@ fn request(mode: &str, base: Option<Value>) -> Value {
     json!({
         "version": "1",
         "type": "execute",
+            "admitted_revision": "rev-unit-0001",
         "activation_id": "act-unit-0001",
         "attempt_id": "att-unit-0001",
         "attempt_number": 1,
@@ -330,5 +331,22 @@ fn a_result_envelope_always_validates_against_the_request_it_answers() {
         let (status, failure) = request.failure(Refusal::new(code, reason), Vec::new());
         assert_eq!(status, expected);
         parse_result(&failure, &request).unwrap();
+    }
+}
+
+#[test]
+fn durable_revision_pin_is_required_and_cannot_be_null_or_empty() {
+    for value in [None, Some(Value::Null), Some(json!(""))] {
+        let mut document = request("wasm", None);
+        match value {
+            Some(value) => document["admitted_revision"] = value,
+            None => {
+                document
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("admitted_revision");
+            }
+        }
+        assert!(parse_request(&bytes(&document)).is_err());
     }
 }

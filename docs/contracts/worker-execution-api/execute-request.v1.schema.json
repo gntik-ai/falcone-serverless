@@ -14,7 +14,8 @@
     "invocation",
     "credential",
     "projection",
-    "params"
+    "params",
+    "admitted_revision"
   ],
   "properties": {
     "version": {
@@ -91,6 +92,10 @@
         "http",
         "job"
       ]
+    },
+    "admitted_revision": {
+      "$ref": "urn:falcone:contracts:worker-execution-api:1:common#/$defs/id",
+      "description": "Immutable revision recorded at first durable admission; required on every attempt and must equal projection.revision."
     }
   }
 }

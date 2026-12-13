@@ -45,6 +45,7 @@ consume this shape.
 | `deadline` | Absolute UTC timestamp `YYYY-MM-DDTHH:MM:SS[.f]Z` (seconds 00 to 59). |
 | `invocation` | `invocation_key`, optional `idempotency_key` and `correlation_id`: the invocation identity of `falcone:host/invocation-context`. `attempt-id` of that interface is `attempt_id`. |
 | `credential` | The ctr-execution-credential v1 claims object, not an opaque string. Its schema is the vendored [claims schema](vendor/execution-credential.v1.claims.schema.json). Signing and transport encoding belong to that contract. |
+| `admitted_revision` | Required immutable revision ID from the first durable admission, on every attempt. Must equal `projection.revision`. |
 | `projection` | The pinned revision projection below. |
 | `params` | The legacy `main(params)` object: `__ow_*` request fields beside the action parameters. |
 
@@ -145,7 +146,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `GW_BASE_DISABLED` | 409 | `base_disabled` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_MISMATCH` | 409 | `base_mismatch` | non_retryable | ctr-functions-api v1 |
 | `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm` | non_retryable | worker only |
-| `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured` or `engine_version_mismatch` | non_retryable | worker only |
+| `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured`, `revision_pin_mismatch` or `engine_version_mismatch` | non_retryable | worker only |
 | `request_too_large` | 413 | `body_too_large` or `headers_too_large` | non_retryable | worker only |
 | `execution_failed` | 500 | `max_runtime_exceeded`, `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
 | `timeout` | 504 | `deadline_exceeded` | retryable | worker only |
@@ -467,3 +468,25 @@ terminal outcome even when a host mutation's side effects are uncertain; it
 must never be classified as retryable `timeout`. Falcone owns durable outcome
 storage and delivery after disconnection. Its dispatcher must supply
 `execution_kind: job` and consume this terminal reason (gntik-ai/falcone).
+
+
+### Durable Activity revision pin
+
+Every execute request requires `admitted_revision`: the immutable revision ID
+recorded by Falcone at the invocation's first durable admission. Falcone must
+load this value from the accepted invocation on every dispatch, including retries
+and dispatch after worker restart; it must not resolve the current default again.
+The projection and credential still describe the requested revision. A projection
+that differs from `admitted_revision` is refused before artifact fetch, binding
+or execution with HTTP 400, code `invalid_request`, reason
+`revision_pin_mismatch`, class `non_retryable`. Missing, null and empty pins
+are malformed. The worker never substitutes another revision.
+
+The worker is stateless with respect to durable invocations. Persisting and
+authenticating the admission record, retaining its artifact, and choosing the
+default at first admission belong to `gntik-ai/falcone`; this field comes from
+the trusted dispatcher, never from guest parameters. The production API regression
+suite publishes a newer revision between attempts and verifies the original
+projection still executes and an attempted pin change is refused. The same suite
+runs in the restricted cluster qualification pod; it does not deploy Falcone
+function metadata or exercise its external Activity implementation.

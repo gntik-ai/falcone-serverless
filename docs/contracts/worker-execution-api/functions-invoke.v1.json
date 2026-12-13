@@ -735,6 +735,27 @@
           "redacted diagnostic"
         ]
       }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "revision_pin_mismatch",
+      "http_status": 400,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 400,
+          "code": "invalid_request",
+          "message": "The request is malformed.",
+          "detail": {
+            "reason": "revision_pin_mismatch"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
     }
   ],
   "handlers": [
