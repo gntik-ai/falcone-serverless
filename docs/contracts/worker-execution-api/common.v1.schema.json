@@ -260,6 +260,7 @@
                 "invalid_handler_result",
                 "invalid_input",
                 "job_profile_not_configured",
+                "revision_pin_mismatch",
                 "malformed_http",
                 "malformed_message",
                 "max_runtime_exceeded",
@@ -435,7 +436,8 @@
                       "malformed_message",
                       "budget_above_worker_ceiling",
                       "engine_version_mismatch",
-                      "job_profile_not_configured"
+                      "job_profile_not_configured",
+                      "revision_pin_mismatch"
                     ]
                   }
                 }

@@ -94,5 +94,6 @@
     "format": "json",
     "now": 1794398400000,
     "limit": 2
-  }
+  },
+  "admitted_revision": "rev-synthetic-0003"
 }

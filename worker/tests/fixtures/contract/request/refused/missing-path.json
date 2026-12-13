@@ -96,5 +96,6 @@
       "x-auth-user-id": "user-synthetic-0001"
     },
     "__ow_query": {}
-  }
+  },
+  "admitted_revision": "rev-synthetic-0003"
 }

@@ -734,3 +734,74 @@ fn poison_guests_are_terminal_on_the_first_attempt_and_keep_replay_activation() 
         assert_eq!(record["activation_id"], spec.activation);
     }
 }
+
+/// Also runs against the restricted cluster target via execute_api_runner.
+#[test]
+fn activity_retries_keep_the_durable_pin_after_a_new_revision_is_published() {
+    let target = Target::start();
+    let original = target.add(&success());
+    let mut accepted = Spec::new(&original).request();
+    let first = post(
+        target.execute,
+        "/v1/execute",
+        accepted.to_string().as_bytes(),
+    );
+    assert_eq!(first.status, 200, "{}", text(&first));
+
+    // Publishing a newer revision must not affect dispatch of the accepted invocation.
+    // The deployment/default selection belongs to Falcone; here we publish its artifact
+    // and execute its projection as a separate invocation.
+    let newer = target.add(&guest(&[], 64, &[], "unreachable"));
+    let mut deployed = Spec::new(&newer).request();
+    deployed["activation_id"] = json!("act-new-deployment");
+    deployed["credential"]["activation"] = deployed["activation_id"].clone();
+    deployed["invocation"]["invocation_key"] = json!("inv-new-deployment");
+    deployed["admitted_revision"] = json!("rev-new-deployment");
+    deployed["projection"]["revision"] = json!("rev-new-deployment");
+    deployed["credential"]["revision"] = json!("rev-new-deployment");
+    let new_reply = post(
+        target.execute,
+        "/v1/execute",
+        deployed.to_string().as_bytes(),
+    );
+    assert_eq!(
+        code(&new_reply),
+        (500, "execution_failed".into(), "guest_trapped".into())
+    );
+    assert_eq!(
+        new_reply.json()["identity"]["function_revision"],
+        "rev-new-deployment"
+    );
+
+    for number in [2, 3] {
+        accepted["attempt_number"] = json!(number);
+        accepted["attempt_id"] = json!(format!("att-retry-{number}"));
+        accepted["credential"]["attempt"] = accepted["attempt_id"].clone();
+        let reply = post(
+            target.execute,
+            "/v1/execute",
+            accepted.to_string().as_bytes(),
+        );
+        assert_eq!(reply.status, 200, "{}", text(&reply));
+        assert_eq!(reply.json()["identity"], first.json()["identity"]);
+    }
+
+    // Even a credential matching the new projection cannot override the durable pin.
+    accepted["projection"] = deployed["projection"].clone();
+    accepted["credential"]["revision"] = deployed["credential"]["revision"].clone();
+    let refused = post(
+        target.execute,
+        "/v1/execute",
+        accepted.to_string().as_bytes(),
+    );
+    assert_eq!(
+        code(&refused),
+        (
+            400,
+            "invalid_request".into(),
+            "revision_pin_mismatch".into()
+        )
+    );
+    assert_eq!(refused.json()["class"], "non_retryable");
+    assert_eq!(refused.json()["logs"], json!([]));
+}

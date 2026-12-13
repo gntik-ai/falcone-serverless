@@ -23,3 +23,10 @@ contains frozen legacy handler fixtures and the worker boundary conformance
 corpus, not that repository's activity test runner. The platform should consume
 this corpus to verify its own activity mapping; worker tests make no claim to
 execute the external activity implementation.
+
+
+Every Activity dispatch must include `admitted_revision` from the first durable
+admission, with the original projection and a fresh attempt-bound credential.
+The worker refuses a different projection with non-retryable `invalid_request`
+and reason `revision_pin_mismatch`. Falcone must persist and reload this pin;
+resolving the current default on retry does not meet this contract.

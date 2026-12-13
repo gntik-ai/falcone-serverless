@@ -134,6 +134,8 @@ pub struct ExecuteRequest {
     activation_id: Id,
     attempt_id: Id,
     attempt_number: Positive,
+    /// Immutable revision from Falcone's first durable admission, on every attempt.
+    admitted_revision: Id,
     deadline: Deadline,
     #[serde(
         default,
@@ -231,13 +233,20 @@ impl ExecuteRequest {
         }
     }
 
-    /// Admission on the Wasm worker, in this order: a runtime mode other than `wasm` is
+    /// Admission on the Wasm worker, in this order: enforce the durable revision pin; a
+    /// runtime mode other than `wasm` is
     /// refused; the grants must match their schemas' versions; the credential is bound to the
     /// request; the legacy inputs are checked. Nothing is invoked on any error.
     pub(super) fn admit(self) -> Result<Self, Rejection> {
         let refuse = |request: &Self, refusal| {
             Rejection::Refused(Refused::new(refusal, Some(request.attribution())))
         };
+        if self.admitted_revision != self.projection.revision {
+            return Err(refuse(
+                &self,
+                Refusal::new(Code::InvalidRequest, Reason::RevisionPinMismatch),
+            ));
+        }
         if self.projection.runtime_mode != RuntimeMode::Wasm {
             let refusal = Refusal::new(Code::RuntimeModeNotSupported, Reason::RuntimeModeNotWasm);
             return Err(refuse(&self, refusal));

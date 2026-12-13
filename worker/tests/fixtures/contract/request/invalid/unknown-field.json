@@ -98,5 +98,6 @@
     "__ow_path": "/v1/workspaces/ws-synthetic-0001/openapi",
     "__ow_query": {}
   },
-  "credential_value": "extra"
+  "credential_value": "extra",
+  "admitted_revision": "rev-synthetic-0003"
 }

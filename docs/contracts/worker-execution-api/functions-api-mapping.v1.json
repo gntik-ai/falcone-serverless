@@ -492,6 +492,20 @@
         },
         "retryable": false
       }
+    },
+    {
+      "code": "invalid_request",
+      "reason": "revision_pin_mismatch",
+      "http_status": 400,
+      "body": {
+        "status": 400,
+        "code": "invalid_request",
+        "message": "The request is malformed.",
+        "detail": {
+          "reason": "revision_pin_mismatch"
+        },
+        "retryable": false
+      }
     }
   ]
 }

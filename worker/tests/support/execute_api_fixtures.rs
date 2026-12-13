@@ -409,6 +409,7 @@ impl Spec {
         json!({
             "version": "1",
             "type": "execute",
+            "admitted_revision": "rev-local-0001",
             "activation_id": self.activation,
             "attempt_id": "att-local-0001",
             "attempt_number": 1,
