@@ -1,0 +1,304 @@
+{
+  "version": "1",
+  "cases": [
+    {
+      "name": "mixed-blockers",
+      "workloads": [
+        {
+          "function-id": "wasm-done",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "unsupported",
+            "target_mode": "wasm"
+          },
+          "active_mode": "wasm"
+        },
+        {
+          "function-id": "oci-done",
+          "pinned_revision": "r1",
+          "oci_authorized": true,
+          "classification": {
+            "function-id": "oci-done",
+            "function-revision": "r1",
+            "wasm_verdict": "unsupported",
+            "oci_verdict": "candidate",
+            "target_mode": "oci"
+          },
+          "active_mode": "oci"
+        },
+        {
+          "function-id": "pending",
+          "pinned_revision": "r1",
+          "oci_authorized": true,
+          "classification": {
+            "function-id": "pending",
+            "function-revision": "r1",
+            "wasm_verdict": "needs-port",
+            "oci_verdict": "candidate",
+            "target_mode": "oci"
+          },
+          "active_mode": "knative"
+        },
+        {
+          "function-id": "unsupported",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "unsupported",
+            "function-revision": "r1",
+            "wasm_verdict": "unsupported",
+            "oci_verdict": "needs-port",
+            "target_mode": "wasm"
+          },
+          "active_mode": "knative"
+        },
+        {
+          "function-id": "wrong-target",
+          "pinned_revision": "r1",
+          "oci_authorized": true,
+          "classification": {
+            "function-id": "wrong-target",
+            "function-revision": "r1",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "unsupported",
+            "target_mode": "oci"
+          },
+          "active_mode": "oci"
+        },
+        {
+          "function-id": "unauthorized",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "unauthorized",
+            "function-revision": "r1",
+            "wasm_verdict": "unsupported",
+            "oci_verdict": "candidate",
+            "target_mode": "oci"
+          },
+          "active_mode": "oci"
+        },
+        {
+          "function-id": "missing",
+          "pinned_revision": "r1",
+          "classification": null,
+          "active_mode": "knative"
+        }
+      ],
+      "expected": {
+        "wasm_migrated": 1,
+        "oci_migrated": 1,
+        "blockers": [
+          {
+            "function-id": "pending",
+            "function-revision": "r1",
+            "reasons": [
+              "target-not-cut-over"
+            ]
+          },
+          {
+            "function-id": "unsupported",
+            "function-revision": "r1",
+            "reasons": [
+              "verdict-not-candidate",
+              "no-candidate-verdict",
+              "target-not-cut-over"
+            ]
+          },
+          {
+            "function-id": "wrong-target",
+            "function-revision": "r1",
+            "reasons": [
+              "verdict-not-candidate"
+            ]
+          },
+          {
+            "function-id": "unauthorized",
+            "function-revision": "r1",
+            "reasons": [
+              "oci-not-authorized"
+            ]
+          },
+          {
+            "function-id": "missing",
+            "function-revision": "r1",
+            "reasons": [
+              "no-classification"
+            ]
+          }
+        ],
+        "retirement_allowed": false
+      }
+    },
+    {
+      "name": "both-modes-migrated",
+      "workloads": [
+        {
+          "function-id": "wasm-done",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "unsupported",
+            "target_mode": "wasm"
+          },
+          "active_mode": "wasm"
+        },
+        {
+          "function-id": "oci-done",
+          "pinned_revision": "r1",
+          "oci_authorized": true,
+          "classification": {
+            "function-id": "oci-done",
+            "function-revision": "r1",
+            "wasm_verdict": "unsupported",
+            "oci_verdict": "candidate",
+            "target_mode": "oci"
+          },
+          "active_mode": "oci"
+        }
+      ],
+      "expected": {
+        "wasm_migrated": 1,
+        "oci_migrated": 1,
+        "blockers": [],
+        "retirement_allowed": true
+      }
+    },
+    {
+      "name": "stale-revision",
+      "workloads": [
+        {
+          "function-id": "wasm-done",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "wasm-done",
+            "function-revision": "old",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "unsupported",
+            "target_mode": "wasm"
+          },
+          "active_mode": "wasm"
+        }
+      ],
+      "expected": {
+        "wasm_migrated": 0,
+        "oci_migrated": 0,
+        "blockers": [
+          {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "reasons": [
+              "revision-mismatch"
+            ]
+          }
+        ],
+        "retirement_allowed": false
+      }
+    },
+    {
+      "name": "missing-verdict",
+      "workloads": [
+        {
+          "function-id": "wasm-done",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "",
+            "target_mode": "wasm"
+          },
+          "active_mode": "wasm"
+        }
+      ],
+      "expected": {
+        "wasm_migrated": 0,
+        "oci_migrated": 0,
+        "blockers": [
+          {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "reasons": [
+              "invalid-classification"
+            ]
+          }
+        ],
+        "retirement_allowed": false
+      }
+    },
+    {
+      "name": "wasm-pending",
+      "workloads": [
+        {
+          "function-id": "wasm-done",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "unsupported",
+            "target_mode": "wasm"
+          },
+          "active_mode": "knative"
+        }
+      ],
+      "expected": {
+        "wasm_migrated": 0,
+        "oci_migrated": 0,
+        "blockers": [
+          {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "reasons": [
+              "target-not-cut-over"
+            ]
+          }
+        ],
+        "retirement_allowed": false
+      }
+    },
+    {
+      "name": "unknown-target",
+      "workloads": [
+        {
+          "function-id": "wasm-done",
+          "pinned_revision": "r1",
+          "oci_authorized": false,
+          "classification": {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "wasm_verdict": "candidate",
+            "oci_verdict": "unsupported",
+            "target_mode": "automatic"
+          },
+          "active_mode": "wasm"
+        }
+      ],
+      "expected": {
+        "wasm_migrated": 0,
+        "oci_migrated": 0,
+        "blockers": [
+          {
+            "function-id": "wasm-done",
+            "function-revision": "r1",
+            "reasons": [
+              "invalid-target-mode",
+              "target-not-cut-over"
+            ]
+          }
+        ],
+        "retirement_allowed": false
+      }
+    }
+  ]
+}
