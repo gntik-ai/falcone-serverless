@@ -6,6 +6,7 @@ COPY controller/internal/bindings/bindings.go controller/internal/bindings/guard
 COPY controller/internal/leader/client.go controller/internal/leader/elector.go controller/internal/leader/fence.go controller/internal/leader/lease.go ./internal/leader/
 COPY controller/internal/oci/client.go controller/internal/oci/preflight.go ./internal/oci/
 COPY controller/internal/preflight/preflight.go controller/internal/preflight/values.go ./internal/preflight/
+COPY controller/internal/scaler/policy.go controller/internal/scaler/scaledown.go ./internal/scaler/
 COPY controller/internal/status/status.go ./internal/status/
 COPY controller/internal/status/poolstatus/readiness.go controller/internal/status/poolstatus/encoder.go controller/internal/status/poolstatus/report.go controller/internal/status/poolstatus/runtime.go controller/internal/status/poolstatus/oci.go ./internal/status/poolstatus/
 RUN CGO_ENABLED=0 go build -trimpath -ldflags '-s -w' -o /out/falcone-serverless-controller .
