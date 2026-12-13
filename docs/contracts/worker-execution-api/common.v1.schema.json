@@ -223,7 +223,8 @@
             "busy",
             "undeclared_import",
             "not_found",
-            "stale_update"
+            "stale_update",
+            "artifact_signature_invalid"
           ]
         },
         "message": {
@@ -274,7 +275,8 @@
                 "unknown_execution",
                 "unknown_operation",
                 "worker_lost",
-                "workspace_mismatch"
+                "workspace_mismatch",
+                "artifact_signature_invalid"
               ]
             }
           }
@@ -734,6 +736,37 @@
                   "reason": {
                     "enum": [
                       "worker_lost"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "code": {
+                "const": "artifact_signature_invalid"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          },
+          "then": {
+            "properties": {
+              "status": {
+                "const": 422
+              },
+              "retryable": {
+                "const": false
+              },
+              "detail": {
+                "properties": {
+                  "reason": {
+                    "enum": [
+                      "artifact_signature_invalid"
                     ]
                   }
                 }

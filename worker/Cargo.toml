@@ -33,7 +33,7 @@ wasmtime = { workspace = true, features = ["call-hook"] }
 
 wasmparser = { workspace = true }
 sha2 = { workspace = true }
-# Already locked; authenticates only process-local trusted compiler output.
+# Already locked; authenticates trusted compiler output and Ed25519 artifact provenance.
 ring = "=0.17.14"
 
 [[bin]]

@@ -589,6 +589,36 @@
           }
         }
       }
+    },
+    {
+      "if": {
+        "properties": {
+          "status": {
+            "const": "failure"
+          },
+          "result": {
+            "properties": {
+              "code": {
+                "const": "artifact_signature_invalid"
+              }
+            },
+            "required": [
+              "code"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "class": {
+            "const": "non_retryable"
+          }
+        }
+      }
     }
   ]
 }

@@ -51,6 +51,8 @@ pub enum Code {
     NotFound,
     #[serde(rename = "stale_update")]
     StaleUpdate,
+    #[serde(rename = "artifact_signature_invalid")]
+    ArtifactSignatureInvalid,
 }
 unit_debug!(
     Code: OciNotAuthorized,
@@ -67,6 +69,7 @@ unit_debug!(
     UndeclaredImport,
     NotFound,
     StaleUpdate,
+    ArtifactSignatureInvalid,
 );
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,6 +92,7 @@ pub enum Reason {
     InvalidHandlerResult,
     GuestTrapped,
     InstantiationFailed,
+    ArtifactSignatureInvalid,
     ArtifactRejected,
     ArtifactUnavailable,
     MemoryBudgetExceeded,
@@ -128,6 +132,7 @@ unit_debug!(
     InvalidHandlerResult,
     GuestTrapped,
     InstantiationFailed,
+    ArtifactSignatureInvalid,
     ArtifactRejected,
     ArtifactUnavailable,
     MemoryBudgetExceeded,
@@ -152,7 +157,7 @@ unit_debug!(
 
 impl Code {
     /// Every code, in the order of `failure-codes.v1.json`.
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::OciNotAuthorized,
         Self::BaseDisabled,
         Self::BaseMismatch,
@@ -167,6 +172,7 @@ impl Code {
         Self::UndeclaredImport,
         Self::NotFound,
         Self::StaleUpdate,
+        Self::ArtifactSignatureInvalid,
     ];
 
     pub fn status(self) -> u16 {
@@ -183,6 +189,7 @@ impl Code {
             Self::UndeclaredImport => 422,
             Self::NotFound => 404,
             Self::StaleUpdate => 409,
+            Self::ArtifactSignatureInvalid => 422,
         }
     }
 
@@ -206,6 +213,7 @@ impl Code {
             }
             Self::NotFound => "No such operation or execution.",
             Self::StaleUpdate => "The update is older than one already applied.",
+            Self::ArtifactSignatureInvalid => "Artifact signature verification failed.",
         }
     }
 
@@ -269,6 +277,7 @@ impl Code {
             Self::UndeclaredImport => &[ImportNotDeclared],
             Self::NotFound => &[UnknownOperation, UnknownExecution],
             Self::StaleUpdate => &[SequenceNotNewer],
+            Self::ArtifactSignatureInvalid => &[ArtifactSignatureInvalid],
         }
     }
 }

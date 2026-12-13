@@ -134,6 +134,22 @@ fn run(
     })
     .map_err(left)?
     .map_err(|_| failed(Reason::ArtifactUnavailable))?;
+    // Authenticate on every attempt, including cache hits, before compilation or loading.
+    let platform = shared.platform.clone();
+    let revision = plan.revision.clone();
+    let digest = plan.artifact_digest.clone();
+    let bytes = supervise::step(&shared.abandoned, until, cancel, move |_| {
+        if platform.verify_artifact(&revision, &digest, &bytes) {
+            Ok(bytes)
+        } else {
+            platform.artifact_rejected(&revision, &digest);
+            Err(Refusal::new(
+                Code::ArtifactSignatureInvalid,
+                Reason::ArtifactSignatureInvalid,
+            ))
+        }
+    })
+    .map_err(left)??;
     // 2. Digest, validation (once), declared imports and the cache operation, supervised.
     let mut cache = shared.cache();
     let expected = plan.artifact_digest.clone();

@@ -47,7 +47,7 @@ pub struct RuntimeConfig {
     pub falcone_dispatcher_endpoint: String,
     #[serde(default = "dispatcher_key_path")]
     pub dispatcher_key_path: String,
-    /// The execution API's two keys, present only in a `version = 2` file. Version 1 is a
+    /// The execution API's keys, present only in a `version = 2` file. Version 1 is a
     /// closed contract: it never accepts them, and a v1 file serves the defaults.
     #[serde(skip)]
     pub execute_api: Option<ExecuteApiConfig>,
@@ -60,6 +60,8 @@ pub struct ExecuteApiConfig {
     pub control_port: u16,
     /// Where the local platform finds artifacts: `<artifact_path>/<hex digest>.wasm`.
     pub artifact_path: String,
+    /// Operator-owned public trust roots, separate from tenant artifact storage.
+    pub artifact_trust_roots_path: String,
 }
 
 impl Default for ExecuteApiConfig {
@@ -67,11 +69,19 @@ impl Default for ExecuteApiConfig {
         Self {
             control_port: 8082,
             artifact_path: artifact_path(),
+            artifact_trust_roots_path: artifact_trust_roots_path(),
         }
     }
 }
 
 impl RuntimeConfig {
+    pub fn artifact_trust_roots_path(&self) -> String {
+        self.execute_api
+            .clone()
+            .unwrap_or_default()
+            .artifact_trust_roots_path
+    }
+
     /// The control listener's port: the `version = 2` key, or its default.
     pub fn control_port(&self) -> u16 {
         self.execute_api.clone().unwrap_or_default().control_port
@@ -82,11 +92,15 @@ impl RuntimeConfig {
         self.execute_api.clone().unwrap_or_default().artifact_path
     }
 
-    /// The effective configuration as JSON: version 2 adds its two keys to the v1 fields.
+    /// The effective configuration as JSON: version 2 adds its keys to the v1 fields.
     pub fn effective(&self) -> Result<serde_json::Value, String> {
         let mut value = serde_json::to_value(self).map_err(|error| error.to_string())?;
         if let (Some(extension), Some(object)) = (&self.execute_api, value.as_object_mut()) {
             object.insert("control_port".into(), extension.control_port.into());
+            object.insert(
+                "artifact_trust_roots_path".into(),
+                extension.artifact_trust_roots_path.clone().into(),
+            );
             object.insert(
                 "artifact_path".into(),
                 extension.artifact_path.clone().into(),
@@ -150,8 +164,8 @@ fn resolver_path() -> String {
 pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
     let parse = |error: toml::de::Error| error.message().to_owned();
     let mut table: toml::Table = toml::from_str(input).map_err(parse)?;
-    // Version 2 is version 1 plus `control_port` and `artifact_path`. Version 1 stays closed:
-    // there the two keys are unknown like any other.
+    // Version 2 adds execution API settings and artifact verification policy.
+    // Version 1 stays closed: these keys are unknown like any other.
     let version = table
         .get("version")
         .and_then(toml::Value::as_integer)
@@ -181,6 +195,12 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
                 .ok_or("artifact_path: must be a string")?
                 .to_owned();
         }
+        if let Some(value) = table.remove("artifact_trust_roots_path") {
+            extension.artifact_trust_roots_path = value
+                .as_str()
+                .ok_or("artifact_trust_roots_path: must be a string")?
+                .to_owned();
+        }
         table.insert("version".into(), toml::Value::Integer(1));
         Some(extension)
     } else {
@@ -205,6 +225,9 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
         if value.trim().is_empty() {
             return Err(format!("{field}: must not be empty"));
         }
+    }
+    if config.artifact_trust_roots_path().trim().is_empty() {
+        return Err("artifact_trust_roots_path: must not be empty".into());
     }
     if config.artifact_path().trim().is_empty() {
         return Err("artifact_path: must not be empty".into());
@@ -737,5 +760,38 @@ mod job_config_tests {
             200
         );
         assert!(super::load_from_str(&valid.replace("max_runtime = 200", "")).is_err());
+    }
+}
+
+fn artifact_trust_roots_path() -> String {
+    "/etc/falcone/artifact-trust-roots".into()
+}
+
+#[cfg(test)]
+mod artifact_trust_config_tests {
+    #[test]
+    fn trust_roots_are_versioned_and_never_accepted_as_blank() {
+        let minimal = "pool_id = \"pool-test\"\nfalcone_api_endpoint = \"https://api.invalid\"\nfalcone_dispatcher_endpoint = \"https://dispatcher.invalid\"";
+        assert!(
+            super::load_from_str(&format!(
+                "version = 1\nartifact_trust_roots_path = \"/trust\"\n{minimal}"
+            ))
+            .is_err()
+        );
+        let config = super::load_from_str(&format!(
+            "version = 2\nartifact_trust_roots_path = \"/trust\"\n{minimal}"
+        ))
+        .unwrap();
+        assert_eq!(config.artifact_trust_roots_path(), "/trust");
+        assert_eq!(
+            config.effective().unwrap()["artifact_trust_roots_path"],
+            "/trust"
+        );
+        assert!(
+            super::load_from_str(&format!(
+                "version = 2\nartifact_trust_roots_path = \" \"\n{minimal}"
+            ))
+            .is_err()
+        );
     }
 }

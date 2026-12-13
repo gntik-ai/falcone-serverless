@@ -777,6 +777,27 @@
           "redacted diagnostic"
         ]
       }
+    },
+    {
+      "code": "artifact_signature_invalid",
+      "reason": "artifact_signature_invalid",
+      "http_status": 422,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 422,
+          "code": "artifact_signature_invalid",
+          "message": "Artifact signature verification failed.",
+          "detail": {
+            "reason": "artifact_signature_invalid"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
     }
   ],
   "handlers": [

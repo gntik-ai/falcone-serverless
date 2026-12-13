@@ -41,6 +41,9 @@ fn calling() -> Vec<u8> {
 #[derive(Default)]
 struct World {
     artifacts: Mutex<HashMap<String, Vec<u8>>>,
+    signature_override:
+        Mutex<Option<Option<falcone_serverless_worker::artifact_signature::Evidence>>>,
+    signature_rejections: AtomicUsize,
     usage: Mutex<Vec<serde_json::Value>>,
     rejected: Mutex<Vec<serde_json::Value>>,
     /// Operations that reached the platform's bindings.
@@ -98,6 +101,25 @@ impl Bindings for Counting {
 }
 
 impl Platform for World {
+    fn verify_artifact(&self, revision: &str, digest: &str, raw: &[u8]) -> bool {
+        use falcone_serverless_worker::artifact_signature::verify;
+        let overrides = self.signature_override.lock().unwrap();
+        match &*overrides {
+            Some(None) => false,
+            Some(Some(evidence)) => verify(&artifact_root(), evidence, revision, digest, raw),
+            None => verify(
+                &artifact_root(),
+                &artifact_evidence(digest),
+                revision,
+                digest,
+                raw,
+            ),
+        }
+    }
+    fn artifact_rejected(&self, _: &str, _: &str) {
+        self.signature_rejections.fetch_add(1, Ordering::AcqRel);
+    }
+
     fn rejected(&self, refusal: &falcone_serverless_worker::api::Refusal) {
         self.rejected
             .lock()
@@ -2148,4 +2170,88 @@ fn workspace_override_is_refused_and_audited_before_binding() {
         assert!(!audit.to_string().contains("other-workspace"));
     }
     assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn artifact_signatures_gate_compilation_cache_load_and_instantiation() {
+    use falcone_serverless_worker::artifact_signature::signing_message;
+    for cached in [false, true] {
+        let harness = Harness::new(1);
+        let raw = success();
+        let digest = harness.world.add(&raw);
+        let spec = Spec::new(&digest);
+        if cached {
+            assert_eq!(harness.run(&spec).status, 200);
+        }
+        let hooks = harness.server.cache_hooks();
+        let validations = hooks.validations.load(Ordering::Acquire);
+        let loads = hooks.deserializations.load(Ordering::Acquire);
+        let binds = harness.world.binds.load(Ordering::Acquire);
+        let mut refusals = 0;
+        for case in [
+            "unsigned",
+            "tampered",
+            "wrong-signature",
+            "wrong-revision",
+            "wrong-builder",
+            "wrong-source",
+            "unknown-key",
+        ] {
+            let mut evidence = artifact_evidence(&digest);
+            let mut bytes = raw.clone();
+            match case {
+                "tampered" => bytes.push(0),
+                "wrong-signature" => evidence.signature[0] ^= 1,
+                "wrong-revision" => evidence.provenance.revision = "another-revision".into(),
+                "wrong-builder" => evidence.provenance.builder = "another-builder".into(),
+                "wrong-source" => evidence.provenance.source_digest = "unbound".into(),
+                "unknown-key" => evidence.key_id = "../escape".into(),
+                _ => {}
+            }
+            // Valid signatures with inappropriate provenance must also be refused.
+            if matches!(case, "wrong-revision" | "wrong-builder" | "wrong-source") {
+                evidence.signature = artifact_signer()
+                    .sign(&signing_message(&evidence.provenance))
+                    .as_ref()
+                    .to_vec();
+            }
+            harness
+                .world
+                .artifacts
+                .lock()
+                .unwrap()
+                .insert(digest.clone(), bytes);
+            *harness.world.signature_override.lock().unwrap() = Some(if case == "unsigned" {
+                None
+            } else {
+                Some(evidence)
+            });
+            let reply = harness.run(&spec);
+            assert_eq!(
+                code(&reply),
+                (
+                    422,
+                    "artifact_signature_invalid".into(),
+                    "artifact_signature_invalid".into()
+                ),
+                "{case}"
+            );
+            refusals += 1;
+            assert_eq!(
+                harness.world.signature_rejections.load(Ordering::Acquire),
+                refusals
+            );
+            assert_eq!(hooks.validations.load(Ordering::Acquire), validations);
+            assert_eq!(hooks.deserializations.load(Ordering::Acquire), loads);
+            assert_eq!(harness.world.binds.load(Ordering::Acquire), binds);
+        }
+        harness
+            .world
+            .artifacts
+            .lock()
+            .unwrap()
+            .insert(digest.clone(), raw);
+        *harness.world.signature_override.lock().unwrap() = None;
+        assert_eq!(harness.run(&spec).status, 200);
+    }
 }

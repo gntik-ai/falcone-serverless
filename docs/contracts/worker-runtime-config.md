@@ -155,3 +155,13 @@ fallback profile. Interactive budgets retain their existing semantics.
 The chart must project version 3 and these profile policies before enabling job
 dispatch (integration owned by gntik-ai/falcone-charts). OCI shim configuration
 uses the same closed profile policy; see `oci-shim-config.md`.
+
+## Version 2 artifact verification policy
+
+Version 2 and 3 additionally accept `artifact_trust_roots_path` (string, nonempty;
+optional, default `/etc/falcone/artifact-trust-roots`). Version 1 rejects this
+field and uses the default path. This directory contains operator-managed public
+verification roots, must be mounted read-only and must be separate from tenant
+artifact storage. No private signing keys belong in worker configuration. The
+worker fails closed when evidence or a trusted root is unavailable; there is no
+unsigned execution switch. See the [artifact authentication wire format](worker-execution-api/execution-api-v1.md#function-artifact-authentication).
