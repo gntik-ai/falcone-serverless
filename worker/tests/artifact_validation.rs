@@ -489,3 +489,30 @@ fn handler_export_requires_the_full_wit_signature() {
         assert_eq!(artifact::validate::validate(&bytes, bytes.len()).unwrap_err().code, "missing_handler_export");
     }
 }
+
+#[test]
+fn every_allowed_raw_import_must_remain_an_instance() {
+    let source = include_str!("fixtures/was-02/allowed.wat")
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("(import "))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for name in artifact::validate::ALLOWED_IMPORTS {
+        let with_import = |declaration: &str| {
+            wat::parse_str(source.replacen("(component", &format!("(component {declaration}"), 1))
+                .unwrap()
+        };
+        let bytes = with_import(&format!("(import \"{name}\" (instance))"));
+        let validated = artifact::validate::validate(&bytes, bytes.len()).unwrap();
+        assert!(validated.imports.iter().any(|import| import == name));
+        let bytes = with_import(&format!("(import \"{name}\" (func))"));
+        let error = artifact::validate::validate(&bytes, bytes.len()).unwrap_err();
+        assert_eq!(error.code, "undeclared_import", "{name}");
+        assert_eq!(error.import.as_deref(), Some(name));
+        let wrong_version = name.replace("@0.2.0", "@0.2.1");
+        let bytes = with_import(&format!("(import \"{wrong_version}\" (instance))"));
+        let error = artifact::validate::validate(&bytes, bytes.len()).unwrap_err();
+        assert_eq!(error.code, "undeclared_import");
+        assert_eq!(error.import.as_deref(), Some(wrong_version.as_str()));
+    }
+}

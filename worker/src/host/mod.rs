@@ -170,14 +170,8 @@ pub fn import_allowed(import: &str, grants: &Grants) -> bool {
         "falcone:host/http@0.2.0" => !grants.hosts.is_empty(),
         "falcone:host/events@0.2.0" => !grants.topics.is_empty(),
         "falcone:host/workflows@0.2.0" => !grants.targets.is_empty(),
-        "falcone:host/logging@0.2.0"
-        | "falcone:host/cancellation@0.2.0"
-        | "falcone:host/progress@0.2.0"
-        | "falcone:host/invocation-context@0.2.0"
-        | "wasi:random/random@0.2.0"
-        | "wasi:cli/stdout@0.2.0"
-        | "wasi:io/streams@0.2.0"
-        | "wasi:io/error@0.2.0" => true,
-        _ => false,
+        // Keep runtime admission aligned with the raw-component gate. Scoped Falcone
+        // capabilities above still require their verified grants.
+        _ => crate::artifact::validate::ALLOWED_IMPORTS.contains(&import),
     }
 }
