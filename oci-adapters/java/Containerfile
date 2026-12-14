@@ -1,0 +1,14 @@
+FROM eclipse-temurin@sha256:884a2f8692cc1e2c7e21f95914adf0ae0eafee9a7eb663a12169cc44468256ec AS build
+COPY worker/qualification/profiles/dotnet/workloads/ /fixtures/
+WORKDIR /src
+COPY oci-adapters/java/*.java ./
+RUN javac *.java && java AdapterTest
+FROM eclipse-temurin@sha256:945247f9d092703e0c6be92243ef3c51640229e23ab34d353c8dcdc73e6cd4e6 AS runtime
+COPY --from=build /src/*.class /app/
+WORKDIR /tmp
+USER 10001:10001
+ENTRYPOINT ["/opt/java/openjdk/bin/java", "-XX:-UsePerfData", "-cp", "/app", "Example"]
+
+# Operator-only target; the reference runtime excludes the tester.
+FROM runtime AS qualification
+COPY oci-adapters/operator/oci-function-conformance /conformance

@@ -1,0 +1,68 @@
+[
+  {
+    "license": "GPL-2.0-only WITH Classpath-exception-2.0",
+    "upstream_version": "25.0.5_8-jre",
+    "entry": {
+      "schema_version": "ctr-base-catalog/v1",
+      "entry_id": "00000000-0000-0000-0000-000000000318",
+      "kind": "oci-base",
+      "name": "java-oci",
+      "version": "25.0.5",
+      "digest": "sha256:945247f9d092703e0c6be92243ef3c51640229e23ab34d353c8dcdc73e6cd4e6",
+      "source": {
+        "kind": "registry",
+        "reference": "eclipse-temurin@sha256:945247f9d092703e0c6be92243ef3c51640229e23ab34d353c8dcdc73e6cd4e6"
+      },
+      "verification": {
+        "signature": "not_requested",
+        "record_id": "00000000-0000-0000-0000-000000000010",
+        "was_03_evidence_id": null
+      },
+      "lifecycle": {
+        "status": "draft",
+        "window_end": null,
+        "replacement_id": null,
+        "block_invocations": false
+      },
+      "visibility": {
+        "global": false,
+        "tenant_ids": [],
+        "projects": []
+      },
+      "defaults": []
+    }
+  },
+  {
+    "license": "MIT",
+    "upstream_version": "10.0.14",
+    "entry": {
+      "schema_version": "ctr-base-catalog/v1",
+      "entry_id": "00000000-0000-0000-0000-000000000319",
+      "kind": "oci-base",
+      "name": "dotnet-oci",
+      "version": "10.0.14",
+      "digest": "sha256:1a48394b6f29d3a32c79d9edecd4abda0ecbe8776d567dbfc4590ed6979c740c",
+      "source": {
+        "kind": "registry",
+        "reference": "mcr.microsoft.com/dotnet/aspnet@sha256:1a48394b6f29d3a32c79d9edecd4abda0ecbe8776d567dbfc4590ed6979c740c"
+      },
+      "verification": {
+        "signature": "not_requested",
+        "record_id": "00000000-0000-0000-0000-000000000010",
+        "was_03_evidence_id": null
+      },
+      "lifecycle": {
+        "status": "draft",
+        "window_end": null,
+        "replacement_id": null,
+        "block_invocations": false
+      },
+      "visibility": {
+        "global": false,
+        "tenant_ids": [],
+        "projects": []
+      },
+      "defaults": []
+    }
+  }
+]
