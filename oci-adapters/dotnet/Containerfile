@@ -1,0 +1,15 @@
+FROM mcr.microsoft.com/dotnet/sdk@sha256:212fe4cb74627d5adf9817a4088906ae3edff1bd853bb27565d4b46731efe61e AS build
+COPY worker/qualification/profiles/dotnet/workloads/ /fixtures/
+WORKDIR /src
+COPY oci-adapters/dotnet/ ./
+RUN dotnet publish Adapter.csproj -c Release -o /out --source /src && dotnet /out/Adapter.dll --self-test
+FROM mcr.microsoft.com/dotnet/aspnet@sha256:1a48394b6f29d3a32c79d9edecd4abda0ecbe8776d567dbfc4590ed6979c740c AS runtime
+COPY --from=build /out/ /app/
+ENV DOTNET_EnableDiagnostics=0 DOTNET_CLI_HOME=/tmp
+WORKDIR /tmp
+USER 10001:10001
+ENTRYPOINT ["/usr/share/dotnet/dotnet", "/app/Adapter.dll"]
+
+# Operator-only target; the reference runtime excludes the tester.
+FROM runtime AS qualification
+COPY oci-adapters/operator/oci-function-conformance /conformance
