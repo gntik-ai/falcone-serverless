@@ -202,99 +202,285 @@
           }
         },
         "toolchainPins": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "tinygo",
-            "go",
-            "wasm_tools"
-          ],
-          "properties": {
-            "tinygo": {
+          "oneOf": [
+            {
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "name",
-                "version",
-                "source",
-                "archive",
-                "sha256"
+                "tinygo",
+                "go",
+                "wasm_tools"
               ],
               "properties": {
-                "name": {
-                  "const": "TinyGo"
+                "tinygo": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "source",
+                    "archive",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "TinyGo"
+                    },
+                    "version": {
+                      "const": "0.44.0"
+                    },
+                    "source": {
+                      "const": "https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.linux-amd64.tar.gz"
+                    },
+                    "archive": {
+                      "const": "tinygo0.44.0.linux-amd64.tar.gz"
+                    },
+                    "sha256": {
+                      "const": "ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9"
+                    }
+                  }
                 },
-                "version": {
-                  "const": "0.44.0"
+                "go": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "source",
+                    "archive",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "Go"
+                    },
+                    "version": {
+                      "const": "1.26.11"
+                    },
+                    "source": {
+                      "const": "https://go.dev/dl/go1.26.11.linux-amd64.tar.gz"
+                    },
+                    "archive": {
+                      "const": "go1.26.11.linux-amd64.tar.gz"
+                    },
+                    "sha256": {
+                      "const": "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
+                    }
+                  }
                 },
-                "source": {
-                  "const": "https://github.com/tinygo-org/tinygo/releases/download/v0.44.0/tinygo0.44.0.linux-amd64.tar.gz"
-                },
-                "archive": {
-                  "const": "tinygo0.44.0.linux-amd64.tar.gz"
-                },
-                "sha256": {
-                  "const": "ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9"
+                "wasm_tools": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "source",
+                    "archive",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "wasm-tools"
+                    },
+                    "version": {
+                      "const": "1.258.3"
+                    },
+                    "source": {
+                      "const": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.258.3/wasm-tools-1.258.3-x86_64-linux.tar.gz"
+                    },
+                    "archive": {
+                      "const": "wasm-tools-1.258.3-x86_64-linux.tar.gz"
+                    },
+                    "sha256": {
+                      "const": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d"
+                    }
+                  }
                 }
               }
             },
-            "go": {
+            {
               "type": "object",
               "additionalProperties": false,
               "required": [
-                "name",
-                "version",
-                "source",
-                "archive",
-                "sha256"
+                "dotnet",
+                "componentize",
+                "wit_bindgen",
+                "ilcompiler",
+                "ilcompiler_runtime",
+                "wasi_sdk"
               ],
               "properties": {
-                "name": {
-                  "const": "Go"
+                "dotnet": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "archive",
+                    "source",
+                    "sha512"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "dotnet-sdk-10.0.403-linux-x64.tar.gz"
+                    },
+                    "version": {
+                      "const": "10.0.403"
+                    },
+                    "archive": {
+                      "const": "dotnet-sdk-10.0.403-linux-x64.tar.gz"
+                    },
+                    "source": {
+                      "const": "https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.403/dotnet-sdk-10.0.403-linux-x64.tar.gz"
+                    },
+                    "sha512": {
+                      "const": "b7b3d8461cf98b07d2552ce9199702fa3ad010ac2671a5f8cd5136f7534e50f6855ba7bbb02b11494563f1d04156276a31cda1103b900e5eecd0d9473dc7b9c5"
+                    }
+                  }
                 },
-                "version": {
-                  "const": "1.26.11"
+                "componentize": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "archive",
+                    "source",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "BytecodeAlliance.Componentize.DotNet.Wasm.SDK"
+                    },
+                    "version": {
+                      "const": "0.8.0-preview00011"
+                    },
+                    "archive": {
+                      "const": "bytecodealliance.componentize.dotnet.wasm.sdk.0.8.0-preview00011.nupkg"
+                    },
+                    "source": {
+                      "const": "nuget.org"
+                    },
+                    "sha256": {
+                      "const": "25271eed912952e253b18b63bc4519f12f1c81639ea4f2e0481ed221553ec004"
+                    }
+                  }
                 },
-                "source": {
-                  "const": "https://go.dev/dl/go1.26.11.linux-amd64.tar.gz"
+                "wit_bindgen": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "archive",
+                    "source",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "BytecodeAlliance.Componentize.DotNet.WitBindgen"
+                    },
+                    "version": {
+                      "const": "0.8.0-preview00011"
+                    },
+                    "archive": {
+                      "const": "bytecodealliance.componentize.dotnet.witbindgen.0.8.0-preview00011.nupkg"
+                    },
+                    "source": {
+                      "const": "nuget.org"
+                    },
+                    "sha256": {
+                      "const": "1dc128cefad0e00fe199ba42051780422538b58cf7b6b2325ffb45e19b01383b"
+                    }
+                  }
                 },
-                "archive": {
-                  "const": "go1.26.11.linux-amd64.tar.gz"
+                "ilcompiler": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "archive",
+                    "source",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "Microsoft.DotNet.ILCompiler.LLVM"
+                    },
+                    "version": {
+                      "const": "10.0.0-rc.1.26306.1"
+                    },
+                    "archive": {
+                      "const": "microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26306.1.nupkg"
+                    },
+                    "source": {
+                      "const": "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json"
+                    },
+                    "sha256": {
+                      "const": "bb9ec27f3adfca69c80027537693bb63da1f23fe7b83b740d421b6d35e7274ad"
+                    }
+                  }
                 },
-                "sha256": {
-                  "const": "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
-                }
-              }
-            },
-            "wasm_tools": {
-              "type": "object",
-              "additionalProperties": false,
-              "required": [
-                "name",
-                "version",
-                "source",
-                "archive",
-                "sha256"
-              ],
-              "properties": {
-                "name": {
-                  "const": "wasm-tools"
+                "ilcompiler_runtime": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "archive",
+                    "source",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM"
+                    },
+                    "version": {
+                      "const": "10.0.0-rc.1.26306.1"
+                    },
+                    "archive": {
+                      "const": "runtime.linux-x64.microsoft.dotnet.ilcompiler.llvm.10.0.0-rc.1.26306.1.nupkg"
+                    },
+                    "source": {
+                      "const": "https://pkgs.dev.azure.com/dnceng/public/_packaging/dotnet-experimental/nuget/v3/index.json"
+                    },
+                    "sha256": {
+                      "const": "c5140b04ca00ffb5f15a9e9256426a04edc0f23f670e45fe3e51163163461b3e"
+                    }
+                  }
                 },
-                "version": {
-                  "const": "1.258.3"
-                },
-                "source": {
-                  "const": "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.258.3/wasm-tools-1.258.3-x86_64-linux.tar.gz"
-                },
-                "archive": {
-                  "const": "wasm-tools-1.258.3-x86_64-linux.tar.gz"
-                },
-                "sha256": {
-                  "const": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d"
+                "wasi_sdk": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "name",
+                    "version",
+                    "archive",
+                    "source",
+                    "sha256"
+                  ],
+                  "properties": {
+                    "name": {
+                      "const": "wasi-sdk-29.0-x86_64-linux.tar.gz"
+                    },
+                    "version": {
+                      "const": "29.0"
+                    },
+                    "archive": {
+                      "const": "wasi-sdk-29.0-x86_64-linux.tar.gz"
+                    },
+                    "source": {
+                      "const": "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-29/wasi-sdk-29.0-x86_64-linux.tar.gz"
+                    },
+                    "sha256": {
+                      "const": "87d1d1a2879d139cdc624b968efad3d4a97b8078cdff95e63ac88ecafd1a0171"
+                    }
+                  }
                 }
               }
             }
-          }
+          ]
         }
       },
       "allOf": [

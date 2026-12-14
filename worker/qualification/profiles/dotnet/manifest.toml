@@ -1,0 +1,52 @@
+[profile]
+id = "dotnet-wasi-v1"
+status = "disabled"
+qualification = "not-qualified"
+[wit]
+package = "falcone:host@0.2.0"
+world = "function"
+interfaces = ["falcone:host/storage@0.2.0", "falcone:host/http@0.2.0", "falcone:host/events@0.2.0", "falcone:host/workflows@0.2.0", "falcone:host/logging@0.2.0", "falcone:host/cancellation@0.2.0", "falcone:host/progress@0.2.0", "falcone:host/invocation-context@0.2.0"]
+[[workloads]]
+source = "Handler.cs"
+imports = []
+name = "json-transform"
+input = "workloads/json-transform/input.json"
+expected = "workloads/json-transform/expected.json"
+[[workloads]]
+source = "Handler.cs"
+imports = []
+name = "text-regex"
+input = "workloads/text-regex/input.json"
+expected = "workloads/text-regex/expected.json"
+[[workloads]]
+source = "Handler.cs"
+imports = []
+name = "hash-sha256"
+input = "workloads/hash-sha256/input.json"
+expected = "workloads/hash-sha256/expected.json"
+[[negative]]
+file = "negative/native-library/Example.cs"
+code = "WASM-NATIVE-LIBRARY"
+line = 1
+[[negative]]
+file = "negative/process-spawn/Example.cs"
+code = "WASM-PROCESS-SPAWN"
+line = 1
+[[negative]]
+file = "negative/package-not-in-catalogue/Example.csproj"
+code = "WASM-PACKAGE-NOT-IN-CATALOGUE"
+line = 1
+[[negative]]
+file = "negative/reflection-emit/Example.cs"
+code = "WASM-UNSUPPORTED-API"
+line = 1
+[[negative]]
+file = "negative/sockets/Example.cs"
+code = "WASM-UNSUPPORTED-API"
+line = 1
+
+[limits]
+reflection_emit = "WASM-UNSUPPORTED-API"
+trimming_warnings = "WASM-UNSUPPORTED-API"
+sockets = "WASM-UNSUPPORTED-API"
+sha256_implementation = "managed-example"
