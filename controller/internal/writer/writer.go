@@ -19,6 +19,10 @@ import (
 	"github.com/gntik-ai/falcone-serverless/controller/internal/leader"
 )
 
+// ErrConflict means the object changed or an apply field is owned by another writer.
+// Callers should re-reconcile after the bounded fresh-read retries are exhausted.
+var ErrConflict = errors.New("Kubernetes write conflict")
+
 // Writer keeps the transport private: every mutation rechecks the binding.
 type Writer struct {
 	bindings *bindings.Set
@@ -41,8 +45,19 @@ func New(set *bindings.Set, base string, client *http.Client, token leader.Token
 // Write derives scope and ownership exclusively from the verified desired pool.
 // spec is a trusted controller-rendered resource spec, never a tenant manifest.
 // Update uses server-side apply without replicas, preserving the scaler's field.
+// Conflicts repeat the binding check and ownership read; stale preconditions are
+// never replayed. Persistent conflicts are returned for a later reconciliation.
 func (w *Writer) Write(ctx context.Context, op bindings.Operation, kind string, pool bindings.DesiredPool, spec map[string]any) error {
-	return w.bindings.Guard(ctx, guarded{w, spec, pool.Labels["falcone.test/run"]}, op, kind, pool)
+	for attempt := 0; attempt < 3; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		err := w.bindings.Guard(ctx, guarded{w, spec, pool.Labels["falcone.test/run"]}, op, kind, pool)
+		if !errors.Is(err, ErrConflict) {
+			return err
+		}
+	}
+	return ErrConflict
 }
 
 type guarded struct {
@@ -150,6 +165,9 @@ func (g guarded) Write(ctx context.Context, target bindings.Write) error {
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode == http.StatusConflict {
+		return ErrConflict
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return fmt.Errorf("Kubernetes write returned HTTP %d", resp.StatusCode)
 	}
