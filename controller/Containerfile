@@ -4,6 +4,7 @@ WORKDIR /build
 COPY controller/go.mod controller/main.go ./
 COPY controller/internal/bindings/bindings.go controller/internal/bindings/guard.go controller/internal/bindings/identity.go controller/internal/bindings/json.go ./internal/bindings/
 COPY controller/internal/leader/client.go controller/internal/leader/elector.go controller/internal/leader/fence.go controller/internal/leader/lease.go ./internal/leader/
+COPY controller/internal/writer/writer.go ./internal/writer/
 COPY controller/internal/oci/client.go controller/internal/oci/preflight.go ./internal/oci/
 COPY controller/internal/preflight/preflight.go controller/internal/preflight/values.go ./internal/preflight/
 COPY controller/internal/scaler/policy.go controller/internal/scaler/scaledown.go ./internal/scaler/

@@ -26,9 +26,10 @@ therefore rejects Lease writes. Existing leader-election validation remains in
 `internal/leader`; this package does not change it or introduce tenant Leases.
 
 This library is not wired into reconciliation yet (TEN-01.t7). The concrete
-Kubernetes writer (TEN-01.t5) must make the guard unavoidable and also perform
-fresh ownership reads, leadership fencing and concurrency checks. This placement
-guard alone never authorizes adoption or deletion of an existing object. OCI
+[Kubernetes writer](../writer/README.md) makes the guard unavoidable and performs
+fresh ownership reads and concurrency checks. Reconcile leadership fencing
+remains TEN-01.t7 work. This placement guard alone never authorizes adoption or
+deletion of an existing object. OCI
 placement/rendering and create/shared mode activation are separate work.
 
 `Set.GuardOCI` checks the authenticated tenant and exact namespace against only
