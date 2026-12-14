@@ -227,6 +227,13 @@ fn toolchain_pin_documentation_drift_is_rejected() {
         "source",
         "archive",
         "sha256",
+        "sha512",
+        "dotnet",
+        "componentize",
+        "wit_bindgen",
+        "ilcompiler",
+        "ilcompiler_runtime",
+        "wasi_sdk",
     ] {
         let token = format!("`{key}`");
         assert!(document.contains(&token), "missing drift witness: {key}");
@@ -242,13 +249,15 @@ fn language_profile_matrix_documentation_contract() {
     let matrix = read_json(contracts().join("language-profile-matrix.json"));
     validate_document(&matrix, &contracts().join("language-profile-matrix.md")).unwrap();
     // The historical synthetic fixtures cover the shared contract fields.
-    // Go's optional pins are covered by removing each field from the actual
+    // Go and .NET optional pins are covered by removing each field from the actual
     // published document in toolchain_pin_documentation_drift_is_rejected.
     let mut matrix = matrix;
-    matrix["profiles"]["go"]
-        .as_object_mut()
-        .unwrap()
-        .remove("toolchainPins");
+    for language in ["go", "dotnet"] {
+        matrix["profiles"][language]
+            .as_object_mut()
+            .unwrap()
+            .remove("toolchainPins");
+    }
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contracts");
     validate_document(&matrix, &fixtures.join("language-profile-matrix-valid.md")).unwrap();
     for (category, items) in [

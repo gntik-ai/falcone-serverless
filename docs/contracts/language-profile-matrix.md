@@ -120,7 +120,7 @@ human review must assess the policy and prose.
 | JavaScript | `javascript-wasi-v1` | Disabled; tested examples are named, but no evidence is recorded. |
 | Python | `python-wasi-v1` | Disabled; no evidence or tested examples. |
 | Go | `go-wasi-v1` | Disabled; named source fixtures, no runtime evidence. |
-| .NET | `dotnet-wasi-v1` | Disabled; preview componentize-dotnet qualification and pins belong to its own issue. |
+| .NET | `dotnet-wasi-v1` | Disabled; pinned preview componentize-dotnet fixtures, no runtime evidence. |
 | Java | `java-wasi-v1` | Disabled; no WASI component toolchain qualifies. OCI mode is the explicit alternative, never a fallback. |
 
 Every committed profile is disabled and has an empty evidence object. The Python seed keeps an empty capability ceiling and unqualified versions. Go records
@@ -178,3 +178,12 @@ that imports nothing but `falcone:host/*@0.2.0`. The operator must pin that
 toolchain, and it must pass the same qualification and enablement evidence
 requirements as the other profiles. Java remains disabled until then.
 .NET remains disabled pending its separate preview componentize-dotnet qualification.
+
+### .NET preview toolchain pins
+
+The .NET `toolchainPins` variant contains `dotnet`, `componentize`, `wit_bindgen`,
+`ilcompiler`, `ilcompiler_runtime` and `wasi_sdk`. Each pin records `name`, `version`,
+`source` and `archive`, with `sha512` for the Microsoft SDK and `sha256` for the other
+artifacts. The schema fixes every field to the operator decision for #317.
+The catalogue version is `2026.11.19`; no other NuGet package is qualified.
+See [the .NET qualification procedure](../qualification/profiles/dotnet.md).
