@@ -112,3 +112,39 @@ Existing dependency tables are intentional. Any other changed entry or added loc
 package requires an explicit review and guard update; the evidence report adds no
 dependencies. Fixture tests check that
 an added dependency or [[package]] is rejected.
+
+## OpenShift 4.20 operator qualification (#338)
+
+The separate `worker/qualification/was-01/openshift.py` path extends the pinned
+ac1/ac2 fixture without the bootstrap identity or a caller-selected UID. Run with
+an explicit operator-provided namespace and the namespace deployment identity's
+kubeconfig (never an admin kubeconfig). The existing namespace is the boundary:
+this path never creates or deletes a namespace, RBAC, SCC, or RuntimeClass.
+It creates only a uniquely named, run-labelled Deployment and deletes it after
+checking ownership, including on probe failure. The pod service account must
+already exist; it receives no token mount or new grants. No image build or native
+fallback is attempted. R3 second review and operator approval remain required.
+
+```sh
+python3 worker/qualification/was-01/openshift.py \
+  --namespace "$FS_TEST_NAMESPACE" --service-account default \
+  --image "$FS_TEST_WAS01_IMAGE" --report /tmp/was01-openshift.json
+python3 -m unittest discover -s worker/qualification/was-01 -p 'test_*.py'
+```
+
+The image must be the trusted qualification Containerfile build pinned by digest.
+The versioned JSON report contains the fixture pins, exact Kubernetes gitVersion,
+namespaced can-i results, and pass/fail/unverified probe results. Kubernetes is
+queried directly, never derived from CRI-O. ClusterVersion is read only; when
+forbidden or unavailable, `--operator-openshift-version 4.20.N` records the exact
+operator-reported patch with its provenance. This assertion does not substitute
+for pod evidence: the admitted pod must carry `openshift.io/scc=restricted-v2`,
+and its effective runner UID must match the admitted UID within the namespace's
+`openshift.io/sa.scc.uid-range`. No UID override is supplied. The harness also
+checks read-only root and emptyDir /tmp against the admitted pod and runner logs.
+Compile, executable-memory load, guest execution and both interruption mechanisms
+come from the existing embedded Wasmtime runner. Missing access, missing image,
+or missing namespace UID range leaves runtime probes unverified. A failed
+admission or runtime probe is recorded without retrying with elevated permissions.
+Exit zero means no failure was observed; it does not mean all probes passed.
+Reports are operator artifacts; do not commit raw cluster output or credentials.
