@@ -1541,6 +1541,9 @@
                   "properties": {
                     "ready": {
                       "const": false
+                    },
+                    "materialized": {
+                      "const": false
                     }
                   }
                 }

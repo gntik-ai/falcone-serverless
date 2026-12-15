@@ -388,6 +388,9 @@ func validate(r Report, extended bool) error {
 			if revision.Ready {
 				return errors.New("verified absence conflicts with ready revision")
 			}
+			if revision.Materialized != nil && *revision.Materialized {
+				return errors.New("verified absence conflicts with materialized revision")
+			}
 		}
 	}
 	for _, c := range r.Conditions {

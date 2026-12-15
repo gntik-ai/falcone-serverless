@@ -193,7 +193,7 @@ func schemaError(root, s map[string]any, v any) error {
 }
 
 func TestSchemaConformance(t *testing.T) {
-	for _, version := range []string{"v1", "v1.1", "v1.2"} {
+	for _, version := range []string{"v1", "v1.1", "v1.2", "v1.3"} {
 		schema := readJSON(t, version+"/pool-status.schema.json")
 		fixtures := readJSON(t, version+"/conformance.json")
 		for _, group := range []string{"valid", "invalid"} {
