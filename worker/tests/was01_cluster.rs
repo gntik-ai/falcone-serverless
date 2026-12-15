@@ -811,7 +811,7 @@ fn shared_mode_without_a_usable_namespace_applies_nothing() {
     for (mode, namespace) in [
         (Some("shared"), None),
         (Some("shared"), Some("")),
-        (Some("shared"), Some("in-falcone-staging")),
+        (Some("shared"), Some("in-falcone-staging-other")),
         (Some("shared"), Some("kube-system")),
         (Some("shared"), Some("default")),
     ] {

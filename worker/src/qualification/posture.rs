@@ -435,3 +435,6 @@ pub mod local_runner;
 
 #[path = "../artifact_signature.rs"]
 pub mod artifact_signature;
+
+#[path = "leakage.rs"]
+pub mod leakage;

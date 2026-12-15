@@ -140,7 +140,7 @@ fn namespaces_are_unique_guarded_dns_labels_with_restricted_admission() {
     for name in [
         "default",
         "kube-system",
-        "in-falcone-staging",
+        "in-falcone-staging-other",
         "test-123",
         "fs-test-",
         "fs-test-UPPER",
@@ -153,6 +153,7 @@ fn namespaces_are_unique_guarded_dns_labels_with_restricted_admission() {
         assert!(Namespace::new(name).is_err(), "{name}");
     }
     assert!(Namespace::new(&format!("fs-test-{}", "a".repeat(55))).is_ok());
+    assert!(Namespace::new("in-falcone-staging").is_ok());
 }
 
 #[test]
@@ -1092,7 +1093,7 @@ fn shared_mode_without_a_usable_namespace_is_unverified_before_any_mutation() {
         assert!(error.starts_with("UNVERIFIED"), "{error}");
     }
     for off_limits in [
-        "in-falcone-staging",
+        "in-falcone-staging-other",
         "default",
         "kube-system",
         "musematic-x",

@@ -917,3 +917,75 @@ fn signatures_are_required_even_for_cached_artifacts() {
         );
     }
 }
+
+/// Explicitly invoked by the WAS-03 qualification runner, which owns this worker process.
+/// Never attempts to kill an externally supplied API target.
+#[test]
+#[ignore = "WAS-03 process-owner exercise; invoke explicitly"]
+fn was03_worker_crash_recovers_without_replaying_the_killed_attempt() {
+    assert!(std::env::var_os("EXECUTE_API_TARGET").is_none());
+    let mut target = Target::start();
+    let spin = Spec::blocking(&target.add(&spin()));
+    let probe = Spec::new(&target.add(&success()));
+    target.warm(&spin);
+    // Fill the worker's slots, proving that requests are in flight before killing it.
+    let mut pending = Vec::new();
+    for index in 0..CONCURRENCY {
+        let spec = spin
+            .clone()
+            .with(|s| s.activation = format!("act-crash-{index}"));
+        let mut socket = connect(target.execute);
+        let body = spec.request().to_string();
+        write!(
+            socket,
+            "POST /v1/execute HTTP/1.1\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}",
+            body.len(),
+            body
+        )
+        .unwrap();
+        pending.push(socket);
+    }
+    target.wait_until_busy(&probe);
+    let recovery = Instant::now();
+    let worker = &mut target._worker.as_mut().unwrap().0;
+    worker.kill().unwrap();
+    assert!(!worker.wait().unwrap().success());
+    for socket in pending {
+        // A dropped connection is uncertain, never a successful invocation. There is no
+        // client retry here; an external effect would require dispatcher reconciliation.
+        if let Some(reply) = read_reply(socket) {
+            assert_ne!(reply.json()["status"], "success");
+        }
+    }
+    let config = target.scratch.as_ref().unwrap().join("worker.toml");
+    target._worker = Some(Killed(
+        std::process::Command::new(worker_binary())
+            .args(["serve"])
+            .arg(config)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    ));
+    let deadline = Instant::now() + LONG;
+    while TcpStream::connect(target.execute).is_err() || TcpStream::connect(target.control).is_err()
+    {
+        assert!(Instant::now() < deadline, "worker did not restart");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for index in 0..CONCURRENCY {
+        assert_eq!(
+            target.cancel(&format!("act-crash-{index}")).status,
+            404,
+            "killed attempt was replayed"
+        );
+    }
+    let reply = target.run(&probe);
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.json()["status"], "success");
+    println!(
+        "{}",
+        json!({"case_id":"worker-crash", "result":"passed", "recovery_ms":recovery.elapsed().as_millis()})
+    );
+}

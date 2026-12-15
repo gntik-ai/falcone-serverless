@@ -5,8 +5,11 @@ COPY compiler/Cargo.toml compiler/Cargo.toml
 COPY compiler/src compiler/src
 COPY worker/Cargo.toml worker/Cargo.toml
 COPY worker/src worker/src
+COPY worker/wit worker/wit
 COPY worker/tests worker/tests
-RUN cargo build --release --locked -p falcone-serverless-worker --bin qualification_runner --bin compile-cache-qualification --bin artifact-compile-child
+RUN cargo build --release --locked -p falcone-serverless-worker --bin qualification_runner --bin compile-cache-qualification --bin artifact-compile-child --bin falcone-serverless-worker
+# Preserve the production build before cargo test unifies qualification-hook features.
+RUN cp /build/target/release/falcone-serverless-worker /build/was03-worker
 # The execution API suites run in the restricted pod (compile-cache-qualification --execute-api).
 # execute_api_production is black-box: in the pod it drives the digest-pinned production worker
 # image that runs beside it. execute_api_local is built with the test hooks, which the
@@ -24,5 +27,6 @@ COPY --from=build --chmod=0555 /build/target/release/compile-cache-qualification
 COPY --from=build --chmod=0555 /build/target/release/artifact-compile-child /usr/local/bin/artifact-compile-child
 COPY --from=build --chmod=0555 /build/execute_api_local /usr/local/bin/execute_api_local
 COPY --from=build --chmod=0555 /build/execute_api_production /usr/local/bin/execute_api_production
+COPY --from=build --chmod=0555 /build/was03-worker /usr/local/bin/falcone-serverless-worker
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/qualification_runner"]
