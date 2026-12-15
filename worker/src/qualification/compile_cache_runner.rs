@@ -9,6 +9,7 @@ mod counting_alloc;
 mod execute_api_runner;
 mod execute_cases;
 mod execute_runner;
+mod leakage_runner;
 mod limits_cases;
 mod limits_runner;
 pub use falcone_serverless_worker::host;
@@ -131,6 +132,8 @@ fn qualify(root: &Path, child: &Path) -> Result<(), String> {
 
 fn main() -> std::process::ExitCode {
     match std::env::args().nth(1).as_deref() {
+        Some("--was03-probes") => return leakage_runner::probes_main(),
+        Some("--was03") => return leakage_runner::main(),
         Some("--guest-execute-allocation") => return execute_runner::allocation_main(),
         Some(flag) if flag.starts_with("--guest-execute=") => {
             return execute_runner::run(&flag[16..]);

@@ -200,6 +200,7 @@ fn source_valid(path: &Path, source: &str) -> bool {
         "qualification/execute_cases.rs",
         "qualification/capability_http.rs",
         "qualification/capability_invocations.rs",
+        "qualification/leakage.rs",
     ]
     .iter()
     .any(|allowed| path == Path::new(allowed));
@@ -251,6 +252,7 @@ fn qualification_sources_obey_boundaries() {
         ("qualification/execute_other.rs", "wasmtime::Engine"),
         ("host/nested/runtime.rs", "wasmtime::Engine"),
         ("qualification/capability_other.rs", "wasmtime::Engine"),
+        ("qualification/leakage_other.rs", "wasmtime::Engine"),
         (
             "qualification/capability_invocations.rs.bak",
             "wasmtime::Engine",
@@ -324,6 +326,7 @@ fn serde_json_parsing_is_allowed_only_under_the_api_directory() {
             "api/types.rs",
             "api/nested/loader.rs",
             "host/runtime.rs",
+            "qualification/leakage.rs",
             "config.rs",
         ] {
             let source = format!("{serde}\nfn load() {{ {api}; }}");

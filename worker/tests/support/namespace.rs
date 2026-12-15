@@ -26,16 +26,17 @@ pub struct Namespace(String);
 
 impl Namespace {
     pub fn new(name: &str) -> Result<Self, String> {
-        if !name.starts_with("fs-test-")
-            || name.len() <= 8
-            || name.len() > 63
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            || !name
-                .as_bytes()
-                .last()
-                .is_some_and(u8::is_ascii_alphanumeric)
+        if name != "in-falcone-staging"
+            && (!name.starts_with("fs-test-")
+                || name.len() <= 8
+                || name.len() > 63
+                || !name
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+                || !name
+                    .as_bytes()
+                    .last()
+                    .is_some_and(u8::is_ascii_alphanumeric))
         {
             return Err(
                 "namespace must be an fs-test-* DNS-1123 label of at most 63 characters".into(),
@@ -111,6 +112,11 @@ impl NamespacePlan {
 
     /// Like `new`, with the run (and, in create mode, the namespace) named by the caller.
     pub fn for_run(name: &str, mode: &NamespaceMode) -> Result<Self, String> {
+        // Staging is a shared target only, never an owned namespace or a run name.
+        if !name.starts_with("fs-test-") {
+            return Err("run names must start with fs-test-".into());
+        }
+        Namespace::new(name)?;
         let (namespace, owned) = match mode {
             NamespaceMode::Create => (Namespace::new(name)?, true),
             NamespaceMode::Shared(namespace) => (namespace.clone(), false),
