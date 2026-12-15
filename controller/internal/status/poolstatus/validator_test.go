@@ -134,7 +134,7 @@ func TestWireIdentitiesStayWithinPool(t *testing.T) {
 }
 
 func TestValidatorConformance(t *testing.T) {
-	for _, version := range []string{"v1", "v1.1", "v1.2"} {
+	for _, version := range []string{"v1", "v1.1", "v1.2", "v1.3"} {
 		fixtures := readJSON(t, version+"/conformance.json")
 		for _, group := range []string{"valid", "invalid"} {
 			for _, raw := range fixtures[group].([]any) {

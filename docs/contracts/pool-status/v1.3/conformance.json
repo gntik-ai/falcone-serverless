@@ -1,0 +1,298 @@
+{
+  "valid": [
+    {
+      "name": "absence-false-revision-materialized-omitted",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": false,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "verifiedAbsence": [
+          {
+            "generation": 5,
+            "readAt": "2026-11-06T12:00:00Z",
+            "absent": {
+              "deployments": true,
+              "services": true,
+              "leases": true,
+              "replicaSets": true,
+              "pods": true
+            },
+            "revision": "rev-1"
+          }
+        ],
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    },
+    {
+      "name": "absence-true-revision-materialized-omitted",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": true,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "verifiedAbsence": [
+          {
+            "generation": 5,
+            "readAt": "2026-11-06T12:00:00Z",
+            "absent": {
+              "deployments": true,
+              "services": true,
+              "leases": true,
+              "replicaSets": true,
+              "pods": true
+            },
+            "revision": "rev-1"
+          }
+        ],
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    },
+    {
+      "name": "absence-false-revision-materialized-false",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false,
+            "materialized": false
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": false,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "verifiedAbsence": [
+          {
+            "generation": 5,
+            "readAt": "2026-11-06T12:00:00Z",
+            "absent": {
+              "deployments": true,
+              "services": true,
+              "leases": true,
+              "replicaSets": true,
+              "pods": true
+            },
+            "revision": "rev-1"
+          }
+        ],
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    },
+    {
+      "name": "absence-true-revision-materialized-false",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false,
+            "materialized": false
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": true,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "verifiedAbsence": [
+          {
+            "generation": 5,
+            "readAt": "2026-11-06T12:00:00Z",
+            "absent": {
+              "deployments": true,
+              "services": true,
+              "leases": true,
+              "replicaSets": true,
+              "pods": true
+            },
+            "revision": "rev-1"
+          }
+        ],
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    },
+    {
+      "name": "materialized-revision-without-absence",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false,
+            "materialized": true
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": false,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    }
+  ],
+  "invalid": [
+    {
+      "name": "absence-false-revision-materialized-true",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false,
+            "materialized": true
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": false,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "verifiedAbsence": [
+          {
+            "generation": 5,
+            "readAt": "2026-11-06T12:00:00Z",
+            "absent": {
+              "deployments": true,
+              "services": true,
+              "leases": true,
+              "replicaSets": true,
+              "pods": true
+            },
+            "revision": "rev-1"
+          }
+        ],
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    },
+    {
+      "name": "absence-true-revision-materialized-true",
+      "report": {
+        "poolRef": {
+          "namespace": "shared-runtime",
+          "name": "falcone-pool-example"
+        },
+        "observedGeneration": 5,
+        "reporterEpoch": 2,
+        "observationSeq": 10,
+        "desiredReplicas": 0,
+        "readyReplicas": 0,
+        "revisions": [
+          {
+            "revision": "rev-1",
+            "ready": false,
+            "materialized": true
+          }
+        ],
+        "readyCapacity": 0,
+        "draining": false,
+        "conditions": [],
+        "absenceVerified": true,
+        "runtimeMode": "oci",
+        "revision": "rev-1",
+        "materialized": false,
+        "contractRevision": "1.3",
+        "verifiedAbsence": [
+          {
+            "generation": 5,
+            "readAt": "2026-11-06T12:00:00Z",
+            "absent": {
+              "deployments": true,
+              "services": true,
+              "leases": true,
+              "replicaSets": true,
+              "pods": true
+            },
+            "revision": "rev-1"
+          }
+        ],
+        "reporterLineage": "3f6d1c52-8a47-4e0b-9b1e-5c2a7d9e4f10"
+      }
+    }
+  ]
+}
