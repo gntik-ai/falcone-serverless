@@ -1,0 +1,110 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "condition": "unavailable_runtime",
+      "metric": "pool_replicas",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ],
+      "operator": "below",
+      "threshold": 1,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "saturation",
+      "metric": "pool_replicas",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ],
+      "operator": "ratio",
+      "threshold": 0.9,
+      "for_seconds": 300,
+      "provisional": true,
+      "other_metric": "pool_capacity",
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "scaling_failure",
+      "metric": "last_reconcile_timestamp_seconds",
+      "labels": [
+        "runtime_mode"
+      ],
+      "operator": "age",
+      "threshold": 300,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "stale_queue",
+      "metric": "oldest_queued_age_seconds",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ],
+      "operator": "above",
+      "threshold": 60,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "security_denials",
+      "metric": "security_denials_total",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "denial_kind"
+      ],
+      "operator": "increase",
+      "threshold": 0,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "failed_cleanup",
+      "metric": "cleanup_failures_total",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ],
+      "operator": "increase",
+      "threshold": 0,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "broker_lag",
+      "metric": "broker_lag_messages",
+      "labels": [
+        "runtime_mode"
+      ],
+      "operator": "above",
+      "threshold": 1000,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "stale_metrics",
+      "metric": "last_update_timestamp_seconds",
+      "labels": [
+        "runtime_mode"
+      ],
+      "operator": "age_or_absent",
+      "threshold": 120,
+      "for_seconds": 120,
+      "provisional": true,
+      "label_provenance": "trusted"
+    }
+  ]
+}

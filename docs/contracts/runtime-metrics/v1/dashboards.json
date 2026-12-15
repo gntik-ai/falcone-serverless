@@ -1,0 +1,217 @@
+{
+  "version": 1,
+  "panels": [
+    {
+      "condition": "unavailable_runtime",
+      "metric": "pool_replicas",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "saturation",
+      "metric": "pool_replicas",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "pool"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "scaling_failure",
+      "metric": "last_reconcile_timestamp_seconds",
+      "labels": [
+        "runtime_mode"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "stale_queue",
+      "metric": "oldest_queued_age_seconds",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "security_denials",
+      "metric": "security_denials_total",
+      "labels": [
+        "runtime_mode",
+        "profile",
+        "denial_kind"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "failed_cleanup",
+      "metric": "cleanup_failures_total",
+      "labels": [
+        "runtime_mode",
+        "profile"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "broker_lag",
+      "metric": "broker_lag_messages",
+      "labels": [
+        "runtime_mode"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "condition": "stale_metrics",
+      "metric": "last_update_timestamp_seconds",
+      "labels": [
+        "runtime_mode"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "label_provenance": "trusted"
+    },
+    {
+      "group": "oci_cold_start",
+      "phase": "image_pull",
+      "metric": "oci_cold_start_phase_seconds",
+      "labels": [
+        "runtime_mode",
+        "phase"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "filters": {
+        "runtime_mode": "oci",
+        "phase": "image_pull"
+      },
+      "label_provenance": "trusted"
+    },
+    {
+      "group": "oci_cold_start",
+      "phase": "pod_start",
+      "metric": "oci_cold_start_phase_seconds",
+      "labels": [
+        "runtime_mode",
+        "phase"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "filters": {
+        "runtime_mode": "oci",
+        "phase": "pod_start"
+      },
+      "label_provenance": "trusted"
+    },
+    {
+      "group": "oci_cold_start",
+      "phase": "init",
+      "metric": "oci_cold_start_phase_seconds",
+      "labels": [
+        "runtime_mode",
+        "phase"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "filters": {
+        "runtime_mode": "oci",
+        "phase": "init"
+      },
+      "label_provenance": "trusted"
+    },
+    {
+      "group": "oci_cold_start",
+      "phase": "contract_probe",
+      "metric": "oci_cold_start_phase_seconds",
+      "labels": [
+        "runtime_mode",
+        "phase"
+      ],
+      "split_by": [
+        "runtime_mode"
+      ],
+      "runtime_modes": [
+        "wasm",
+        "oci"
+      ],
+      "filters": {
+        "runtime_mode": "oci",
+        "phase": "contract_probe"
+      },
+      "label_provenance": "trusted"
+    }
+  ]
+}
