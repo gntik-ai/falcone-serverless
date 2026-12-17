@@ -17,6 +17,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"net/http"
@@ -29,6 +30,7 @@ import (
 	"github.com/gntik-ai/falcone-serverless/controller/internal/leader"
 	"github.com/gntik-ai/falcone-serverless/controller/internal/preflight"
 	"github.com/gntik-ai/falcone-serverless/controller/internal/status"
+	"github.com/gntik-ai/falcone-serverless/controller/metrics"
 )
 
 // Version is the controller's build identity.
@@ -68,12 +70,28 @@ type campaignConfig struct {
 }
 
 func main() {
-	os.Exit(run(deps{
+	address := flag.String("metrics-listen-address", "", "optional read-only Prometheus listen address")
+	flag.Parse()
+	exporter, err := metrics.New(nil, 200, nil)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	server, _, err := metrics.Listen(*address, exporter)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	code := run(deps{
 		getenv:   os.Getenv,
 		readFile: os.ReadFile,
 		stdout:   os.Stdout,
 		stderr:   os.Stderr,
-	}))
+	})
+	if server != nil {
+		_ = server.Close()
+	}
+	os.Exit(code)
 }
 
 // run executes the preflight, prints the report once and returns the exit code. With a

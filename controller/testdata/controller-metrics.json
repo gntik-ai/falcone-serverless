@@ -1,0 +1,12 @@
+[
+ {"Name":"pool_capacity","Type":"gauge","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"pool_replicas","Type":"gauge","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"activation_seconds","Type":"histogram","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"last_reconcile_timestamp_seconds","Type":"gauge","Labels":["runtime_mode"]},
+ {"Name":"oci_cold_start_phase_seconds","Type":"histogram","Labels":["runtime_mode","phase"]},
+ {"Name":"pool_runtime_unavailable","Type":"gauge","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"pool_cleanup_failures_total","Type":"counter","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"pool_observation_failures_total","Type":"counter","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"pool_last_successful_observation_timestamp_seconds","Type":"gauge","Labels":["runtime_mode","profile","pool"]},
+ {"Name":"controller_refused_records_total","Type":"counter","Labels":["runtime_mode","reason"]}
+]

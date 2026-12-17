@@ -785,9 +785,11 @@ func TestContractsCacheInvalidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// main.go imports controller/internal, so the temporary module needs its
-	// non-test sources too.
-	err = filepath.WalkDir(filepath.Join(filepath.Dir(source), "internal"), func(p string, d fs.DirEntry, err error) error {
+	// main.go imports internal and metrics, so copy their non-test sources.
+	err = filepath.WalkDir(filepath.Dir(source), func(p string, d fs.DirEntry, err error) error {
+		if err == nil && d.IsDir() && p != filepath.Dir(source) && filepath.Dir(p) == filepath.Dir(source) && d.Name() != "internal" && d.Name() != "metrics" {
+			return filepath.SkipDir
+		}
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
 			return err
 		}
