@@ -1,0 +1,122 @@
+[
+  {
+    "valid": true,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "interactive",
+        "pool": "p0"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "unknown",
+        "profile": "interactive",
+        "pool": "p0"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "oci",
+        "profile": "interactive",
+        "pool": "p0"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "analysis",
+        "pool": "p0"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "interactive",
+        "pool": "tenant-supplied"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "interactive",
+        "pool": "p0",
+        "tenant_id": "arbitrary"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "unregistered_total",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "interactive",
+        "pool": "p0"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "interactive"
+      },
+      "provenance": "trusted"
+    }
+  },
+  {
+    "valid": false,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "wasm",
+        "profile": "interactive",
+        "pool": "p0"
+      },
+      "provenance": "function_supplied"
+    }
+  },
+  {
+    "valid": true,
+    "record": {
+      "name": "pool_runtime_unavailable",
+      "labels": {
+        "runtime_mode": "oci",
+        "profile": "interactive",
+        "pool": "p1"
+      },
+      "provenance": "trusted"
+    }
+  }
+]

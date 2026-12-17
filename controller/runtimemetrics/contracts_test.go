@@ -491,3 +491,28 @@ func TestForDuration(t *testing.T) {
 		})
 	}
 }
+
+func TestControllerRevisionPreservesPublishedObservabilityFixtures(t *testing.T) {
+	old, a, d := load(t)
+	var revised catalogue
+	readJSON(t, "../v1.1/catalogue.json", &revised)
+	if err := validate(revised, a, d); err != nil {
+		t.Fatal(err)
+	}
+	if len(revised.Metrics) != len(old.Metrics)+5 {
+		t.Fatal("expected exactly five additive controller families")
+	}
+	for _, prior := range old.Metrics {
+		if !slices.ContainsFunc(revised.Metrics, func(m metric) bool { return reflect.DeepEqual(m, prior) }) {
+			t.Fatalf("changed published family %s", prior.Name)
+		}
+	}
+	revised.Budgets = map[string]int{"worker": 298, "controller": 4330, "falcone": 110}
+	if err := budget(revised); err != nil {
+		t.Fatal(err)
+	}
+	revised.Budgets["controller"]--
+	if budget(revised) == nil {
+		t.Fatal("undercounted controller revision")
+	}
+}

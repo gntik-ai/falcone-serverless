@@ -392,3 +392,127 @@ fn pool_config_is_validated() {
     assert!(dup.validate(&c).is_err());
     assert!(Registry::from_embedded(&pools(201)).is_err());
 }
+
+fn controller_revision() -> Catalogue {
+    Catalogue::parse(include_str!(
+        "../../../docs/contracts/runtime-metrics/v1.1/catalogue.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn controller_revision_preserves_v1_and_bounds_new_families() {
+    let old = embedded_catalogue().unwrap();
+    let new = controller_revision();
+    for spec in old.metrics() {
+        assert_eq!(new.metric(&spec.name), Some(spec));
+    }
+    assert_eq!(new.domains(), old.domains());
+    assert_eq!(new.max_pools(), 200);
+    assert_eq!(new.metrics().len(), old.metrics().len() + 5);
+    for (name, kind) in [
+        ("pool_runtime_unavailable", MetricKind::Gauge),
+        ("pool_cleanup_failures_total", MetricKind::Counter),
+        ("pool_observation_failures_total", MetricKind::Counter),
+        (
+            "pool_last_successful_observation_timestamp_seconds",
+            MetricKind::Gauge,
+        ),
+        ("controller_refused_records_total", MetricKind::Counter),
+    ] {
+        let spec = new.metric(name).unwrap();
+        assert_eq!(spec.component, Component::Controller);
+        assert_eq!(spec.kind, kind);
+        if name == "controller_refused_records_total" {
+            assert_eq!(spec.labels, ["runtime_mode", "reason"]);
+            assert_eq!(new.metric_series(spec), Ok(8));
+        } else {
+            assert_eq!(spec.labels, ["runtime_mode", "profile", "pool"]);
+            assert_eq!(new.metric_series(spec), Ok(200));
+        }
+    }
+    for (component, total, budget) in [
+        (Component::Worker, 298, 500),
+        (Component::Controller, 4330, 5000),
+        (Component::Falcone, 110, 200),
+    ] {
+        assert_eq!(new.worst_case_series(component), Ok(total));
+        assert_eq!(new.budget(component), budget);
+    }
+    assert!(pools(200).validate(&new).is_ok());
+    assert!(pools(201).validate(&new).is_err());
+}
+
+// Contract conformance oracle, not a controller emitter. Validate before allocating
+// a series; in particular a record cannot provision its own pool binding.
+fn controller_record_valid(c: &Catalogue, config: &PoolConfig, record: &Json) -> bool {
+    if record["provenance"] != "trusted" {
+        return false;
+    }
+    let Some(spec) = record["name"].as_str().and_then(|n| c.metric(n)) else {
+        return false;
+    };
+    let Some(labels) = record["labels"].as_object() else {
+        return false;
+    };
+    if spec.component != Component::Controller || labels.len() != spec.labels.len() {
+        return false;
+    }
+    for key in &spec.labels {
+        let Some(value) = labels.get(key).and_then(Json::as_str) else {
+            return false;
+        };
+        if key != "pool" && !c.domain(key).is_some_and(|d| d.iter().any(|v| v == value)) {
+            return false;
+        }
+    }
+    if spec.labels.iter().any(|k| k == "pool") {
+        return config.pools.iter().any(|p| {
+            labels["pool"] == p.id
+                && labels["runtime_mode"] == p.runtime_mode
+                && labels["profile"] == p.profile
+        });
+    }
+    true
+}
+
+#[test]
+fn controller_revision_negative_records_and_unknown_pools_are_bounded() {
+    let c = controller_revision();
+    let config = pools(200);
+    config.validate(&c).unwrap();
+    let valid = json!({"name":"pool_runtime_unavailable", "provenance":"trusted", "labels":{
+        "runtime_mode":"wasm", "profile":"interactive", "pool":"p0"
+    }});
+    assert!(controller_record_valid(&c, &config, &valid));
+    let fixtures: Vec<Json> = serde_json::from_str(include_str!(
+        "../../../docs/contracts/runtime-metrics/v1.1/conformance.json"
+    ))
+    .unwrap();
+    for fixture in fixtures {
+        assert_eq!(
+            controller_record_valid(&c, &config, &fixture["record"]),
+            fixture["valid"].as_bool().unwrap(),
+            "{fixture}"
+        );
+    }
+
+    let mut series = std::collections::BTreeSet::new();
+    for i in 0..10_000 {
+        let mut record = valid.clone();
+        record["labels"]["pool"] = json!(format!("unknown-{i}"));
+        assert!(!controller_record_valid(&c, &config, &record));
+        let refusal = json!({"name":"controller_refused_records_total", "provenance":"trusted", "labels":{
+            "runtime_mode":"wasm", "reason":"unknown_value"
+        }});
+        assert!(controller_record_valid(&c, &config, &refusal));
+        series.insert(refusal.to_string());
+    }
+    assert_eq!(series.len(), 1);
+    let mut tight: Json = serde_json::from_str(include_str!(
+        "../../../docs/contracts/runtime-metrics/v1.1/catalogue.json"
+    ))
+    .unwrap();
+    tight["series_budgets"]["controller"] = json!(4329);
+    assert_eq!(load(&tight), Err(CatalogueError::BudgetExceeded));
+}
