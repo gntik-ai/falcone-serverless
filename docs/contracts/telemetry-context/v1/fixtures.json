@@ -1,0 +1,121 @@
+[
+  {
+    "name": "worker-trusted-context-wins",
+    "boundary": "worker",
+    "trusted": {
+      "tenant_id": "tenant-a",
+      "workspace_id": "workspace-a",
+      "function": "function-a",
+      "revision": "revision-a",
+      "activation_id": "activation-a",
+      "invocation_key": "invoke-a",
+      "attempt_id": "attempt-a",
+      "trace_id": "11111111111111111111111111111111",
+      "span_id": "2222222222222222"
+    },
+    "payload": {
+      "tenant_id": "guest-tenant",
+      "workspace_id": "guest-workspace",
+      "activation_id": "guest-activation"
+    },
+    "expected": {
+      "tenant_id": "tenant-a",
+      "workspace_id": "workspace-a",
+      "function": "function-a",
+      "revision": "revision-a",
+      "activation_id": "activation-a",
+      "invocation_key": "invoke-a",
+      "attempt_id": "attempt-a",
+      "trace_id": "11111111111111111111111111111111",
+      "span_id": "2222222222222222"
+    }
+  },
+  {
+    "name": "host-call-workflow",
+    "boundary": "host call",
+    "trusted": {
+      "tenant_id": "tenant-a",
+      "workspace_id": "workspace-a",
+      "workflow_id": "workflow-a",
+      "run_id": "run-a",
+      "activity_id": "activity-a"
+    },
+    "payload": {},
+    "expected": {
+      "tenant_id": "tenant-a",
+      "workspace_id": "workspace-a",
+      "workflow_id": "workflow-a",
+      "run_id": "run-a",
+      "activity_id": "activity-a"
+    }
+  },
+  {
+    "name": "gateway-excludes-unavailable-boundary-fields",
+    "boundary": "gateway",
+    "trusted": {
+      "tenant_id": "tenant-a",
+      "workspace_id": "workspace-a",
+      "attempt_id": "attempt-a",
+      "function": "function-a"
+    },
+    "payload": {},
+    "expected": {
+      "tenant_id": "tenant-a",
+      "workspace_id": "workspace-a"
+    }
+  },
+  {
+    "name": "guest-only-scope-is-not-trusted",
+    "boundary": "worker",
+    "trusted": {},
+    "payload": {
+      "tenant_id": "guest-tenant",
+      "workspace_id": "guest-workspace",
+      "trace_id": "guest-trace"
+    },
+    "expected": {}
+  },
+  {
+    "name": "forbidden-input-sentinels",
+    "boundary": "worker",
+    "trusted": {
+      "tenant_id": "tenant-a",
+      "Authorization": "SYNTHETIC_AUTH_SENTINEL",
+      "cookies": "SYNTHETIC_COOKIE_SENTINEL",
+      "execution_credentials": "SYNTHETIC_EXEC_SENTINEL",
+      "build_credentials": "SYNTHETIC_BUILD_SENTINEL",
+      "secret_values": "SYNTHETIC_SECRET_SENTINEL",
+      "bodies": "SYNTHETIC_BODY_SENTINEL",
+      "tokens": "SYNTHETIC_TOKEN_SENTINEL",
+      "message": "guest SYNTHETIC_SECRET_SENTINEL"
+    },
+    "payload": {
+      "Authorization": "SYNTHETIC_AUTH_SENTINEL",
+      "cookies": "SYNTHETIC_COOKIE_SENTINEL",
+      "execution_credentials": "SYNTHETIC_EXEC_SENTINEL",
+      "build_credentials": "SYNTHETIC_BUILD_SENTINEL",
+      "secret_values": "SYNTHETIC_SECRET_SENTINEL",
+      "bodies": "SYNTHETIC_BODY_SENTINEL",
+      "tokens": "SYNTHETIC_TOKEN_SENTINEL",
+      "message": "guest SYNTHETIC_SECRET_SENTINEL"
+    },
+    "expected": {
+      "tenant_id": "tenant-a"
+    }
+  },
+  {
+    "name": "known-secret-in-allowed-field-is-omitted",
+    "boundary": "worker",
+    "trusted": {
+      "tenant_id": "tenant-a",
+      "function": "SYNTHETIC_KNOWN_SECRET"
+    },
+    "known_secret_values": [
+      "SYNTHETIC_KNOWN_SECRET"
+    ],
+    "payload": {},
+    "expected": {
+      "tenant_id": "tenant-a"
+    }
+  }
+]
