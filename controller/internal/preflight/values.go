@@ -169,3 +169,33 @@ func MissingPrerequisites() []status.Prerequisite {
 	}
 	return out
 }
+
+// InstallerAttestation is an operator assertion, never a live observation.
+// A nil, false, or non-boolean attestation is not affirmative.
+type InstallerAttestation struct {
+	Name        string `json:"name"`
+	Attestation *bool  `json:"attestation"`
+	EvidenceRef string `json:"evidenceRef,omitempty"`
+}
+
+// InstallerPrerequisites are the six required installer input categories.
+type InstallerPrerequisites struct {
+	Namespaces               []InstallerAttestation `json:"namespace"`
+	Gateway                  InstallerAttestation   `json:"gateway"`
+	Storage                  InstallerAttestation   `json:"storage"`
+	Broker                   InstallerAttestation   `json:"broker"`
+	RBAC                     InstallerAttestation   `json:"rbac"`
+	NetworkPolicyEnforcement InstallerAttestation   `json:"network-policy-enforcement"`
+}
+
+type ControllerWorkload struct {
+	Kind      string `json:"kind"`
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+}
+
+// InstallerValues is the required installer section of chart values v3.
+type InstallerValues struct {
+	Prerequisites      InstallerPrerequisites `json:"prerequisites"`
+	ControllerWorkload *ControllerWorkload    `json:"controllerWorkload,omitempty"`
+}

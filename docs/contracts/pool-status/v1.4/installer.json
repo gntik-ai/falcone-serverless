@@ -1,0 +1,143 @@
+{
+  "poolRef": {
+    "namespace": "tenant-oci",
+    "name": "revision-a"
+  },
+  "observedGeneration": 1,
+  "reporterEpoch": 1,
+  "reporterLineage": "lease-uid",
+  "observationSeq": 1,
+  "desiredReplicas": 1,
+  "readyReplicas": 1,
+  "readyCapacity": 1,
+  "draining": false,
+  "conditions": [],
+  "absenceVerified": false,
+  "runtimeMode": "oci",
+  "revision": "revision-a",
+  "materialized": true,
+  "revisions": [
+    {
+      "revision": "revision-a",
+      "ready": true,
+      "materialized": true
+    }
+  ],
+  "contractRevision": "1.4",
+  "oci": {
+    "tenantID": "tenant-a",
+    "mode": "blocked",
+    "reasons": [
+      "network_policy_enforcement_unconfirmed"
+    ],
+    "pullSecretName": "mirror-pull"
+  },
+  "installerPreflight": {
+    "result": "passed",
+    "manifestAudit": {
+      "result": "passed",
+      "failures": []
+    },
+    "checks": [
+      {
+        "namespace": "fs-pools",
+        "group": "apps",
+        "resource": "deployments",
+        "kind": "Deployment",
+        "verb": "get",
+        "state": "verified",
+        "result": "allowed",
+        "reason": ""
+      },
+      {
+        "namespace": "fs-pools",
+        "group": "apps",
+        "resource": "deployments",
+        "kind": "Deployment",
+        "verb": "list",
+        "state": "verified",
+        "result": "allowed",
+        "reason": ""
+      },
+      {
+        "namespace": "fs-pools",
+        "group": "apps",
+        "resource": "deployments",
+        "kind": "Deployment",
+        "verb": "create",
+        "state": "verified",
+        "result": "allowed",
+        "reason": ""
+      },
+      {
+        "namespace": "fs-pools",
+        "group": "apps",
+        "resource": "deployments",
+        "kind": "Deployment",
+        "verb": "update",
+        "state": "verified",
+        "result": "allowed",
+        "reason": ""
+      },
+      {
+        "namespace": "fs-pools",
+        "group": "apps",
+        "resource": "deployments",
+        "kind": "Deployment",
+        "verb": "patch",
+        "state": "verified",
+        "result": "allowed",
+        "reason": ""
+      },
+      {
+        "namespace": "fs-pools",
+        "group": "apps",
+        "resource": "deployments",
+        "kind": "Deployment",
+        "verb": "delete",
+        "state": "verified",
+        "result": "allowed",
+        "reason": ""
+      }
+    ],
+    "prerequisites": [
+      {
+        "kind": "namespace",
+        "name": "namespace",
+        "state": "attested",
+        "reason": ""
+      },
+      {
+        "kind": "gateway",
+        "name": "gateway",
+        "state": "attested",
+        "reason": ""
+      },
+      {
+        "kind": "storage",
+        "name": "storage",
+        "state": "attested",
+        "reason": ""
+      },
+      {
+        "kind": "broker",
+        "name": "broker",
+        "state": "attested",
+        "reason": ""
+      },
+      {
+        "kind": "rbac",
+        "name": "rbac",
+        "state": "attested",
+        "reason": ""
+      },
+      {
+        "kind": "network-policy-enforcement",
+        "name": "network-policy-enforcement",
+        "state": "attested",
+        "reason": "",
+        "evidenceRef": "operator-record:network/2026-12-17"
+      }
+    ]
+  }
+}

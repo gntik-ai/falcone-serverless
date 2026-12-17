@@ -15,6 +15,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/gntik-ai/falcone-serverless/controller/internal/status"
 )
 
 // ContractRevision is the revision the encoder emits. Revision 1.1 stays valid on
@@ -439,4 +441,14 @@ func validate(r Report, extended bool) error {
 		}
 	}
 	return nil
+}
+
+const InstallerContractRevision = "1.4"
+
+// InstallerReport adds operator-only installer evidence to the revision 1.3 wire
+// shape. Existing Report encoders, validators and readiness gates are unchanged.
+// Installer evidence never authorizes traffic or proves prerequisite existence.
+type InstallerReport struct {
+	Report
+	InstallerPreflight *status.InstallerEvidence `json:"installerPreflight,omitempty"`
 }

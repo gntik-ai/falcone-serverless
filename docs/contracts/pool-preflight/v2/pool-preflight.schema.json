@@ -1,0 +1,480 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "result": {
+      "enum": [
+        "passed",
+        "failed"
+      ]
+    },
+    "manifestAudit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "result": {
+          "enum": [
+            "passed",
+            "failed"
+          ]
+        },
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "objectRef": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "rule": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              },
+              "reason": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "\\S"
+              }
+            },
+            "required": [
+              "objectRef",
+              "rule",
+              "reason"
+            ]
+          }
+        }
+      },
+      "required": [
+        "result",
+        "failures"
+      ]
+    },
+    "checks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "namespace": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "group": {
+            "type": "string"
+          },
+          "resource": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          },
+          "verb": {
+            "enum": [
+              "get",
+              "list",
+              "create",
+              "update",
+              "patch",
+              "delete"
+            ]
+          },
+          "state": {
+            "enum": [
+              "verified",
+              "failed"
+            ]
+          },
+          "result": {
+            "enum": [
+              "allowed",
+              "denied",
+              "error",
+              "unknown"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "namespace",
+          "group",
+          "resource",
+          "kind",
+          "verb",
+          "state",
+          "result",
+          "reason"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "result": {
+                  "const": "allowed"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "state": {
+                  "const": "verified"
+                }
+              }
+            },
+            "else": {
+              "properties": {
+                "state": {
+                  "const": "failed"
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "prerequisites": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "namespace",
+              "gateway",
+              "storage",
+              "broker",
+              "rbac",
+              "network-policy-enforcement"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "attested",
+              "failed"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "evidenceRef": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "\\S"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "state",
+          "reason"
+        ],
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "attested"
+                }
+              }
+            },
+            "then": {
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "\\S"
+                }
+              },
+              "allOf": [
+                {
+                  "if": {
+                    "properties": {
+                      "kind": {
+                        "const": "network-policy-enforcement"
+                      }
+                    }
+                  },
+                  "then": {
+                    "required": [
+                      "evidenceRef"
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "configError": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "\\S"
+    },
+    "schemaVersion": {
+      "const": "pool-preflight/v2"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "result",
+    "manifestAudit",
+    "checks",
+    "prerequisites"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "const": "passed"
+          }
+        }
+      },
+      "then": {
+        "not": {
+          "required": [
+            "configError"
+          ]
+        },
+        "properties": {
+          "manifestAudit": {
+            "properties": {
+              "result": {
+                "const": "passed"
+              },
+              "failures": {
+                "maxItems": 0
+              }
+            }
+          },
+          "checks": {
+            "minItems": 1,
+            "items": {
+              "properties": {
+                "result": {
+                  "const": "allowed"
+                },
+                "state": {
+                  "const": "verified"
+                }
+              }
+            }
+          },
+          "prerequisites": {
+            "items": {
+              "properties": {
+                "state": {
+                  "const": "attested"
+                }
+              }
+            },
+            "allOf": [
+              {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "namespace"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "gateway"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "storage"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "broker"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "rbac"
+                    }
+                  }
+                }
+              },
+              {
+                "contains": {
+                  "properties": {
+                    "kind": {
+                      "const": "network-policy-enforcement"
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "not": {
+            "required": [
+              "configError"
+            ]
+          },
+          "properties": {
+            "manifestAudit": {
+              "properties": {
+                "result": {
+                  "const": "passed"
+                },
+                "failures": {
+                  "maxItems": 0
+                }
+              }
+            },
+            "checks": {
+              "minItems": 1,
+              "items": {
+                "properties": {
+                  "result": {
+                    "const": "allowed"
+                  },
+                  "state": {
+                    "const": "verified"
+                  }
+                }
+              }
+            },
+            "prerequisites": {
+              "items": {
+                "properties": {
+                  "state": {
+                    "const": "attested"
+                  }
+                }
+              },
+              "allOf": [
+                {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "namespace"
+                      }
+                    }
+                  }
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "gateway"
+                      }
+                    }
+                  }
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "storage"
+                      }
+                    }
+                  }
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "broker"
+                      }
+                    }
+                  }
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "rbac"
+                      }
+                    }
+                  }
+                },
+                {
+                  "contains": {
+                    "properties": {
+                      "kind": {
+                        "const": "network-policy-enforcement"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "properties": {
+        "manifestAudit": {
+          "allOf": [
+            {
+              "if": {
+                "properties": {
+                  "result": {
+                    "const": "passed"
+                  }
+                }
+              },
+              "then": {
+                "properties": {
+                  "failures": {
+                    "maxItems": 0
+                  }
+                }
+              },
+              "else": {
+                "properties": {
+                  "failures": {
+                    "minItems": 1
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pool-preflight/v2",
+  "title": "Installer preflight report v2"
+}
