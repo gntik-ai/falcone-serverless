@@ -48,6 +48,12 @@ Falcone enforces authorization at deploy, promotion and every admission path,
 including retries, and audits authorization changes. BYO permission is an
 additional superadmin-controlled project flag.
 
+Image-intake consumers can read the immutable
+[OCI authorization contract snapshot](contracts/oci-authorization/v1/README.md)
+offline, with checked upstream provenance and content digests. Contract
+availability does not establish live authorization access or unblock #141's
+other prerequisites, especially Falcone #1363.
+
 OCI containers share the node kernel. A kernel or container-runtime escape can
 compromise the node and co-scheduled pods; microarchitectural side channels remain
 possible between tenants. Restricted pods are not equivalent to the Wasm boundary.
