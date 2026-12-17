@@ -1,0 +1,25 @@
+{
+  "repository": "gntik-ai/falcone",
+  "commit": "a94b3238bc5459f9cd2739fb9f985e73ea8fc935",
+  "mergedPr": 2132,
+  "files": [
+    {
+      "path": "upstream/README.md",
+      "upstreamPath": "docs/contracts/serverless/oci-authorization/README.md",
+      "gitBlob": "42ebeeb26be40ec827244639aecef97fc6139cbb",
+      "sha256": "d689aad73f4c9f430dcffe5c7b08b739855e17ce5f3088caa8180253d0133aec"
+    },
+    {
+      "path": "upstream/oci-authorization.v1.schema.json",
+      "upstreamPath": "docs/contracts/serverless/oci-authorization/oci-authorization.v1.schema.json",
+      "gitBlob": "d17db5834adf08a202736559ad8188b56a550c87",
+      "sha256": "56d9f1b167b63002afe0bb161ae006056e47c48d5edeb6c9f22358c2b73e1eb1"
+    },
+    {
+      "path": "upstream/fixtures/disabled-tenant.json",
+      "upstreamPath": "docs/contracts/serverless/oci-authorization/fixtures/disabled-tenant.json",
+      "gitBlob": "a60e158c84403999b2f64822b7971f37af430c09",
+      "sha256": "0e6d4ae5365196fcb2bb0b625199b2875e44cb01c5410475f8780d835c919629"
+    }
+  ]
+}
