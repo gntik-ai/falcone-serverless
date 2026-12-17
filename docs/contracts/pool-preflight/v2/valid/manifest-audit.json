@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "pool-preflight/v2",
+  "result": "failed",
+  "manifestAudit": {
+    "result": "failed",
+    "failures": [
+      {
+        "objectRef": "Deployment/fs-pools/worker",
+        "rule": "restricted-pod",
+        "reason": "allowPrivilegeEscalation must be false"
+      }
+    ]
+  },
+  "checks": [],
+  "prerequisites": [
+    {
+      "kind": "namespace",
+      "name": "namespace",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "gateway",
+      "name": "gateway",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "storage",
+      "name": "storage",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "broker",
+      "name": "broker",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "rbac",
+      "name": "rbac",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "network-policy-enforcement",
+      "name": "network-policy-enforcement",
+      "state": "attested",
+      "reason": "",
+      "evidenceRef": "operator-record:network/2026-12-17"
+    }
+  ]
+}

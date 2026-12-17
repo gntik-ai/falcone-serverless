@@ -23,6 +23,11 @@ changes take a minor `contractRevision`; breaking changes bump the integer
 (`controller/pool_status_report_contract_test.go`). This follows the additive
 versioning policy in [the inventory](falcone-contract-inventory.md).
 
+Revision 1.4 adds optional operator-only `installerPreflight` evidence; see the
+[v1.4 contract and fixture](pool-status/v1.4/README.md) and its
+[schema](pool-status/v1.4/pool-status.schema.json). Attested prerequisites are
+distinct from live verification. Runtime encoders still emit their earlier revisions.
+
 Revision 1.3 adds optional per-tenant OCI prerequisite mode and reasons and
 per-revision materialization observations; see the
 [v1.3 contract and fixture](pool-status/v1.3/README.md). Its

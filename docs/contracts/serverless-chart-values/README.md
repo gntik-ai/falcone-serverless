@@ -130,3 +130,10 @@ an explicit namespace bindings path. See the authoritative
 `fixtures-v2.json` is synthetic; it carries file references, never key material.
 Exact-byte pins are in `../../supply-chain/verification-pins.json`. Existing v1
 consumers and inventory pins remain unchanged until explicit adoption.
+
+Version 3 (`chart-values.v3.schema.json`) preserves the v2 fields and requires an
+`installer` section with affirmative prerequisite attestations. It optionally
+identifies the controller Deployment by namespace/name. See the
+[installer contract](../pool-preflight/v2/README.md) for all six categories,
+network evidence, report mapping and compatibility. v1 and v2 remain unchanged;
+old runtime parsers keep their original declaration-only behavior.

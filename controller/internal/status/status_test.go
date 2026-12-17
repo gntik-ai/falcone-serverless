@@ -286,7 +286,13 @@ func TestNoPreflightDocumentUnderPoolStatus(t *testing.T) {
 		if entry.IsDir() {
 			return nil
 		}
-		if strings.Contains(string(readFile(t, path)), "pool-preflight") {
+		contents := string(readFile(t, path))
+		// Revision 1.4 references the standalone installer contract; a link
+		// does not move that document into the pool-status contract tree.
+		if filepath.ToSlash(path) == filepath.ToSlash(filepath.Join(poolStatusContractDir, "v1.4", "README.md")) {
+			contents = strings.ReplaceAll(contents, "(../../pool-preflight/v2/README.md)", "")
+		}
+		if strings.Contains(contents, "pool-preflight") {
 			t.Errorf("preflight document lives under pool-status: %s", path)
 		}
 		return nil

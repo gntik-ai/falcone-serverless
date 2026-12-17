@@ -245,3 +245,89 @@ func ValidateJSON(data []byte) error {
 	}
 	return Validate(r)
 }
+
+// InstallerSchemaVersion selects the installer wire contract. The controller's
+// startup Report and its validation remain pool-preflight/v1.
+const InstallerSchemaVersion = "pool-preflight/v2"
+
+// InstallerCheck records a review by the deployment identity. Only an allowed
+// review is verified; denied, errored and unevaluable reviews have state failed.
+type InstallerCheck struct {
+	Namespace string `json:"namespace"`
+	Group     string `json:"group"`
+	Resource  string `json:"resource"`
+	Kind      string `json:"kind"`
+	Verb      string `json:"verb"`
+	State     string `json:"state"`
+	Result    string `json:"result"`
+	Reason    string `json:"reason"`
+}
+
+type InstallerPrerequisite struct {
+	Kind        string `json:"kind"`
+	Name        string `json:"name"`
+	State       string `json:"state"`
+	Reason      string `json:"reason"`
+	EvidenceRef string `json:"evidenceRef,omitempty"`
+}
+
+type ManifestFailure struct {
+	ObjectRef string `json:"objectRef"`
+	Rule      string `json:"rule"`
+	Reason    string `json:"reason"`
+}
+
+type ManifestAudit struct {
+	Result   string            `json:"result"`
+	Failures []ManifestFailure `json:"failures"`
+}
+
+// InstallerEvidence is shared by the standalone installer report and the
+// operator-only installerPreflight field of pool-status revision 1.4.
+// These types describe wire data only; they do not perform preflight checks.
+type InstallerEvidence struct {
+	Result        string                  `json:"result"`
+	ManifestAudit ManifestAudit           `json:"manifestAudit"`
+	Checks        []InstallerCheck        `json:"checks"`
+	Prerequisites []InstallerPrerequisite `json:"prerequisites"`
+	ConfigError   string                  `json:"configError,omitempty"`
+}
+
+type InstallerReport struct {
+	SchemaVersion string `json:"schemaVersion"`
+	InstallerEvidence
+}
+
+// MarshalJSON encodes required array fields as [] even when callers leave them nil.
+func (a ManifestAudit) MarshalJSON() ([]byte, error) {
+	type wire ManifestAudit
+	if a.Failures == nil {
+		a.Failures = []ManifestFailure{}
+	}
+	return json.Marshal(wire(a))
+}
+
+type installerEvidenceWire InstallerEvidence
+
+func (e InstallerEvidence) wire() installerEvidenceWire {
+	if e.Checks == nil {
+		e.Checks = []InstallerCheck{}
+	}
+	if e.Prerequisites == nil {
+		e.Prerequisites = []InstallerPrerequisite{}
+	}
+	return installerEvidenceWire(e)
+}
+
+// MarshalJSON preserves empty arrays without assigning verification states or results.
+func (e InstallerEvidence) MarshalJSON() ([]byte, error) {
+	return json.Marshal(e.wire())
+}
+
+// MarshalJSON keeps schemaVersion alongside the embedded evidence.
+func (r InstallerReport) MarshalJSON() ([]byte, error) {
+	return json.Marshal(struct {
+		SchemaVersion string `json:"schemaVersion"`
+		installerEvidenceWire
+	}{r.SchemaVersion, r.InstallerEvidence.wire()})
+}

@@ -221,3 +221,14 @@ Opt-in revision; existing frozen contracts and consumers remain unchanged.
 | --- | --- | --- | --- |
 | ctr-serverless-chart-values | v2 | docs/contracts/serverless-chart-values/chart-values.v2.schema.json | 1a52187cdb399464d90d3ee2f19d67ae26ee65348dc105361dae3f1d01a5b155 |
 | falcone-image-signature | v1 | docs/supply-chain/image-signature.v1.schema.json | 10973f6dc467566060823ef5e480dea0b9bb490455b5eea1f12c425952b06124 |
+
+## Installer attestations and preflight evidence (#490)
+
+Opt-in versions; prior contracts and runtime consumers retain their original behavior.
+These pins describe contracts, not live verification or installation evidence.
+
+| Contract | Version | Path | Exact-byte SHA256 |
+| --- | --- | --- | --- |
+| ctr-serverless-chart-values | v3 | docs/contracts/serverless-chart-values/chart-values.v3.schema.json | f3d652b4f499c8c688b184f1fdc9721acfe7895b476090f32888ef326f4f9d8c |
+| pool-preflight | v2 | docs/contracts/pool-preflight/v2/pool-preflight.schema.json | 163811ae17dd31caf49032e0240e216180299cc1ffe107b7334a8e7610d945b0 |
+| ctr-pool-status-report | v1.4 | docs/contracts/pool-status/v1.4/pool-status.schema.json | ee5dd27b986e11350cbbdad24f44b5e09b11f12c11bbd84fbffbca5a28ac80e3 |

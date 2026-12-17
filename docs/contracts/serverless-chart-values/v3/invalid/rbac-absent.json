@@ -1,0 +1,77 @@
+{
+  "controller": {
+    "image": {
+      "repository": "docker.io/fs-test/controller",
+      "digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "replicas": 1
+  },
+  "worker": {
+    "image": {
+      "repository": "docker.io/fs-test/worker",
+      "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+    },
+    "replicas": 0
+  },
+  "compiler": {
+    "image": {
+      "repository": "docker.io/fs-test/compiler",
+      "digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333"
+    },
+    "replicas": 0
+  },
+  "watchedPoolNamespaces": [
+    "fs-test-pool-a"
+  ],
+  "controllerNamespace": "fs-test-controller",
+  "poolLimits": {
+    "maxPools": 1,
+    "maxReplicasPerPool": 1
+  },
+  "installer": {
+    "prerequisites": {
+      "namespace": [
+        {
+          "name": "fs-test-pool-a",
+          "attestation": true
+        },
+        {
+          "name": "fs-test-controller",
+          "attestation": true
+        }
+      ],
+      "gateway": {
+        "name": "gateway",
+        "attestation": true
+      },
+      "storage": {
+        "name": "storage",
+        "attestation": true
+      },
+      "broker": {
+        "name": "broker",
+        "attestation": true
+      },
+      "network-policy-enforcement": {
+        "name": "network-policy-enforcement",
+        "attestation": true,
+        "evidenceRef": "operator-record:network/2026-12-17"
+      }
+    },
+    "controllerWorkload": {
+      "kind": "Deployment",
+      "namespace": "fs-test-controller",
+      "name": "pool-controller"
+    }
+  },
+  "trustedImages": {
+    "verificationEnabled": true,
+    "mode": "enforce",
+    "imageChangingWrites": true,
+    "publicKeyPath": "/etc/falcone/trust/release.pub",
+    "bundlesPath": "/etc/falcone/trust/bundles.json",
+    "bundleFormat": "falcone-image-signature/v1",
+    "sourceBuildEnabled": false
+  },
+  "namespaceBindingsPath": "/etc/falcone/namespace-bindings.json"
+}

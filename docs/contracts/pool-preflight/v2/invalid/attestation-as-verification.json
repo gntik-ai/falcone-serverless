@@ -1,0 +1,109 @@
+{
+  "schemaVersion": "pool-preflight/v2",
+  "result": "passed",
+  "manifestAudit": {
+    "result": "passed",
+    "failures": []
+  },
+  "checks": [
+    {
+      "namespace": "fs-pools",
+      "group": "apps",
+      "resource": "deployments",
+      "kind": "Deployment",
+      "verb": "get",
+      "state": "verified",
+      "result": "allowed",
+      "reason": ""
+    },
+    {
+      "namespace": "fs-pools",
+      "group": "apps",
+      "resource": "deployments",
+      "kind": "Deployment",
+      "verb": "list",
+      "state": "verified",
+      "result": "allowed",
+      "reason": ""
+    },
+    {
+      "namespace": "fs-pools",
+      "group": "apps",
+      "resource": "deployments",
+      "kind": "Deployment",
+      "verb": "create",
+      "state": "verified",
+      "result": "allowed",
+      "reason": ""
+    },
+    {
+      "namespace": "fs-pools",
+      "group": "apps",
+      "resource": "deployments",
+      "kind": "Deployment",
+      "verb": "update",
+      "state": "verified",
+      "result": "allowed",
+      "reason": ""
+    },
+    {
+      "namespace": "fs-pools",
+      "group": "apps",
+      "resource": "deployments",
+      "kind": "Deployment",
+      "verb": "patch",
+      "state": "verified",
+      "result": "allowed",
+      "reason": ""
+    },
+    {
+      "namespace": "fs-pools",
+      "group": "apps",
+      "resource": "deployments",
+      "kind": "Deployment",
+      "verb": "delete",
+      "state": "verified",
+      "result": "allowed",
+      "reason": ""
+    }
+  ],
+  "prerequisites": [
+    {
+      "kind": "namespace",
+      "name": "namespace",
+      "state": "verified",
+      "reason": ""
+    },
+    {
+      "kind": "gateway",
+      "name": "gateway",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "storage",
+      "name": "storage",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "broker",
+      "name": "broker",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "rbac",
+      "name": "rbac",
+      "state": "attested",
+      "reason": ""
+    },
+    {
+      "kind": "network-policy-enforcement",
+      "name": "network-policy-enforcement",
+      "state": "attested",
+      "reason": "",
+      "evidenceRef": "operator-record:network/2026-12-17"
+    }
+  ]
+}
