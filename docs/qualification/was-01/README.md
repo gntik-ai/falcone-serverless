@@ -108,7 +108,10 @@ lifting allocates a result or error message. Hooks restore the existing import
 budget when entering guest code or a host import. This changes the compiled
 Wasmtime surface and is part of the R3 second review and operator approval;
 it adds no packages, changes no versions and leaves Cargo.lock unchanged.
-Existing dependency tables are intentional. Any other changed entry or added lock
+The #485 administrator decision (2026-12-17) additionally approves the exact
+OpenTelemetry API/SDK 0.31.0 trace-only inputs and their locked transitive
+packages. The dependency inventory includes this reviewed addition; no external
+exporter is enabled. Existing dependency tables are intentional. Any other changed entry or added lock
 package requires an explicit review and guard update; the evidence report adds no
 dependencies. Fixture tests check that
 an added dependency or [[package]] is rejected.

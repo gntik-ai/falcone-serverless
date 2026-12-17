@@ -73,7 +73,9 @@
     "futures",
     "futures-channel",
     "futures-core",
+    "futures-executor",
     "futures-io",
+    "futures-macro",
     "futures-sink",
     "futures-task",
     "futures-util",
@@ -134,6 +136,8 @@
     "object",
     "once_cell",
     "openssl-probe",
+    "opentelemetry",
+    "opentelemetry_sdk",
     "ordered-float",
     "outref",
     "parking_lot",
@@ -148,6 +152,7 @@
     "portable-atomic",
     "portable-atomic-util",
     "postcard",
+    "ppv-lite86",
     "proc-macro2",
     "psm",
     "pulley-interpreter",
@@ -156,6 +161,9 @@
     "r-efi",
     "r-efi",
     "rand",
+    "rand",
+    "rand_chacha",
+    "rand_core",
     "rand_core",
     "redox_syscall",
     "ref-cast",
@@ -313,6 +321,20 @@
   },
   "worker": {
     "dependencies": {
+      "opentelemetry": {
+        "default-features": false,
+        "features": [
+          "trace"
+        ],
+        "version": "=0.31.0"
+      },
+      "opentelemetry_sdk": {
+        "default-features": false,
+        "features": [
+          "trace"
+        ],
+        "version": "=0.31.0"
+      },
       "ring": "=0.17.14",
       "rustix": {
         "features": [
