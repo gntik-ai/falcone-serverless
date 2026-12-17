@@ -120,3 +120,13 @@ The inventory pins the SHA256 of the schema's exact bytes. Consumers pin v1.
 A breaking change (including renamed fields or changed accepted ranges) requires
 v2 and updated consumer conformance tests; do not silently redefine v1. Additive
 inventory registration uses v1.2 and preserves the frozen v1 section hashes.
+
+## Trusted-image revision v2
+
+[`chart-values.v2.schema.json`](chart-values.v2.schema.json) is an opt-in revision
+that preserves v1 fields and adds required trusted-image verification inputs and
+an explicit namespace bindings path. See the authoritative
+[offline bundle and #119 handoff](../../supply-chain/trusted-images.md#exact-digest-verification-contract-prerequisite-for-119).
+`fixtures-v2.json` is synthetic; it carries file references, never key material.
+Exact-byte pins are in `../../supply-chain/verification-pins.json`. Existing v1
+consumers and inventory pins remain unchanged until explicit adoption.

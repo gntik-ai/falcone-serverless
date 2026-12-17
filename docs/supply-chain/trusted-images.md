@@ -123,3 +123,65 @@ process. This task adds no CI job that consumes these files.
 This task neither signs nor verifies worker images or statements. Image signing,
 signature verification and authenticated attestations required by FR-DEP-02 need
 separate implementation and review. These files alone do not complete FR-DEP-02.
+
+## Exact-digest verification contract (prerequisite for #119)
+
+Chart values **ctr-serverless-chart-values/v2** are defined in
+[`chart-values.v2.schema.json`](../contracts/serverless-chart-values/chart-values.v2.schema.json).
+V1 remains unchanged. V2 requires `trustedImages` and the existing
+`namespaceBindingsPath`; verified namespace bindings and namespace preflight
+remain mandatory and are never replaced by image verification.
+
+| #119 input | Authoritative definition |
+| --- | --- |
+| Exact image identity | V2 retains v1 `image.repository` and `image.digest`; normalize Docker Hub aliases as in the chart-values README, then compare both fields exactly. Never resolve a tag. |
+| Public key | `trustedImages.publicKeyPath`: operator-mounted, read-only file containing one raw 32-byte Ed25519 public key. No private key, inline key or credential belongs in values. |
+| Bundles | `trustedImages.bundlesPath`: read-only UTF-8 JSON array of bundles conforming to `image-signature.v1.schema.json`. Exactly one matching bundle per required image; duplicates, unknown fields and malformed entries fail. No network lookup. |
+| Verification | `verificationEnabled` must be explicitly true; `bundleFormat` must be `falcone-image-signature/v1`. There is no bypass. |
+| Evaluation | `mode` is `enforce` or `shadow`; `imageChangingWrites` is required. Shadow requires false and permits no create, update or patch that changes an image, including a new Deployment or rollback. Consumers must enforce this restriction even after successful evaluation. |
+| Source build | `sourceBuildEnabled` is an explicit boolean. False refuses source builds; true still requires #359, an available trusted compiler build service and verified compiler image. It grants no tenant native build or execution permission. |
+
+The bundle format is defined by
+[`image-signature.v1.schema.json`](image-signature.v1.schema.json). Its four fields
+are `format`, normalized `repository`, exact lowercase `sha256:` digest and
+`signature`. Signature encoding is canonical padded RFC 4648 base64 of the
+64-byte Ed25519 signature. The signed bytes are precisely UTF-8:
+
+```text
+falcone-image-signature/v1\n<repository>\n<digest>\n
+```
+
+Here `\n` means one LF byte, not two literal characters. There is no JSON
+canonicalization, tag, whitespace, timestamp or trailing data in the payload.
+The signature binds the OCI manifest/index digest used in the rendered image
+reference, not a layer digest or the SBOM. For a multi-platform image the signed
+index digest must be the configured digest; a child manifest is not equivalent.
+Verify against the configured operator key only; a bundle never supplies trust.
+
+Missing/unreadable key or bundle files, invalid key length, malformed JSON or
+base64, unsupported format, missing signature, wrong key, tampering, mismatched
+repository/digest and missing required image all fail closed before any image
+write or source build. Never retain a previous successful result after input
+changes. Shadow reports the same failures without permitting image-changing
+writes; enforce mode requires successful verification immediately before writes.
+No verification failure may select another image or runtime mode.
+
+`verification-pins.json` records exact-byte SHA256 pins for the v2 schema,
+synthetic configuration fixture and bundle-format schema. Offline Go vectors
+use a deterministic synthetic signing identity entirely in memory and cover
+valid, tampered, wrong-key, wrong-digest and missing inputs. These are contract
+oracles, not a production verifier or evidence of published-image signatures.
+Rust tests validate v2 and reject disabled verification and shadow writes.
+Fixtures contain references only and no secret values or key material.
+
+Handoff to **gntik-ai/falcone-charts**: adopt v2 explicitly, mount the public key,
+bundle array and verified namespace bindings read-only, propagate every input
+above to #119, reject invalid values before rendering, and gate all image writes.
+Do not treat schema validation as cryptographic verification. This checkout does
+not implement chart rendering. Actual signing, publication and deployment remain
+administrator work. #119 remains gated on #359 and the compiler build service.
+Record the schema ID and bundle-format schema SHA256 from the pins in rollout
+evidence, together with verification outcomes for every required image path
+(including enabled OCI platform components). R3 requires independent review and
+explicit operator approval before adoption. Rollback before adoption reverts this
+additive revision while retaining v1; after adoption never weaken active checks.

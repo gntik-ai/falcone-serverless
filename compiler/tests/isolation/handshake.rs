@@ -1,7 +1,8 @@
 use super::support::TempRoot;
 use falcone_serverless_compiler::isolate::*;
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::PathBuf;
+use std::process::{Command, Stdio};
 
 fn fixture(body: &str) -> (TempRoot, ProductionKernel, SpawnSpec) {
     let root = TempRoot::new();
@@ -15,8 +16,25 @@ fn fixture(body: &str) -> (TempRoot, ProductionKernel, SpawnSpec) {
     let workspace = workspaces.join("build-1");
     std::fs::create_dir(&workspace).unwrap();
     let helper = root.0.join("trampoline");
-    std::fs::write(&helper, format!("#!/bin/bash\nif [[ $1 == --probe ]]; then\n if [[ $2 =~ ^[0-9]+$ ]]; then printf R >&\"$2\"; fi\n exit 0\nfi\n{body}\n")).unwrap();
-    std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // Keep the writable executable descriptor out of this multithreaded test
+    // process. A concurrent fork could inherit it until exec, making another
+    // test's helper spawn fail transiently with ETXTBSY even after we close it.
+    let mut writer = Command::new("/bin/sh")
+        .args(["-c", "cat > \"$1\" && chmod 700 \"$1\"", "helper-writer"])
+        .arg(&helper)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let script = format!(
+        "#!/bin/bash\nif [[ $1 == --probe ]]; then\n if [[ $2 =~ ^[0-9]+$ ]]; then printf R >&\"$2\"; fi\n exit 0\nfi\n{body}\n"
+    );
+    writer
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(script.as_bytes())
+        .unwrap();
+    assert!(writer.wait().unwrap().success());
     let spec = SpawnSpec::for_build(&config, &workspace, Profile::Rust).unwrap();
     (root, ProductionKernel::new(PathBuf::from(&helper)), spec)
 }

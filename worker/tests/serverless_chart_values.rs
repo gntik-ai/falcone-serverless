@@ -423,3 +423,86 @@ fn every_oci_component_uses_the_digest_pinned_docker_hub_image_contract() {
         );
     }
 }
+
+#[test]
+fn trusted_images_v2_contract() {
+    let schema = read_json(&contract().join("chart-values.v2.schema.json")).unwrap();
+    local_refs(&schema, &schema).unwrap();
+    let validator = jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .build(&schema)
+        .unwrap();
+    let valid = read_json(&contract().join("fixtures-v2.json")).unwrap();
+    assert!(validator.is_valid(&valid));
+    for (_, mut legacy) in fixtures("valid").unwrap() {
+        legacy["trustedImages"] = valid["trustedImages"].clone();
+        legacy["namespaceBindingsPath"] = valid["namespaceBindingsPath"].clone();
+        assert!(validator.is_valid(&legacy));
+    }
+    let mut tag_only = valid.clone();
+    tag_only["worker"]["image"]
+        .as_object_mut()
+        .unwrap()
+        .remove("digest");
+    tag_only["worker"]["image"]["tag"] = serde_json::json!("latest");
+    assert!(!validator.is_valid(&tag_only));
+    for field in ["trustedImages", "namespaceBindingsPath"] {
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(!validator.is_valid(&missing));
+    }
+    for field in [
+        "publicKeyPath",
+        "bundlesPath",
+        "verificationEnabled",
+        "sourceBuildEnabled",
+    ] {
+        let mut value = valid.clone();
+        value["trustedImages"]
+            .as_object_mut()
+            .unwrap()
+            .remove(field);
+        assert!(!validator.is_valid(&value), "missing {field}");
+    }
+    for (pointer, replacement) in [
+        (
+            "/trustedImages/verificationEnabled",
+            serde_json::json!(false),
+        ),
+        ("/trustedImages/mode", serde_json::json!("disabled")),
+        ("/worker/image/digest", serde_json::json!("latest")),
+        (
+            "/worker/image/repository",
+            serde_json::json!("worker:latest"),
+        ),
+        ("/trustedImages/publicKeyPath", serde_json::json!("")),
+    ] {
+        let mut value = valid.clone();
+        *value.pointer_mut(pointer).unwrap() = replacement;
+        assert!(!validator.is_valid(&value), "{pointer}");
+    }
+    let mut shadow = valid.clone();
+    shadow["trustedImages"]["mode"] = serde_json::json!("shadow");
+    assert!(!validator.is_valid(&shadow));
+    shadow["trustedImages"]["imageChangingWrites"] = serde_json::json!(false);
+    assert!(validator.is_valid(&shadow));
+    assert!(
+        !compile(&read_json(&contract().join("chart-values.v1.schema.json")).unwrap())
+            .unwrap()
+            .is_valid(&valid)
+    );
+}
+
+#[test]
+fn signed_bundle_shape() {
+    let root = contract().join("../../supply-chain");
+    let schema = read_json(&root.join("image-signature.v1.schema.json")).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let bundle = read_json(&root.join("synthetic-bundle.v1.json")).unwrap();
+    assert!(validator.is_valid(&bundle));
+    for field in ["format", "repository", "digest", "signature"] {
+        let mut missing = bundle.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert!(!validator.is_valid(&missing));
+    }
+}

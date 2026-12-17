@@ -1,0 +1,6 @@
+{
+  "digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+  "format": "falcone-image-signature/v1",
+  "repository": "docker.io/fs-test/worker",
+  "signature": "t5ie1etBX+d0ISbrU/t/vBP/4Yixo7sxRtz2NMOEZjZEt5OyAVgJ+qUOtkH05yN1/1fEaR1CT/54L63AFqJgAQ=="
+}
