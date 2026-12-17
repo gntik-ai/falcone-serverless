@@ -212,3 +212,12 @@ Field descriptions, provisional replica/pool bounds, OCI requirements and
 synthetic valid/invalid fixtures are in
 [serverless-chart-values/README.md](serverless-chart-values/README.md). The
 inventory test recomputes the lowercase sha256 of the schema bytes.
+
+## Trusted-image verification prerequisite (#489)
+
+Opt-in revision; existing frozen contracts and consumers remain unchanged.
+
+| Contract | Version | Path | Exact-byte SHA256 |
+| --- | --- | --- | --- |
+| ctr-serverless-chart-values | v2 | docs/contracts/serverless-chart-values/chart-values.v2.schema.json | 1a52187cdb399464d90d3ee2f19d67ae26ee65348dc105361dae3f1d01a5b155 |
+| falcone-image-signature | v1 | docs/supply-chain/image-signature.v1.schema.json | 10973f6dc467566060823ef5e480dea0b9bb490455b5eea1f12c425952b06124 |
