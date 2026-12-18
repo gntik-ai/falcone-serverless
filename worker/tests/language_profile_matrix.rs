@@ -258,6 +258,7 @@ fn language_profile_matrix_documentation_contract() {
             .unwrap()
             .remove("toolchainPins");
     }
+    matrix["profiles"]["python"]["evidence"] = serde_json::json!({});
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contracts");
     validate_document(&matrix, &fixtures.join("language-profile-matrix-valid.md")).unwrap();
     for (category, items) in [
@@ -303,7 +304,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "3", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "4", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -318,11 +319,22 @@ fn language_profile_matrix_json_contract() {
     for language in LANGUAGES {
         let profile = &profiles[*language];
         assert_eq!(profile["status"], "disabled", "seed {language}: status");
-        assert_eq!(
-            profile["evidence"],
-            serde_json::json!({}),
-            "seed {language}: no evidence"
-        );
+        if *language == "python" {
+            let evidence = profile["evidence"].as_object().unwrap();
+            assert_eq!(evidence.len(), 1, "allowance is not qualification");
+            let allowance = &evidence["januaryAlphaAllowance"];
+            assert_eq!(allowance["readiness"], "pending-publication");
+            assert!(
+                allowance["compiler"].is_null(),
+                "no selected real compiler pin"
+            );
+        } else {
+            assert_eq!(
+                profile["evidence"],
+                serde_json::json!({}),
+                "seed {language}: no evidence"
+            );
+        }
         assert_eq!(
             profile["wasmtimeVersion"], pin,
             "seed {language}: workspace Wasmtime pin"
@@ -470,4 +482,190 @@ fn exported_handler_is_not_a_grantable_import() {
             .unwrap_err()
             .contains("allowedInterfaces")
     );
+}
+
+// Reference contract predicate for consumers, not a worker runtime switch.
+// Real preflight must additionally retrieve and authenticate the pinned artifacts.
+fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "4" {
+        return false;
+    }
+    let profile = &matrix["profiles"]["python"];
+    let allowance = &profile["evidence"]["januaryAlphaAllowance"];
+    let compiler = &allowance["compiler"];
+    installation["installationScope"] == "non-production"
+        && installation["alphaOptIn"] == true
+        && installation["date"].as_str().is_some_and(|date| {
+            date.strip_prefix("2027-01-").is_some_and(|day| {
+                day.len() == 2
+                    && day.bytes().all(|b| b.is_ascii_digit())
+                    && day.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day))
+            })
+        })
+        && allowance["readiness"] == "pinned"
+        && compiler.is_object()
+        && compiler["image"] != compiler["baseImage"]
+        && compiler["image"]
+            .as_str()
+            .and_then(|s| s.split_once('@'))
+            .map(|(_, d)| d)
+            != compiler["baseImage"]
+                .as_str()
+                .and_then(|s| s.split_once('@'))
+                .map(|(_, d)| d)
+        && request["profile"] == profile["id"]
+        && request["version"] == profile["toolchainVersion"]
+        && request["wasmtimeVersion"] == profile["wasmtimeVersion"]
+        && request["compilerImage"] == compiler["image"]
+        && request["componentDigest"] == compiler["componentDigest"]
+        && request["componentSize"] == compiler["componentSize"]
+}
+
+#[test]
+fn january_alpha_allowance_is_scoped_and_pending_real_publication() {
+    let mut matrix = read_json(contracts().join("language-profile-matrix.json"));
+    // Trusted installation configuration and platform clock, never guest input.
+    let mut installation = serde_json::json!({
+        "installationScope":"non-production", "alphaOptIn":true, "date":"2027-01-15"
+    });
+    let mut request = serde_json::json!({
+        "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"49.0.5",
+        "compilerImage": format!("fixture-only.invalid/compiler@sha256:{}", "a".repeat(64)),
+        "componentDigest":format!("sha256:{}", "c".repeat(64)), "componentSize":123
+    });
+    assert!(
+        !scoped_alpha_eligible(&matrix, &installation, &request),
+        "owner evidence is not ready"
+    );
+    // Synthetic pins prove predicate behavior only; never publish as live evidence.
+    let allowance = &mut matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"];
+    allowance["readiness"] = serde_json::json!("pinned");
+    allowance["compiler"] = serde_json::json!({
+        "image":request["compilerImage"],
+        "baseImage":format!("python@sha256:{}", "b".repeat(64)),
+        "architecture":"linux/amd64", "recipeCommit":"d".repeat(40),
+        "requirementsDigest":format!("sha256:{}", "e".repeat(64)),
+        "componentDigest":request["componentDigest"], "componentSize":123,
+        "evidenceKind":"non-production-compatibility-only"
+    });
+    assert!(scoped_alpha_eligible(&matrix, &installation, &request));
+    for (field, bad) in [
+        ("installationScope", serde_json::json!("production")),
+        ("installationScope", serde_json::json!("unknown")),
+        ("installationScope", Value::Null),
+        ("alphaOptIn", serde_json::json!(false)),
+        ("alphaOptIn", Value::Null),
+        ("profile", serde_json::json!("javascript-wasi-v1")),
+        ("version", serde_json::json!("0.25.2")),
+        ("wasmtimeVersion", serde_json::json!("49.0.4")),
+        ("compilerImage", serde_json::json!("base-only")),
+        (
+            "compilerImage",
+            serde_json::json!(format!(
+                "fixture-only.invalid/compiler@sha256:{}",
+                "f".repeat(64)
+            )),
+        ),
+        (
+            "componentDigest",
+            serde_json::json!(format!("sha256:{}", "f".repeat(64))),
+        ),
+        ("componentSize", serde_json::json!(124)),
+        ("date", serde_json::json!("2027-02-01")),
+        ("date", serde_json::json!("2026-12-31")),
+        ("date", serde_json::json!("2027-01-xx")),
+        ("date", serde_json::json!("2027-01-32")),
+    ] {
+        let configuration_field = installation.get(field).is_some();
+        let target = if configuration_field {
+            &mut installation
+        } else {
+            &mut request
+        };
+        let saved = target[field].clone();
+        target[field] = bad;
+        assert!(
+            !scoped_alpha_eligible(&matrix, &installation, &request),
+            "{field}"
+        );
+        if configuration_field {
+            installation[field] = saved;
+        } else {
+            request[field] = saved;
+        }
+    }
+    installation["installationScope"] = serde_json::json!("production");
+    request["installationScope"] = serde_json::json!("non-production");
+    request["alphaOptIn"] = serde_json::json!(true);
+    assert!(
+        !scoped_alpha_eligible(&matrix, &installation, &request),
+        "request cannot override installation scope"
+    );
+    installation["installationScope"] = serde_json::json!("non-production");
+    installation["alphaOptIn"] = serde_json::json!(false);
+    assert!(
+        !scoped_alpha_eligible(&matrix, &installation, &request),
+        "request cannot opt in the installation"
+    );
+    installation["alphaOptIn"] = serde_json::json!(true);
+    let mut absent = matrix.clone();
+    absent["profiles"]["python"]["evidence"] = serde_json::json!({});
+    assert!(!scoped_alpha_eligible(&absent, &installation, &request));
+    let mut base_only = matrix.clone();
+    base_only["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["compiler"]["image"] =
+        matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["compiler"]["baseImage"]
+            .clone();
+    request["compilerImage"] = base_only["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]
+        ["compiler"]["image"]
+        .clone();
+    assert!(!scoped_alpha_eligible(&base_only, &installation, &request));
+    for (field, bad) in [
+        ("componentizePy", serde_json::json!("0.25.2")),
+        ("cpython", serde_json::json!("3.13.0")),
+        ("securityQualified", serde_json::json!(true)),
+        ("sourceBuilds", serde_json::json!(true)),
+        ("imports", serde_json::json!([])),
+        ("compiler", Value::Null),
+    ] {
+        let mut bad_matrix = matrix.clone();
+        bad_matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"][field] = bad;
+        assert!(validate(&schema(), &bad_matrix).is_err(), "{field}");
+    }
+}
+
+#[test]
+fn january_compiler_record_requires_every_measured_pin() {
+    let schema = schema();
+    let validator = jsonschema::options()
+        .with_draft(jsonschema::Draft::Draft202012)
+        .build(&serde_json::json!({
+            "$ref":"#/$defs/alphaCompiler", "$defs":schema["$defs"]
+        }))
+        .unwrap();
+    let record = serde_json::json!({
+        "image":format!("fixture-only.invalid/compiler@sha256:{}", "a".repeat(64)),
+        "baseImage":format!("python@sha256:{}", "b".repeat(64)),
+        "architecture":"linux/amd64", "recipeCommit":"d".repeat(40),
+        "requirementsDigest":format!("sha256:{}", "e".repeat(64)),
+        "componentDigest":format!("sha256:{}", "c".repeat(64)),
+        "componentSize":123, "evidenceKind":"non-production-compatibility-only"
+    });
+    assert!(validator.is_valid(&record));
+    for key in record.as_object().unwrap().keys() {
+        let mut missing = record.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(!validator.is_valid(&missing), "required compiler pin {key}");
+    }
+    for (field, bad) in [
+        ("image", serde_json::json!("python:latest")),
+        ("architecture", serde_json::json!("linux/arm64")),
+        ("recipeCommit", serde_json::json!("main")),
+        ("componentSize", serde_json::json!(0)),
+        ("componentDigest", serde_json::json!("unmeasured")),
+        ("evidenceKind", serde_json::json!("security-qualified")),
+    ] {
+        let mut invalid = record.clone();
+        invalid[field] = bad;
+        assert!(!validator.is_valid(&invalid), "{field}");
+    }
 }
