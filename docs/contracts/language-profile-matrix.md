@@ -14,7 +14,7 @@ and the [AGENTS.md hard rules](../../AGENTS.md#hard-rules-design-6-do-not-relax-
 `matrixVersion` identifies an immutable published matrix revision. It is a
 non-empty string; revision `1` was the initial seed and revision `2`
 adds the diagnostics `WASM-PACKAGE-NOT-IN-CATALOGUE` and `WASM-UNSUPPORTED-API` and the
-WASI version literal `none`. Revision `3` adds disabled .NET and Java profiles. Publish a new revision whenever
+WASI version literal `none`. Revision `3` adds disabled .NET and Java profiles. Revision `4` records the January Python non-production allowance separately from qualification. Publish a new revision whenever
 profile pins, capability ceilings, diagnostic meanings, evidence or lifecycle
 policy change. Consumers must pin a revision and explicitly revalidate before
 adopting another. Never silently reinterpret an existing revision or profile id.
@@ -52,7 +52,7 @@ evidence object make the absence of qualification explicit.
 | `testedExamples` | Unique, non-empty example identifiers for representative qualified workloads; at least one is required for enablement. |
 | `diagnostics` | Unique stable codes covering every unsupported feature below. All six are mandatory per profile. |
 | `eolPolicy` | Published support end and migration/retirement policy; an unqualified seed has no support window. |
-| `evidence` | Object containing qualification records, empty for these seeds. |
+| `evidence` | Qualification records plus optional, separate scoped allowance; Python has only a pending allowance. |
 | `compatibility` | Evidence of expected results and real dependency behavior for representative workloads. |
 | `adversarial` | Host-interface fuzz/adversarial evidence under the declared capability boundary. |
 | `leakage` | Fresh-instance, cross-invocation and cross-tenant leakage evidence. |
@@ -118,12 +118,12 @@ human review must assess the policy and prose.
 | Language | Stable id | Initial state |
 | --- | --- | --- |
 | JavaScript | `javascript-wasi-v1` | Disabled; tested examples are named, but no evidence is recorded. |
-| Python | `python-wasi-v1` | Disabled; no evidence or tested examples. |
+| Python | `python-wasi-v1` | Disabled; pending January allowance, no qualification or tested examples. |
 | Go | `go-wasi-v1` | Disabled; named source fixtures, no runtime evidence. |
 | .NET | `dotnet-wasi-v1` | Disabled; pinned preview componentize-dotnet fixtures, no runtime evidence. |
 | Java | `java-wasi-v1` | Disabled; no WASI component toolchain qualifies. OCI mode is the explicit alternative, never a fallback. |
 
-Every committed profile is disabled and has an empty evidence object. The Python seed keeps an empty capability ceiling and unqualified versions. Go records
+Every committed profile is disabled. Python records only the pending non-production allowance below; it has no qualification evidence. Its capability ceiling and toolchain are proposed compatibility inputs, not qualified support. Go records
 TinyGo `0.44.0`, Go `1.26.11`, wasm-tools `1.258.3` and WASI `0.2.0`;
 its Falcone capability ceiling and named source fixtures remain unverified.
 See [Go qualification](../qualification/profiles/go.md). JavaScript
@@ -133,9 +133,9 @@ records the operator-approved jco toolchain version `1.41.0`, `wasiVersion` `non
 tested examples; its package catalogue stays unqualified, so no third-party package
 is accepted. Recording these pins does not qualify JavaScript.
 See [the JavaScript qualification](../qualification/profiles/javascript.md).
-No profile is enabled and no real evidence is produced by this contract change.
-Publication is merge-only; rollback is a revert until a later consumer pins a
-matrix revision.
+No profile is enabled. The recorded administrator allowance is not runtime or
+security qualification. Publication is merge-only; after a consumer pins a
+revision, rollback publishes a new owner revision and retains old evidence.
 
 ### WIT 0.2.0 encoding requirement
 
@@ -187,3 +187,59 @@ The .NET `toolchainPins` variant contains `dotnet`, `componentize`, `wit_bindgen
 artifacts. The schema fixes every field to the operator decision for #317.
 The catalogue version is `2026.11.19`; no other NuGet package is qualified.
 See [the .NET qualification procedure](../qualification/profiles/dotnet.md).
+
+
+### January Python non-production allowance (revision 4)
+
+`januaryAlphaAllowance` under Python `evidence` records `decision`
+`administrator-2026-12-18-issue-503`. It is not any of the four qualification
+records and cannot satisfy general enablement. `scope` is `non-production`,
+`windowStart` is 2027-01-01 and `windowEndExclusive` is 2027-02-01.
+`securityQualified` and `sourceBuilds` are false. `profile` is python-wasi-v1,
+`componentizePy` is 0.25.1, and embedded `cpython` is 3.14.0. `entryPoint` is
+falcone:host/handler@0.2.0#handle; `imports` exactly match the published
+`allowedInterfaces`. No extra WASI imports are approved by this allowance.
+
+`readiness` is pending-publication and `compiler` is null in the actual owner
+matrix. Readiness therefore remains false. A subsequent immutable revision may
+record pinned readiness only with a complete compiler record: `image` is the
+retrievable complete compiler repository@sha256 digest, `baseImage` is the
+separate official digest-pinned base, `architecture` is linux/amd64,
+`recipeCommit` is the full recipe Git commit, `requirementsDigest` pins the
+hash-locked dependency file, and `componentDigest` / `componentSize` record the
+measured sample's exact SHA-256 and positive byte count. `evidenceKind` must be
+non-production-compatibility-only. The complete image digest must differ from
+the base digest. These are measurements, never invented zeroes or fixture pins.
+See the [compiler proposal and publication prerequisites](../../worker/qualification/python/README.md).
+
+Consumer eligibility is a separate, conjunctive gate: exact owner revision and
+bytes, valid Python allowance, installationScope explicitly non-production,
+alphaOptIn true, current UTC date in the allowance window, exact profile,
+toolchain and Wasmtime versions, and actual verified complete compiler and
+measured component pins matching the request. Missing allowance, alpha-off,
+production, absent/unknown scope, expired window, mismatched digest/size,
+wrong profile/version or base-only compiler pin refuses. Installation scope and
+opt-in come from trusted installation configuration and the date from the
+platform clock; invocation fields cannot override them. General disabled
+status without this allowance always refuses. Consumers must retrieve and
+verify the artifacts and exact imports/export; schema shape alone cannot prove
+live readiness. The positive Rust reference fixture is test-only. Source builds
+stay disabled even when precompiled component compatibility is eligible.
+
+Before publication, pool draft **6dc62901** must amend its general-enabled-only
+gate to allow this explicit scoped conjunction as a separate non-production
+branch, preserving its general qualification gate. Falcone run **bad556c0**
+remains blocked on real pins. This is a required finding for gntik-ai/falcone
+and the pool consumer, not an implemented cross-repository gate. #2184 can
+supply its fail-closed importer separately; import the merged owner pin and
+pass real scoped preflight before #2167. No cross-repository writes occur here.
+
+After merge/publication record the merged owner PR/commit, matrix and evidence
+byte digests, complete compiler digest, toolchain versions and measured sample
+digest/size. Verify exact-byte Falcone import and real scoped preflight. Keep
+non-production/no-security-qualification notices. Second review and explicit
+administrator approval remain required for R3 and image publication/staging
+installation stays with the administrator or authorized platform process.
+Rollback uses a new owner revision disabling allowance eligibility or the
+installation alpha switch; retain old evidence and immutable revision pins,
+move-back and the separate production qualification gate (#189/#53).

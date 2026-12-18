@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "3",
+  "matrixVersion": "4",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -39,10 +39,19 @@
       "id": "python-wasi-v1",
       "status": "disabled",
       "wasmtimeVersion": "49.0.5",
-      "wasiVersion": "unqualified",
-      "toolchainVersion": "unqualified",
+      "wasiVersion": "0.2.0",
+      "toolchainVersion": "0.25.1",
       "packageCatalogueVersion": "unqualified",
-      "allowedInterfaces": [],
+      "allowedInterfaces": [
+        "falcone:host/storage@0.2.0",
+        "falcone:host/http@0.2.0",
+        "falcone:host/events@0.2.0",
+        "falcone:host/workflows@0.2.0",
+        "falcone:host/logging@0.2.0",
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/progress@0.2.0",
+        "falcone:host/invocation-context@0.2.0"
+      ],
       "testedExamples": [],
       "diagnostics": [
         "WASM-NATIVE-LIBRARY",
@@ -53,7 +62,32 @@
         "WASM-UNSUPPORTED-API"
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
-      "evidence": {}
+      "evidence": {
+        "januaryAlphaAllowance": {
+          "decision": "administrator-2026-12-18-issue-503",
+          "scope": "non-production",
+          "windowStart": "2027-01-01",
+          "windowEndExclusive": "2027-02-01",
+          "securityQualified": false,
+          "sourceBuilds": false,
+          "readiness": "pending-publication",
+          "profile": "python-wasi-v1",
+          "componentizePy": "0.25.1",
+          "cpython": "3.14.0",
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "imports": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0"
+          ],
+          "compiler": null
+        }
+      }
     },
     "go": {
       "id": "go-wasi-v1",
