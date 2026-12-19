@@ -2596,3 +2596,107 @@ fn probes_track_dependencies_and_are_isolated_from_execution_listeners() {
         401
     );
 }
+
+#[test]
+fn alpha_fetcher_layout_is_verified_by_the_existing_worker() {
+    use falcone_serverless_worker::server::LocalPlatform;
+    use std::process::{Command, Stdio};
+    let dir = TempDir::new("alpha-fetcher");
+    let artifacts = dir.0.join("artifacts");
+    let roots = dir.0.join("roots");
+    std::fs::create_dir(&artifacts).unwrap();
+    std::fs::create_dir(&roots).unwrap();
+    let raw = success();
+    let digest = format!("sha256:{:x}", Sha256::digest(&raw));
+    let fixture = json!({"component": raw, "digest": digest,
+        "evidence": artifact_evidence(&digest), "root": artifact_root()});
+    let script = "import json,sys; import test_fetch; test_fetch.deliver_fixture(json.load(sys.stdin), sys.argv[1])";
+    let mut child = Command::new("python3")
+        .args(["-B", "-c", script])
+        .arg(&artifacts)
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../deploy/alpha"))
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(fixture.to_string().as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    // Persist only the detached evidence and public verification material.
+    let key_id = artifact_evidence(&digest).key_id;
+    std::fs::write(
+        roots.join(format!("{key_id}.json")),
+        serde_json::to_vec(&artifact_root()).unwrap(),
+    )
+    .unwrap();
+    let platform = LocalPlatform::new(&artifacts).with_trust_roots(&roots);
+    assert!(platform.ready());
+    assert_eq!(platform.artifact(&digest).unwrap(), raw);
+    assert!(platform.verify_artifact("rev-local-0001", &digest, &raw));
+    let server = Server::start(config(&dir, 1), Arc::new(platform)).unwrap();
+    let request = Spec::new(&digest).request().to_string();
+    assert_eq!(
+        post(server.execute_addr(), "/v1/execute", request.as_bytes()).status,
+        200
+    );
+    std::fs::remove_file(roots.join(format!("{key_id}.json"))).unwrap();
+    assert_eq!(
+        code(&post(
+            server.execute_addr(),
+            "/v1/execute",
+            request.as_bytes()
+        )),
+        (
+            422,
+            "artifact_signature_invalid".into(),
+            "artifact_signature_invalid".into()
+        )
+    );
+    std::fs::remove_file(artifacts.join(format!("{}.wasm", &digest[7..]))).unwrap();
+    assert_eq!(
+        code(&post(
+            server.execute_addr(),
+            "/v1/execute",
+            request.as_bytes()
+        )),
+        (
+            500,
+            "execution_failed".into(),
+            "artifact_unavailable".into()
+        )
+    );
+    if std::env::var("FS_TEST_CLUSTER").as_deref() == Ok("1") {
+        let signing = identity::Signing::new();
+        let cluster_fixture = json!({
+            "artifact": fixture,
+            "jwks": {"keys": [signing.jwk("alpha")]},
+            "authorization": format!("Bearer {}", signing.token("alpha", &identity::claims())),
+            "request": Spec::new(&digest).request()
+        });
+        let mut child = Command::new("python3")
+            .arg(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../deploy/alpha/install_test.py"),
+            )
+            .env("FS_ALPHA_FIXTURE", "stdin")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(cluster_fixture.to_string().as_bytes())
+            .unwrap();
+        let status = child.wait().unwrap();
+        assert!(
+            status.success() || status.code() == Some(77),
+            "cluster alpha fetch qualification failed"
+        );
+    } else {
+        eprintln!("SKIP: alpha fetch cluster qualification: FS_TEST_CLUSTER is unset");
+    }
+}

@@ -101,7 +101,7 @@ def main():
     p = json.loads(Path(source or Path(__file__).with_name('parameters.example.json')).read_text())
     p.update(namespace=namespace, name='fs-test-alpha-' + run[:8], test_run=run)
     if not source:
-        p.update(dispatcher_namespace=namespace, worker_image=os.environ.get('FS_TEST_WORKER_IMAGE', ''))
+        p.update(dispatcher_namespace=namespace, worker_image=os.environ.get('FS_TEST_WORKER_IMAGE', p['worker_image']))
     if mode == 'create':
         p['dispatcher_namespace'] = namespace
     objects = render.render(p)['items']
@@ -128,7 +128,11 @@ def main():
         pod['spec'].pop('serviceAccountName')
         kubectl('create', '--dry-run=server', '-f', '-', document=pod)
         print('PASS: server-side object and restricted-posture Pod dry run')
+        if os.environ.get('FS_ALPHA_FIXTURE') == 'stdin':
+            import qualify_fetch
+            return qualify_fetch.run(p, json.load(sys.stdin), run, kubectl, owned)
         if not source:
+            print('SKIP: signed fetch qualification: run cargo test --test execute_api_local alpha_fetcher_layout with FS_TEST_CLUSTER=1')
             print('SKIP: pool readiness: FS_ALPHA_PARAMETERS with reachable JWKS and public CA ConfigMap not supplied')
             print('SKIP: cross-namespace isolation: this account is authorized only in FS_TEST_NAMESPACE')
             return 77
@@ -147,7 +151,8 @@ def main():
             deadline = time.monotonic() + 15
             while True:
                 try:
-                    with urllib.request.urlopen(f'http://127.0.0.1:{port}/readyz', timeout=5) as response:
+                    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    with opener.open(f'http://127.0.0.1:{port}/readyz', timeout=5) as response:
                         if response.status != 200:
                             raise ValueError('readiness endpoint did not return 200')
                     break

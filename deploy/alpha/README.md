@@ -18,11 +18,11 @@ credentials or private keys in parameter files or ConfigMaps.
 Required inputs include the worker **repository@sha256 digest without a tag**,
 namespace, tenant, workspace, pool ID, dispatcher realm issuer/client, all seven
 pairwise-distinct service audiences, dispatcher namespace and exact pod labels,
-JWKS HTTPS endpoint, artifact-store HTTPS endpoint, and the name of a ConfigMap
+JWKS HTTPS endpoint, Falcone fetch HTTPS origin, and the name of a ConfigMap
 containing the **public** identity CA certificate as binary key `ca.der`.
 The CA ConfigMap is provisioned separately by the operator. Endpoints can use
 literal IPs (with matching TLS certificates), or normal DNS hostnames with
-`jwks_endpoint_ip` / `artifact_store_endpoint_ip` parameters. DNS names are pinned
+`jwks_endpoint_ip` / `fetch_endpoint_ip` parameters. DNS names are pinned
 to those operator-supplied IPs using pod `hostAliases`, preserving TLS hostname
 verification without granting DNS egress. NetworkPolicy allows only that exact
 IP and TCP port. The realm issuer retains its normal HTTPS realm URL. Endpoint
@@ -47,15 +47,92 @@ Every pod is non-root, drops all capabilities, uses RuntimeDefault seccomp, a
 read-only root, no service-account token, and bounded writable emptyDirs. Ingress
 requires **both** the configured dispatcher namespace and pod labels; unrelated
 namespaces cannot reach the execution Service. Egress permits only the JWKS and
-artifact-store IP/port, with no DNS, Falcone API, or arbitrary guest egress.
+Falcone fetch IP/port, with no DNS or arbitrary guest egress.
 Kubernetes policies are additive: an existing broader policy can still grant
 traffic. The operator must ensure namespace policy does not widen these grants;
 shared-namespace dry run does not qualify effective traffic isolation.
 Host capability HTTP allow-list is empty. No capability grants are supplied by
 the installation: the worker's existing per-invocation capability checks and
 fresh-instance execution remain in force. Jobs are not admitted by version 2.
-The compiled cache has no eviction and is per-pod, not a trusted persistent or
+The artifact volume remains bounded to 64 MiB total; size the operator list to
+fit all components and evidence, including download staging. There is no artifact
+eviction. The compiled cache has no eviction and is per-pod, not a trusted persistent or
 shared native-code cache. Tenant precompiled artifacts remain rejected.
+
+## Component delivery (#515, R3)
+
+Delivery is an **init container**, not an ongoing synchronization process. No
+worker release is needed. The worker remains the administrator-supplied 0.2.1:
+`docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa`.
+The third-party fetcher is Docker Official Python **3.12-slim-bookworm**, linux/amd64:
+`docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d`.
+This reuses the already recorded [official base evidence](../../worker/qualification/python/base.json).
+It needs only Python's standard library, carries no compiler or added packages,
+and runs the projected `fetch.py`, with a numeric non-root UID, read-only root,
+dropped capabilities, RuntimeDefault seccomp and CPU/memory limits. No image is
+built or worker verification code changed. Both image parameters reject tags.
+
+The administrator supplies these additional installation parameters:
+
+- `fetch_endpoint`: Falcone's HTTPS **origin**, without a path, query, user info
+  or fragment; `fetch_endpoint_ip` pins a DNS name through hostAliases.
+- `fetch_credential_secret`: an existing, workspace-scoped worker service-account
+  Bearer token Secret, with key `token`. It is mounted read-only **only into the
+  fetcher**. The script reads it in memory and never logs or copies it into an
+  artifact, config, environment variable, command argument, or temporary file.
+- `component_list_configmap`: an operator-owned ConfigMap with key
+  `components.json`, containing entries such as
+  `[{"action_id":"FUNCTION_ID","digest":"sha256:64_LOWERCASE_HEX_DIGITS"}]`.
+  Function IDs are required by the scoped fetch contract; there is no listing API.
+- `artifact_trust_roots`: `{"kind":"configMap","name":"PUBLIC_ROOTS_NAME"}` or
+  `{"kind":"secret","name":"ROOTS_SECRET_NAME"}`. Keys are `<key_id>.json`,
+  projected read-only into the worker at `/etc/falcone/artifact-trust-roots`.
+  A roots Secret must contain public material only and must be distinct from the
+  fetch credential Secret (the renderer rejects reuse). Each closed JSON object
+  is `{"public_key":[32 public Ed25519 byte values],
+  "builder":"FALCONE_SIGNING_BUILDER"}`. No key is created by the manifests.
+  The projection is optional so missing roots let the pool start and fail closed.
+- Optional `fetch_ca_configmap`, with public CA bundle key `ca.pem`, for a private
+  Falcone HTTPS issuer. Without it, the image's system CA bundle is used. This is
+  separate from the worker identity CA (`ca.der`), which authenticates JWKS.
+
+The contract comes from merged Falcone [PR #2208](https://github.com/gntik-ai/falcone/pull/2208)
+(`c141dac`) and [PR #2210](https://github.com/gntik-ai/falcone/pull/2210)
+(`48357bc`). The fetcher GETs
+`/v1/platform/functions/{actionId}/components/sha256:<hex>` and the same path
+with `.signature.json` appended, using the same scoped Bearer identity. TLS
+verification stays enabled; proxies and redirects are unsupported, so the
+credential cannot be redirected to another origin. There are no storage-bucket
+credentials or presigned URLs in this path.
+
+The component is streamed into a bounded temporary file in the artifact volume
+and checked against its requested SHA256 before publication. The signature is
+bounded to the worker's 16 KiB evidence ceiling. Both responses must supply the
+Content-Length emitted by Falcone; lengthless and chunked responses are refused
+so a truncated evidence transfer cannot be published as complete. After both downloads complete,
+write-then-rename publishes `<hex>.signature.json` and `<hex>.wasm`; no worker
+runs until init finishes. Failures remove the pair and staging files and print
+only a fixed diagnostic; init completes so a failed fetch cannot authorize a
+component or prevent an otherwise configured pool from starting. Catchable
+termination cleans staging too. Every init attempt first resets its exclusive
+artifact volume, so retries discard uncatchable-kill leftovers and rebuild exactly
+the current operator list before the worker starts. Detached signature,
+provenance and trust verification remain exclusively the worker's responsibility.
+
+For a revision deployed after pod start, add its function ID and digest to the
+operator ConfigMap, then **restart the pool Deployment**. ConfigMap projection
+alone does not rerun init. Token rotation likewise takes effect on the next init.
+A fetch failure is retried by restarting the pool after correcting its cause.
+Falcone documents an alpha limit: two revisions with identical component bytes
+in the same pool share one digest-addressed signature slot. The signature binds
+one revision; this manifest does not bypass that restriction.
+
+Observed worker codes in the directory-layout regression: valid signed component
+with its root executes successfully (HTTP 200); missing root is HTTP 422,
+`artifact_signature_invalid`; absent component after failed fetch is HTTP 500,
+`execution_failed` with reason `artifact_unavailable` (the artifact read precedes
+signature verification). This last code is the existing behavior, rather than
+`artifact_signature_invalid` assumed in the issue. No verification code changed.
 
 ## Allowance and sizing evidence
 
@@ -90,7 +167,9 @@ then wac 0.12.0 with the unchanged `sample.wac`. The build pod was deleted.
 
 ## Checks and visible skips
 
-The existing `cargo test --workspace --locked` runs `test_render.py` through
+The existing `cargo test --workspace --locked` runs hermetic match, mismatch,
+refused, unreachable and interrupted fetch tests with a local HTTP stand-in,
+and `test_render.py` through
 `worker/tests/alpha_manifests.rs`, including parsing the generated TOML with the
 actual worker binary. It needs no cluster and adds no CI workflow/dependency.
 
@@ -125,16 +204,47 @@ are run-labelled and deleted. Cross-namespace traffic testing is a visible skip
 in shared mode when only the shared test namespace is authorized. It is not
 established by the policy's structural render tests.
 
-This run used the administrator-supplied digest image input, performed successful
-server-side dry runs in `in-falcone-staging`, and reported readiness and
-cross-namespace isolation as skipped. No production installation was attempted.
+To qualify the actual fetcher and worker in restricted pods with a run-local
+HTTPS stand-in, run:
+
+```sh
+FS_TEST_CLUSTER=1 FS_TEST_NAMESPACE_MODE=shared FS_TEST_NAMESPACE=in-falcone-staging \
+  FS_ALPHA_TEST_RUN=YOUR_RUN_UUID \
+  cargo test --locked --test execute_api_local alpha_fetcher_layout -- --nocapture
+```
+
+This generates artifact signing and JWKS keys only in memory. The public signed
+fixture and JWKS are passed to the install test; the authorization token goes
+through stdin, never a file. The stand-in generates throwaway TLS keys in memory and loads the TLS key
+through an anonymous pipe; openssl receives keys only over stdin. Only public
+certificates and a public CSR are written, and only the public CA is projected.
+A run-owned dummy credential Secret, public root ConfigMap, component list,
+stand-in and three pool variants are created and cleaned up with ownership checks.
+The test verifies real signed execution, missing trust roots and failed fetches.
+The worker and fetcher images are digest-pinned; no build occurs in the cluster.
+Without the gate, the Rust test prints an explicit cluster SKIP. Without a signed
+fixture, direct `install_test.py` reports signed-fetch qualification as SKIP.
+Readiness without reachable JWKS and cross-namespace testing without authorization
+remain visible skips, and exit 77 is never counted as a complete qualification pass.
+
+Recorded on 2026-12-19 in `in-falcone-staging`, run
+`41cd4288-628f-44f7-b107-121360090b15`: server-side object/Pod dry runs passed;
+all three pools became ready; signed execution returned HTTP 200; no-root
+execution returned HTTP 422 `artifact_signature_invalid`; failed-fetch execution
+returned HTTP 500 `execution_failed`, reason `artifact_unavailable`.
+Cross-namespace isolation was explicitly skipped (only this namespace is
+permitted), so this is not a full isolation qualification. All run-labelled
+Deployments, ReplicaSets, Pods, Services, ServiceAccounts, NetworkPolicies,
+ConfigMaps and Secrets were confirmed absent after cleanup. The signed fixture
+is a small synthetic Wasm component: this proves delivery and verification wiring,
+not execution or sizing of the measured Python component or #505's end-to-end path.
 
 ## Integration limits and rollback
 
-The artifact directory is an empty, read-only guest-inaccessible mount. Artifact
-population and artifact trust-root projection belong to **#515**; readiness
-checks the directory, not artifact availability or authenticity. Until #515 is
-configured, a ready pool does not establish successful function execution.
+The artifact directory is a pod-local emptyDir, writable only by the init
+container and mounted read-only in the worker. Readiness checks the directory,
+not artifact availability or authenticity; successful readiness alone does not
+establish successful function execution.
 The existing worker's first-load compile CPU limit is 120 seconds; revision-5
 Python evidence needed a 360-second test budget. This manifest does not raise or
 bypass that bound, so cold Python invocation remains unproven with this image.
@@ -157,4 +267,9 @@ kubectl -n YOUR_NAMESPACE delete deployment,service,serviceaccount,networkpolicy
   -l falcone.dev/alpha=YOUR_POOL_NAME
 ```
 
-The operator-owned CA ConfigMap is not selected by this rollback.
+The operator-owned identity/fetch CA, component list, fetch credential Secret and
+artifact trust roots are not selected by this rollback. The operator removes the
+fetch credential and roots separately after disabling alpha. Reverting #515
+returns to #506 manifests, which start with an empty artifact directory and refuse
+execution for missing files and roots. R3 still requires independent review and
+explicit operator approval before merge; staging installation remains the operator's.
