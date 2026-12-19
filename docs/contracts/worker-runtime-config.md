@@ -173,3 +173,39 @@ in [mandatory dispatcher verification](worker-execution-api/dispatcher-identity.
 `serve` requires this policy; version 1 cannot serve the network execution API.
 There is no authentication disable switch. The service-identity-v2 commit and hash
 are pinned in [worker-execution-api](worker-execution-api/execution-api-v1.md).
+
+## Interactive admission and probes (#513)
+
+Version 2 and 3 additionally accept optional `interactive_profiles` (array of
+strings, exact `name@version` identifiers, for example `["python@1"]`). This is
+an additive extension of these versions; existing worker 0.2.0 configurations
+still load. Version 1 remains closed. Absent means unchanged interactive
+admission; an empty list refuses every interactive execution. Jobs continue to
+use only `job_profiles`. Rejection precedes artifact loading, compilation and
+instantiation and uses HTTP 409 `runtime_mode_not_supported`, reason
+`profile_not_admitted`, non-retryable.
+
+`serve` binds `probe_port` separately from `listen_port` and `control_port`.
+Unauthenticated GET requests to `startup_probe_path` (default `/startupz`) and
+`readiness_probe_path` (default `/readyz`) return 200 only while both dependencies
+are accessible, otherwise 503. Liveness is fixed at `GET /livez` (no additional
+configuration key); it returns 200 independently of dependencies. Other methods
+and paths, including execute, cancel and update, return 404 on this listener.
+Execute and control listeners continue to refuse all probe paths.
+
+Policy reachability uses `server::identity::Verifier::ready`: every configured
+service-identity issuer must return a fresh, valid JWKS using the existing
+bounded `identity::fetch` implementation. It does not use or alter the token
+cache. This is reachability and JWKS parsing, not proof that any particular
+dispatcher token will authorize. Artifact reachability uses
+`server::platform::LocalPlatform::ready`: opening the configured `artifact_path`
+as a directory must succeed. There was no aggregate artifact-store health
+protocol; this checks local directory access only, not the existence, signature,
+or readability of every revision. Other `Platform` implementations without a
+readiness implementation fail closed. No Falcone API health endpoint is assumed.
+Probe checks do not implement draining (#155).
+
+For #506 set `probe_port`, `startup_probe_path` and `readiness_probe_path`, target
+those paths on that port, and use `/livez` for liveness. For a python-only pool
+also set `interactive_profiles = ["python@1"]` (using its actual pinned version)
+in a version 2 or 3 file and configure `service_identity` and `artifact_path`.

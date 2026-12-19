@@ -54,6 +54,17 @@ pub(super) fn execute(shared: &Arc<Shared>, body: &[u8], slot: Permit) -> (u16, 
             br#"{"code":"unauthorized","reason":"pool_scope_mismatch"}"#.to_vec(),
         );
     }
+    if !plan.is_job
+        && shared
+            .config
+            .interactive_profiles
+            .as_ref()
+            .is_some_and(|profiles| !profiles.contains(&plan.profile))
+    {
+        let refusal = Refusal::new(Code::RuntimeModeNotSupported, Reason::ProfileNotAdmitted);
+        shared.platform.rejected(&refusal);
+        return request.failure(refusal, Vec::new());
+    }
     let limits = match request.execution_limits(shared.config.ceilings) {
         Ok(limits) => limits,
         Err(refusal) => return request.failure(refusal, Vec::new()),

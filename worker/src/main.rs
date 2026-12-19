@@ -101,7 +101,7 @@ fn command(args: &[std::ffi::OsString], stdout: &mut dyn std::io::Write) -> Resu
 }
 
 /// Serves the execution API: the execute listener on `listen_port` and the control listener
-/// on `control_port`. It returns only when the listeners cannot start.
+/// on `control_port`, with independent probes on `probe_port`. Returns if startup fails.
 fn serve_command(path: &std::path::Path) -> Result<(), String> {
     use falcone_serverless_worker::{api::Ceilings, server};
     use std::net::{Ipv4Addr, SocketAddr};
@@ -122,6 +122,12 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
         std::path::PathBuf::from(&config.cache_path),
         compiler,
     );
+    server_config.probe = Some(server::ProbeConfig {
+        addr: SocketAddr::from((Ipv4Addr::UNSPECIFIED, config.probe_port)),
+        startup_path: config.startup_probe_path.clone(),
+        readiness_path: config.readiness_probe_path.clone(),
+    });
+    server_config.interactive_profiles = config.interactive_profiles.clone();
     server_config.job_profiles = config.job_profiles.clone();
     server_config.service_identity = Some(
         config

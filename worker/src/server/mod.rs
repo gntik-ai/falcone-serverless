@@ -1,9 +1,10 @@
 //! The worker's HTTP execution API (`ctr-worker-execution-api` v1).
 //!
-//! Two pod-local listeners with independent, fixed limits and deadlines:
+//! Pod-local listeners with independent, fixed limits and deadlines:
 //!
 //! - the **execute listener** serves only `POST /v1/execute`;
-//! - the **control listener** serves only `POST /v1/cancel` and `POST /v1/update`.
+//! - the **control listener** serves only `POST /v1/cancel` and `POST /v1/update`;
+//! - an optional **probe listener** serves only configured startup/readiness paths and `/livez`.
 //!
 //! Each refuses the other's operations, and every other path, with `404 not_found`. Capacity
 //! is by construction separate: no execute traffic can take control capacity, so a cancel
@@ -18,6 +19,7 @@
 mod http;
 pub mod identity;
 mod platform;
+mod probe;
 mod redact;
 mod run;
 mod supervise;
@@ -46,10 +48,21 @@ pub const ADMISSION_CONNECTIONS: usize = 4;
 /// The control listener's fixed connection limit.
 pub const CONTROL_CONNECTIONS: usize = 16;
 
+/// Independent, unauthenticated probe listener. Liveness is fixed at `/livez`.
+#[derive(Clone, Debug)]
+pub struct ProbeConfig {
+    pub addr: SocketAddr,
+    pub startup_path: String,
+    pub readiness_path: String,
+}
+
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
     /// Missing policy denies every protected call; there is no unsigned mode.
     pub service_identity: Option<identity::Config>,
+    /// Exact name@version allow-list for interactive execution; None preserves admission.
+    pub interactive_profiles: Option<Vec<String>>,
+    pub probe: Option<ProbeConfig>,
     pub execute_addr: SocketAddr,
     pub control_addr: SocketAddr,
     /// At most this many executions run at once.
@@ -79,6 +92,8 @@ impl ServerConfig {
     ) -> Self {
         Self {
             service_identity: None,
+            interactive_profiles: None,
+            probe: None,
             execute_addr,
             control_addr,
             concurrency: concurrency.max(1),
@@ -395,6 +410,7 @@ pub struct Server {
     shared: Arc<Shared>,
     execute_addr: SocketAddr,
     control_addr: SocketAddr,
+    probe_addr: Option<SocketAddr>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -412,6 +428,27 @@ impl Server {
             .map(identity::Verifier::new)
             .transpose()
             .map_err(std::io::Error::other)?;
+        if let Some(probe) = &config.probe {
+            let valid = |path: &str| {
+                path.starts_with('/')
+                    && !path
+                        .bytes()
+                        .any(|c| c <= 32 || c >= 127 || matches!(c, b'?' | b'#'))
+                    && !matches!(path, "/livez" | "/v1/execute" | "/v1/cancel" | "/v1/update")
+            };
+            if !valid(&probe.startup_path)
+                || !valid(&probe.readiness_path)
+                || probe.startup_path == probe.readiness_path
+            {
+                return Err(std::io::Error::other("invalid probe paths"));
+            }
+        }
+        let probe = config
+            .probe
+            .as_ref()
+            .map(|p| TcpListener::bind(p.addr))
+            .transpose()?;
+        let probe_addr = probe.as_ref().map(TcpListener::local_addr).transpose()?;
         let execute = TcpListener::bind(config.execute_addr)?;
         let control = TcpListener::bind(config.control_addr)?;
         let mut cache = Cache::new(&config.cache_dir, &config.compiler)
@@ -449,12 +486,25 @@ impl Server {
                     .spawn(move || accept(listener, shared, control))?,
             );
         }
+        if let Some(probe) = probe {
+            let shared = shared.clone();
+            threads.push(
+                std::thread::Builder::new()
+                    .name("probe-accept".into())
+                    .spawn(move || probe::accept(probe, shared))?,
+            );
+        }
         Ok(Self {
+            probe_addr,
             shared,
             execute_addr,
             control_addr,
             threads,
         })
+    }
+
+    pub fn probe_addr(&self) -> Option<SocketAddr> {
+        self.probe_addr
     }
 
     pub fn execute_addr(&self) -> SocketAddr {
@@ -522,7 +572,14 @@ impl Drop for Server {
     fn drop(&mut self) {
         self.shared.stop.store(true, Ordering::Release);
         // Wake each accept loop so it observes the stop flag.
-        for addr in [self.execute_addr, self.control_addr] {
+        for addr in [
+            Some(self.execute_addr),
+            Some(self.control_addr),
+            self.probe_addr,
+        ]
+        .into_iter()
+        .flatten()
+        {
             let _ = TcpStream::connect_timeout(&addr, Duration::from_millis(200));
         }
         for thread in self.threads.drain(..) {

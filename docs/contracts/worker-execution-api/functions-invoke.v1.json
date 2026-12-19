@@ -86,6 +86,27 @@
       }
     },
     {
+      "code": "runtime_mode_not_supported",
+      "reason": "profile_not_admitted",
+      "http_status": 409,
+      "delivery_class": "non_retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 409,
+          "code": "runtime_mode_not_supported",
+          "message": "This worker runs only revisions in runtime mode wasm.",
+          "detail": {
+            "reason": "profile_not_admitted"
+          },
+          "retryable": false
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
+    },
+    {
       "code": "invalid_request",
       "reason": "missing_path",
       "http_status": 400,

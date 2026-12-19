@@ -142,6 +142,14 @@ impl Verifier {
         })
     }
 
+    /// Fresh reachability and JWKS validation; never authorizes or changes the token cache.
+    pub(super) fn ready(&self) -> bool {
+        self.config
+            .issuers
+            .iter()
+            .all(|issuer| fetch(issuer).is_some())
+    }
+
     pub fn verify(&self, authorization: Option<&str>, operation: &str) -> bool {
         if !matches!(operation, "execute" | "cancel") {
             return false;

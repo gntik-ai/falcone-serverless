@@ -11,6 +11,9 @@ pub struct RuntimeConfig {
     pub service_identity: Option<falcone_serverless_worker::server::identity::Config>,
     #[serde(skip)]
     pub job_profiles: falcone_serverless_worker::job::JobProfiles,
+    /// Optional version 2/3 policy; absent allows all interactive profiles, empty denies all.
+    #[serde(skip)]
+    pub interactive_profiles: Option<Vec<String>>,
     /// The execute listener: serves only `POST /v1/execute`.
     #[serde(default = "default_u16::<8080>")]
     pub listen_port: u16,
@@ -108,6 +111,10 @@ impl RuntimeConfig {
                 extension.artifact_path.clone().into(),
             );
         }
+        if let Some(profiles) = &self.interactive_profiles {
+            value["interactive_profiles"] =
+                serde_json::to_value(profiles).map_err(|e| e.to_string())?;
+        }
         if self.version == 3 {
             value["job_profiles"] =
                 serde_json::to_value(&self.job_profiles).map_err(|e| e.to_string())?;
@@ -189,6 +196,24 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
     } else {
         None
     };
+    let interactive_profiles = if matches!(version, 2 | 3) {
+        table
+            .remove("interactive_profiles")
+            .map(|value| {
+                let profiles: Vec<String> = value.try_into().map_err(parse)?;
+                if profiles.iter().any(|profile| {
+                    profile.split_once('@').is_none_or(|(name, version)| {
+                        name.trim().is_empty() || version.trim().is_empty() || version.contains('@')
+                    })
+                }) {
+                    return Err("interactive_profiles: expected name@version entries".to_owned());
+                }
+                Ok(profiles)
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let jobs = if version == 3 {
         let profiles: falcone_serverless_worker::job::JobProfiles = table
             .remove("job_profiles")
@@ -227,6 +252,7 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
     };
     let mut config: RuntimeConfig = table.try_into().map_err(parse)?;
     config.service_identity = identity;
+    config.interactive_profiles = interactive_profiles;
     if let Some(extension) = extension {
         config.version = version as u32;
         config.job_profiles = jobs;
@@ -279,6 +305,48 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    #[test]
+    fn interactive_profiles_are_optional_closed_and_documented() {
+        let base = "version = 2\npool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'\n";
+        assert!(
+            super::load_from_str(base)
+                .unwrap()
+                .interactive_profiles
+                .is_none()
+        );
+        for list in ["[]", "['python@1']"] {
+            let config =
+                super::load_from_str(&format!("{base}interactive_profiles = {list}")).unwrap();
+            assert_eq!(
+                config.interactive_profiles.as_ref().unwrap().len(),
+                if list == "[]" { 0 } else { 1 }
+            );
+            assert_eq!(
+                config.effective().unwrap()["interactive_profiles"],
+                serde_json::to_value(config.interactive_profiles.unwrap()).unwrap()
+            );
+        }
+        for list in ["['python']", "['@1']", "['python@']", "[1]", "true"] {
+            assert!(super::load_from_str(&format!("{base}interactive_profiles = {list}")).is_err());
+        }
+        assert!(
+            super::load_from_str(&format!(
+                "{}interactive_profiles = []",
+                base.replace("version = 2", "version = 1")
+            ))
+            .is_err()
+        );
+        for text in [
+            "`interactive_profiles`",
+            "`name@version`",
+            "`GET /livez`",
+            "`server::identity::Verifier::ready`",
+            "`server::platform::LocalPlatform::ready`",
+        ] {
+            assert!(DOC.contains(text), "missing contract: {text}");
+        }
+    }
 
     const DOC: &str = include_str!("../../docs/contracts/worker-runtime-config.md");
     const FIELDS: [[&str; 5]; 22] = [

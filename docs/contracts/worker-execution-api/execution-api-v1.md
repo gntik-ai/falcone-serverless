@@ -150,7 +150,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `GW_OCI_NOT_AUTHORIZED` | 403 | `oci_not_authorized` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_DISABLED` | 409 | `base_disabled` | non_retryable | ctr-functions-api v1 |
 | `GW_BASE_MISMATCH` | 409 | `base_mismatch` | non_retryable | ctr-functions-api v1 |
-| `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm` | non_retryable | worker only |
+| `runtime_mode_not_supported` | 409 | `runtime_mode_not_wasm`, `profile_not_admitted` | non_retryable | worker only |
 | `invalid_request` | 400 | `missing_path`, `non_json_body`, `malformed_http`, `malformed_message`, `budget_above_worker_ceiling`, `job_profile_not_configured`, `revision_pin_mismatch`, `workspace_mismatch` or `engine_version_mismatch` | non_retryable | worker only |
 | `request_too_large` | 413 | `body_too_large` or `headers_too_large` | non_retryable | worker only |
 | `execution_failed` | 500 | `max_runtime_exceeded`, `handler_failed`, `invalid_input`, `invalid_handler_result`, `guest_trapped`, `instantiation_failed`, `artifact_rejected`, `artifact_unavailable`, `memory_budget_exceeded`, `fuel_exhausted`, `host_call_budget_exceeded`, `buffer_limit_exceeded`, `uncertain_side_effects` or `internal_error` | non_retryable; `uncertain_side_effects` is uncertain | worker only |
@@ -537,3 +537,30 @@ its path. No unsigned compatibility fallback is provided.
 
 This security-sensitive change requires a second reviewer and explicit operator approval
 under Hermes R3 before rollout.
+
+### Interactive profile admission and probe listener (#513)
+
+The optional version 2/3 runtime setting `interactive_profiles` lists exact
+`name@version` identifiers. An interactive projection outside the list fails
+before artifact loading, compilation or instantiation with the existing result
+envelope: HTTP 409 `runtime_mode_not_supported`, reason `profile_not_admitted`,
+non-retryable. Its canonical message and Functions API mapping retain the
+existing code's values. Absent means existing behavior; empty denies all
+interactive requests. Jobs use `job_profiles` independently.
+
+`serve` also binds `probe_port`: GET `startup_probe_path` (default `/startupz`)
+and `readiness_probe_path` (default `/readyz`) check fresh service-identity JWKS
+reachability and local artifact-directory accessibility. GET `/livez` is fixed
+and independent of those checks. See [runtime configuration](../worker-runtime-config.md#interactive-admission-and-probes-513)
+for the precise definitions and #506's configuration keys. Probe paths need no
+token and are unavailable on execute/control; execution operations are unavailable
+on the probe listener. Draining is outside this change.
+
+Contract files changed by #513: `worker-runtime-config.md`, this document,
+`common.v1.schema.json`, `failure-codes.v1.json`, and
+`functions-api-mapping.v1.json`, and `functions-invoke.v1.json`, plus the worker result fixture
+`failure-profile-not-admitted.json`. No pinned Falcone source is changed.
+Falcone pins a copy of this contract and maps worker failures generically rather
+than by reason; a later refresh of that copy is needed and accepted for alpha.
+R3 requires a second review and administrator approval before merge. This change
+performs no deployment or image release.
