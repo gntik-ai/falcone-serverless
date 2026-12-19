@@ -97,6 +97,15 @@ def main():
     namespace = os.environ.get('FS_TEST_NAMESPACE') if mode == 'shared' else 'fs-test-alpha-' + run[:8]
     if not render.name(namespace):
         raise ValueError('FS_TEST_NAMESPACE required in shared mode')
+    if os.environ.get('FS_ALPHA_PROOF') == '1':
+        try:
+            access = kubectl('auth', 'can-i', 'create', 'pods', '-n', namespace, check=False)
+        except (OSError, subprocess.SubprocessError):
+            print('SKIP: alpha Python proof: cluster API unavailable')
+            return 77
+        if access.returncode or access.stdout.strip() != 'yes':
+            print('SKIP: alpha Python proof: cluster API unavailable or test Pod creation not authorized')
+            return 77
     source = os.environ.get('FS_ALPHA_PARAMETERS')
     p = json.loads(Path(source or Path(__file__).with_name('parameters.example.json')).read_text())
     p.update(namespace=namespace, name='fs-test-alpha-' + run[:8], test_run=run)
@@ -131,6 +140,18 @@ def main():
         if os.environ.get('FS_ALPHA_FIXTURE') == 'stdin':
             import qualify_fetch
             return qualify_fetch.run(p, json.load(sys.stdin), run, kubectl, owned)
+        if os.environ.get('FS_ALPHA_PROOF') == '1':
+            reason = 'FS_ALPHA_PYTHON_ARTIFACT (operator artifact id, sha256 and component_path) unavailable; no component built'
+            checks = ['Python execution and identity', 'first and second timings', 'raising handler',
+                      'deadline overrun', 'recovery', 'wrong digest refused', 'pool readiness']
+            for check in checks:
+                print('SKIP: ' + check + ': ' + reason)
+            print('SKIP: cross-namespace isolation: requires a separately authorized test namespace')
+            output = Path(os.environ.get('FS_ALPHA_PROOF_OUTPUT', Path(__file__).resolve().parents[2] / 'target/alpha-python-proof.json'))
+            output.parent.mkdir(parents=True, exist_ok=True)
+            output.write_text(json.dumps({'worker_image': p['worker_image'], 'run': run,
+                'status': 'SKIPPED', 'reason': reason, 'checks': checks}, indent=2) + '\n')
+            return 77
         if not source:
             print('SKIP: signed fetch qualification: run cargo test --test execute_api_local alpha_fetcher_layout with FS_TEST_CLUSTER=1')
             print('SKIP: pool readiness: FS_ALPHA_PARAMETERS with reachable JWKS and public CA ConfigMap not supplied')

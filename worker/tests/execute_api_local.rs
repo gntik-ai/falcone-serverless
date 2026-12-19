@@ -2700,3 +2700,89 @@ fn alpha_fetcher_layout_is_verified_by_the_existing_worker() {
         eprintln!("SKIP: alpha fetch cluster qualification: FS_TEST_CLUSTER is unset");
     }
 }
+
+/// Live #505 proof: supplied bytes only; never invokes the Python compiler.
+#[test]
+fn alpha_python_execution_proof() {
+    use std::process::{Command, Stdio};
+    if std::env::var("FS_TEST_CLUSTER").as_deref() != Ok("1") {
+        eprintln!("SKIP: alpha Python proof: FS_TEST_CLUSTER is unset");
+        return;
+    }
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut command = Command::new("python3");
+    command.arg(root.join("deploy/alpha/install_test.py"));
+    command.env("FS_ALPHA_PROOF", "1");
+    let input = std::env::var_os("FS_ALPHA_PYTHON_ARTIFACT").and_then(|path| {
+        let Ok(bytes) = std::fs::read(path) else {
+            eprintln!("SKIP: operator Python artifact metadata unavailable");
+            return None;
+        };
+        let metadata: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(!metadata["artifact_id"].as_str().unwrap().is_empty());
+        let Ok(raw) = std::fs::read(metadata["component_path"].as_str().unwrap()) else {
+            eprintln!("SKIP: operator-built Python component unavailable");
+            return None;
+        };
+        let digest = format!("sha256:{:x}", Sha256::digest(&raw));
+        assert_eq!(metadata["sha256"], digest, "operator artifact digest mismatch");
+        let validated = falcone_serverless_worker::artifact::validate::validate(
+            &raw, 64 * 1024 * 1024,
+        ).unwrap();
+        let mut request = Spec::new(&digest).with(|s| s.memory_bytes = 768 * 1024 * 1024).request();
+        request["projection"]["imports"] = json!(validated.imports);
+        request["projection"]["language_profile"] = json!({"name":"python", "version":"1"});
+        request["projection"]["grants"] = json!([
+            {"family":"storage", "interface":"falcone:host/storage@0.2.0", "scope":{"prefixes":["alpha-proof/"]}},
+            {"family":"http", "interface":"falcone:host/http@0.2.0", "scope":{"hosts":["alpha-proof.invalid"]}},
+            {"family":"event", "interface":"falcone:host/events@0.2.0", "scope":{"topics":["alpha-proof"]}},
+            {"family":"workflow", "interface":"falcone:host/workflows@0.2.0", "scope":{"targets":["alpha-proof"]}}
+        ]);
+        request["credential"]["allowed_capabilities"] = json!(
+            request["projection"]["grants"].as_array().unwrap().iter().map(|grant| {
+                let mut grant = grant.clone();
+                grant["interface"] = json!(grant["interface"].as_str().unwrap().replace("@0.2.0", "@0.1.0"));
+                grant
+            }).collect::<Vec<_>>()
+        );
+        let signing = identity::Signing::new();
+        // Pre-sign short-lived service identities for a slow cold compile; the
+        // driver selects only an identity whose issue time has already arrived.
+        // Tokens travel over stdin only, never through a file or ConfigMap.
+        let claims = identity::claims();
+        let authorizations: Vec<_> = (0..31).map(|minute| {
+            let mut scheduled = claims.clone();
+            let issued = claims["iat"].as_u64().unwrap() + minute * 60;
+            scheduled["iat"] = json!(issued);
+            scheduled["exp"] = json!(issued + 300);
+            json!({"not_before": issued, "value": format!("Bearer {}", signing.token("alpha", &scheduled))})
+        }).collect();
+        json!({
+            "authorizations": authorizations,
+            "artifact": {"component": raw, "digest": digest,
+                "evidence": artifact_evidence(&digest), "root": artifact_root()},
+            "jwks": {"keys": [signing.jwk("alpha")]},
+            "authorization": format!("Bearer {}", signing.token("alpha", &identity::claims())),
+            "request": request, "proof": metadata
+        }).into()
+    });
+    if input.is_some() {
+        command
+            .env("FS_ALPHA_FIXTURE", "stdin")
+            .stdin(Stdio::piped());
+    }
+    let mut child = command.spawn().unwrap();
+    if let Some(input) = input {
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+    }
+    let status = child.wait().unwrap();
+    assert!(
+        status.success() || status.code() == Some(77),
+        "alpha Python proof failed"
+    );
+}
