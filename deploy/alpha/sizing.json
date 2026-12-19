@@ -1,0 +1,23 @@
+{
+  "status": "not-measured; rebuilt wrapped digest differs from revision 5; administrator rule floors",
+  "component_digest": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+  "component_size": 18361759,
+  "concurrency": 1,
+  "replicas": 1,
+  "memory": "1Gi",
+  "cache": "1Gi",
+  "rule": "memory=max(1Gi,ceil(1.5*peak/256Mi)*256Mi), request=limit; cache=max(1Gi,2*compiled_size)",
+  "rebuild": {
+    "run": "298740f8-107e-4c87-a0ec-6c5aee8bc613",
+    "namespace": "in-falcone-staging",
+    "compiler_image": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+    "componentize_py": "0.25.1",
+    "wasm_tools": "1.240.0",
+    "wac": "0.12.0",
+    "inner_digest": "sha256:2092c361eebb46daa1bf80e5e861675bef4982e194df1d07574bba428dcc96fe",
+    "inner_bytes": 18384620,
+    "wrapped_digest": "sha256:e86a11efeaa4aa2f79bd0aad294dccda012d8c7b276e36a5a63b224fe929f85d",
+    "wrapped_bytes": 18386495,
+    "result": "Different from required f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f; no compilation time, compiled size, or peak memory measured. Floors explicitly authorized for this case."
+  }
+}
