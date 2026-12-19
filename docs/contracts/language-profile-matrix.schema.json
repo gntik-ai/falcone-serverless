@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:4",
-  "title": "ctr-language-profile-matrix v4",
+  "$id": "urn:falcone:contracts:language-profile-matrix:5",
+  "title": "ctr-language-profile-matrix v5",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -775,7 +775,10 @@
       "properties": {
         "image": {
           "type": "string",
-          "pattern": "^[a-z0-9][a-z0-9./:_-]+@sha256:[0-9a-f]{64}$"
+          "pattern": "^[a-z0-9][a-z0-9./:_-]+@sha256:[0-9a-f]{64}$",
+          "not": {
+            "pattern": "^(docker.io/library/)?python(:[A-Za-z0-9._-]+)?@sha256:[0-9a-f]{64}$"
+          }
         },
         "baseImage": {
           "type": "string",

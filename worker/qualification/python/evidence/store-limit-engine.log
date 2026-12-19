@@ -1,0 +1,21 @@
+   Compiling falcone-serverless-worker v0.1.0 (/workspace/repo/worker)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 17.93s
+     Running tests/profile_python_runtime.rs (target/debug/deps/profile_python_runtime-fdfc5388ae400dd4)
+
+running 1 test
+test wrapped_json_transform has been running for over 60 seconds
+Python #510 instantiate source[0]: denied import: falcone:host/storage@0.2.0
+
+thread 'wrapped_json_transform' (400) panicked at worker/tests/profile_python_runtime.rs:96:61:
+called `Result::unwrap()` on an `Err` value: ExecuteError { code: "instantiation_failed", message: None }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test wrapped_json_transform ... FAILED
+
+failures:
+
+failures:
+    wrapped_json_transform
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 218.13s
+
+error: test failed, to rerun pass `-p falcone-serverless-worker --test profile_python_runtime`

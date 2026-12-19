@@ -1,0 +1,161 @@
+{
+  "issue": 510,
+  "run": "dc9ae12e-09a2-4662-8ae8-459f0fc8b4af",
+  "namespace": "in-falcone-staging",
+  "image": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+  "imageConfigDigest": "sha256:50b6ed74b6bb52d31c35b4b7746eb9895b38e2845545be0654289454fe965b96",
+  "architecture": "linux/amd64",
+  "componentizePy": "0.25.1",
+  "imageLabels": {
+    "org.opencontainers.image.source": "https://github.com/gntik-ai/falcone-serverless"
+  },
+  "recipeCommitVerification": "administrator-stated recipe commit bound to verified image config sha256:50b6ed74b6bb52d31c35b4b7746eb9895b38e2845545be0654289454fe965b96; accepted for this run; not read from image",
+  "administratorStatement": {
+    "publisherRun": "https://github.com/gntik-ai/falcone-serverless/actions/runs/50423340929",
+    "recipeCommit": "5c1a41b501921762a8503e02d74c89fe74fa2eea",
+    "buildTwiceComparison": "passed (administrator statement, not independently retrieved)",
+    "artifactId": 17282956596,
+    "archiveDigest": "sha256:4cb57315c903ff83b9b3c4c9178e73c77aa5f316ed87cb3e101ff3693b9dd2ae",
+    "comparison": "two builds with identical manifest, config and seven layers; anonymous pull PASS (administrator-stated)"
+  },
+  "base": {
+    "image": "docker.io/library/python",
+    "tag": "3.12-slim-bookworm",
+    "index_digest": "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
+    "linux_amd64_manifest_digest": "sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+    "source_commit": "c4fd0b8ffb04f376c65bcf1d0f20cacd1352d3ee",
+    "source_url": "https://raw.githubusercontent.com/docker-library/repo-info/c4fd0b8ffb04f376c65bcf1d0f20cacd1352d3ee/repos/python/remote/3.12-slim-bookworm.md",
+    "read_at_utc": "2026-12-19T00:28:37Z",
+    "as_administrator_read_2026_12_19": true
+  },
+  "readiness": "pinned",
+  "pinDecision": "accepted under administrator decisions for #510: reviewed wrapped guest output matches; comparison archive and recipe/config binding administrator-stated; no durable binary publication required here",
+  "smoke": "SKIP: Python compatibility smoke: worker 0.2.0 requires a dispatcher token since #508; #505 owns the cluster proof.",
+  "podDeleted": true,
+  "evidenceKind": "non-production-compatibility-only",
+  "sha256": {
+    "requirements.lock": "2441299ba8507125a5ec3aabb7ea5364e9c576b6b5013278c01c399d9e90537e",
+    "../../wit/host.wit": "d638248c783784917f9edf6286948bb74906e534633dbccd2a0852983ec9c17a",
+    "../profiles/python/examples/json-transform/handler.py": "8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c",
+    "evidence/sample.wit": "31f55281fac549cedb0798235f2e0d2ad8f8bfe74c921f05c4b4f03b0bf4023b",
+    "evidence/sample-inspection.json": "b9fab4ccceeecd7d03b745f8ebabedc194cc0560bdb677d2ee71d1055025c9a6",
+    "../../../docs/contracts/language-profile-matrix.json": "5bcc6dc50af9aaac83d743d2d93590c5b13d9602a6fecf1fdea3e2cc6d269977",
+    "../../../docs/contracts/language-profile-matrix.schema.json": "1f15556d546489c959d563fe8a1197308052c044a8d9d8947ec903da3c6cd23d",
+    "evidence/build-pod.json": "bcb7382bc2f07ec9d186b60fdddd3e57673110902dc07eac6398d84ce8dab4e3",
+    "evidence/stub-build-pod.json": "4322f4c5d3bbb0b2e4f0bf53cd0984007634763921bc5076005cf724fd948366",
+    "evidence/stub-sample.wit": "f7f1454fc68a514aa7c7fb0c714fadfb95f7c693011a82f9df4543476e70f333",
+    "evidence/stub-sample-inspection.json": "cdbde1d0767179a5198998597440edb74fcc129b2b1c34ca76d5708a76474ce8",
+    "sample_app.py": "a070fd3ba393a0e13a71248e40c0954c2ec9744edfa8923f9c2d58e8bc390cb6",
+    "evidence/bindings-build-pod.json": "092c0113ecca191847de7d874b73835cd96630365adb06622d9c699d51e06cb4",
+    "evidence/bindings-sample.wit": "f7f1454fc68a514aa7c7fb0c714fadfb95f7c693011a82f9df4543476e70f333",
+    "evidence/bindings-sample-inspection.json": "be240ab73722dc60f7afdd7d0ead7d806abddbb4d3e79f27602ac782f443e570",
+    "sample.wac": "fb9ed869f86367813ed2ca919e99bd3cc37416529c4b96de325e327b60b52913",
+    "evidence/wrap-build-pod.json": "a9f95765e1360319206271d8872fe771316172f4d419ed873ae268ff2c6893be",
+    "evidence/wrap-image-verification.json": "ddd8e577010451854885757bd492711db2109fe5bb769e60aa88a8d491f1e854",
+    "evidence/wrap-inner.wit": "f7f1454fc68a514aa7c7fb0c714fadfb95f7c693011a82f9df4543476e70f333",
+    "evidence/wrap-inner-inspection.json": "cd8a622621ce6de70b4ea351f86473cb689e9020b3c9254b6ecc923ebc538d06",
+    "evidence/wrapped-sample.wit": "2163f0b1cad02f924c7ce3d116f2c1b3f26811caa44da5528aeeaa8e4f33421b",
+    "evidence/wrapped-sample-inspection.json": "99166ea01c41facbe70733bb825cd2c51e4ed3bcb9a2abc28ea11e2fd0b03710",
+    "../../tests/profile_python_runtime.rs": "4ba09cd73cc65524094d88b5155bf0d2c6464887817966ed21fffe6a09392aad",
+    "Compiler.Dockerfile": "3147d559a0d91aa480b264dc484ebed7d3ad504194d753574c27cfd7bf5ae0cc",
+    "base.json": "1d4b1de3474c6d961045a9bb6ecb96cae2d3ca7a89acddfb8117631878ff5455"
+  },
+  "stubRebuild": {
+    "flag": "--stub-wasi",
+    "supported": true,
+    "build": "succeeded",
+    "inspection": "evidence/stub-sample-inspection.json",
+    "podDeleted": true,
+    "workerEngineExecution": "SKIP: explicit stop condition reached: unsupported export exports remains",
+    "recipeCommitProvenance": "administrator-stated",
+    "buildTwiceComparisonProvenance": "administrator-stated"
+  },
+  "bindingsRebuild": {
+    "commands": [
+      "componentize-py -d worker/wit -w function bindings app",
+      "componentize-py -d worker/wit -w function componentize --stub-wasi -p app sample_app -o sample.wasm"
+    ],
+    "build": "succeeded",
+    "inspection": "evidence/bindings-sample-inspection.json",
+    "podDeleted": true,
+    "workerEngineExecution": "SKIP: explicit stop condition reached: unsupported export exports remains"
+  },
+  "wrapRebuild": {
+    "commands": [
+      "componentize-py -d worker/wit -w function bindings app",
+      "componentize-py -d worker/wit -w function componentize --stub-wasi -p app sample_app -o sample.wasm"
+    ],
+    "workingDirectory": "/work",
+    "innerDigest": "sha256:d7b8c77617d9de0892ca4c7f5415420e1b8997b8aa9fdd82c6e32889c955e65a",
+    "innerSize": 18359884,
+    "innerDigestRepeatsBuild3": false,
+    "innerExportsHasInit": true,
+    "build": "succeeded",
+    "podDeleted": true,
+    "imageVerification": "evidence/wrap-image-verification.json",
+    "innerInspection": "evidence/wrap-inner-inspection.json",
+    "wrappedInspection": "evidence/wrapped-sample-inspection.json",
+    "wacInstallCommand": "cargo install --locked wac-cli@0.12.0",
+    "wacVersion": "0.12.0",
+    "fallback": null,
+    "wacSource": "sample.wac",
+    "wacSourceDigest": "sha256:fb9ed869f86367813ed2ca919e99bd3cc37416529c4b96de325e327b60b52913",
+    "compositionCommands": [
+      "wac compose worker/qualification/python/sample.wac --dep falcone:python-sample=target/python-510/inner.wasm -o target/python-510/wrapped-1.wasm",
+      "wac compose worker/qualification/python/sample.wac --dep falcone:python-sample=target/python-510/inner.wasm -o target/python-510/wrapped-2.wasm"
+    ],
+    "comparisonCommand": "cmp target/python-510/wrapped-1.wasm target/python-510/wrapped-2.wasm",
+    "compositionDigests": [
+      "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+      "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f"
+    ],
+    "componentSize": 18361759,
+    "byteIdentical": true,
+    "evidenceKind": "non-production-compatibility-only",
+    "retrievability": "administrator-approved #510 procedure: complete compiler digest, sample.wac, reproduction commands and measured inner/wrapped hashes/sizes retained; no durable binary published by #510; #505 publishes its proven component",
+    "workerEngineCommand": "FS_TEST_NAMESPACE=in-falcone-staging FS_PYTHON_SAMPLE=/workspace/repo/target/python-510/wrapped-1.wasm cargo test --locked -p falcone-serverless-worker --test profile_python_runtime -- --ignored --nocapture",
+    "workerEngineExecution": "PASS: validated compilation, instantiation and handler output comparison with reviewed function-world grants",
+    "workerEngineAttempts": [
+      {
+        "compileCpuSeconds": 120,
+        "compileWallSeconds": 300,
+        "result": "FAIL: compile_cpu_limit_exceeded; no guest execution or output comparison occurred"
+      },
+      {
+        "compileCpuSeconds": 360,
+        "compileWallSeconds": 600,
+        "result": "FAIL: instantiation_failed after successful validated compilation; handler not executed and expected output not compared",
+        "testDurationSeconds": 210.94
+      },
+      {
+        "compileCpuSeconds": 360,
+        "compileWallSeconds": 600,
+        "result": "PASS: validated compilation, instantiation and handler output comparison with reviewed function-world grants",
+        "testDurationSeconds": 333.02
+      }
+    ],
+    "workerEngineOperationalFalseStart": "Initial invocation used a relative FS_PYTHON_SAMPLE path; cargo ran in worker/ and the file was not found. The recorded absolute-path attempts used the measured bytes.",
+    "workerEngineStatus": "PASS",
+    "workerEngineOutput": {
+      "count": 2,
+      "names": [
+        "a",
+        "b"
+      ],
+      "total": 5
+    }
+  },
+  "publisherArtifactAccess": {
+    "run": "https://github.com/gntik-ai/falcone-serverless/actions/runs/50423340929",
+    "artifactId": 17282956596,
+    "name": "python-alpha-compiler-evidence",
+    "archiveDigest": "sha256:4cb57315c903ff83b9b3c4c9178e73c77aa5f316ed87cb3e101ff3693b9dd2ae",
+    "headSha": "5c1a41b501921762a8503e02d74c89fe74fa2eea",
+    "verification": "GitHub connector returned artifact metadata and a download reference; archive bytes could not be read: download returned HTTP 407. The comparison contents remain administrator-stated.",
+    "directApiAttempt": "curl: (56) CONNECT tunnel failed, response 407",
+    "archiveDownloadAttempt": "curl: (22) The requested URL returned error: 407",
+    "provenance": "administrator-stated",
+    "administratorDecision": "Use administrator statement instead of downloading the archive; accepted for #510."
+  },
+  "recipeInputsMatchLocalGitCommit": "5c1a41b501921762a8503e02d74c89fe74fa2eea"
+}

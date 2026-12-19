@@ -304,7 +304,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "4", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "5", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -323,10 +323,11 @@ fn language_profile_matrix_json_contract() {
             let evidence = profile["evidence"].as_object().unwrap();
             assert_eq!(evidence.len(), 1, "allowance is not qualification");
             let allowance = &evidence["januaryAlphaAllowance"];
-            assert_eq!(allowance["readiness"], "pending-publication");
-            assert!(
-                allowance["compiler"].is_null(),
-                "no selected real compiler pin"
+            assert_eq!(allowance["readiness"], "pinned");
+            assert!(allowance["compiler"].is_object());
+            assert_eq!(
+                profile["testedExamples"],
+                serde_json::json!(["json-transform"])
             );
         } else {
             assert_eq!(
@@ -487,7 +488,7 @@ fn exported_handler_is_not_a_grantable_import() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "4" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "5" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -522,12 +523,32 @@ fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) 
 }
 
 #[test]
-fn january_alpha_allowance_is_scoped_and_pending_real_publication() {
+fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
     let mut matrix = read_json(contracts().join("language-profile-matrix.json"));
     // Trusted installation configuration and platform clock, never guest input.
     let mut installation = serde_json::json!({
         "installationScope":"non-production", "alphaOptIn":true, "date":"2027-01-15"
     });
+    let compiler = &matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["compiler"];
+    let measured_request = serde_json::json!({
+        "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"49.0.5",
+        "compilerImage":compiler["image"], "componentDigest":compiler["componentDigest"],
+        "componentSize":compiler["componentSize"]
+    });
+    assert!(scoped_alpha_eligible(
+        &matrix,
+        &installation,
+        &measured_request
+    ));
+    let mut pending = matrix.clone();
+    let pending_allowance = &mut pending["profiles"]["python"]["evidence"]["januaryAlphaAllowance"];
+    pending_allowance["compiler"] = Value::Null;
+    pending_allowance["readiness"] = serde_json::json!("pending-publication");
+    assert!(!scoped_alpha_eligible(
+        &pending,
+        &installation,
+        &measured_request
+    ));
     let mut request = serde_json::json!({
         "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"49.0.5",
         "compilerImage": format!("fixture-only.invalid/compiler@sha256:{}", "a".repeat(64)),
@@ -535,7 +556,7 @@ fn january_alpha_allowance_is_scoped_and_pending_real_publication() {
     });
     assert!(
         !scoped_alpha_eligible(&matrix, &installation, &request),
-        "owner evidence is not ready"
+        "fabricated request does not match owner measurements"
     );
     // Synthetic pins prove predicate behavior only; never publish as live evidence.
     let allowance = &mut matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"];
@@ -549,6 +570,11 @@ fn january_alpha_allowance_is_scoped_and_pending_real_publication() {
         "evidenceKind":"non-production-compatibility-only"
     });
     assert!(scoped_alpha_eligible(&matrix, &installation, &request));
+    for date in ["2027-01-01", "2027-01-31"] {
+        installation["date"] = serde_json::json!(date);
+        assert!(scoped_alpha_eligible(&matrix, &installation, &request));
+    }
+    installation["date"] = serde_json::json!("2027-01-15");
     for (field, bad) in [
         ("installationScope", serde_json::json!("production")),
         ("installationScope", serde_json::json!("unknown")),
@@ -573,6 +599,8 @@ fn january_alpha_allowance_is_scoped_and_pending_real_publication() {
         ("componentSize", serde_json::json!(124)),
         ("date", serde_json::json!("2027-02-01")),
         ("date", serde_json::json!("2026-12-31")),
+        ("date", serde_json::json!("2026-12-29")),
+        ("date", serde_json::json!("2026-12-30")),
         ("date", serde_json::json!("2027-01-xx")),
         ("date", serde_json::json!("2027-01-32")),
     ] {
@@ -658,8 +686,10 @@ fn january_compiler_record_requires_every_measured_pin() {
     }
     for (field, bad) in [
         ("image", serde_json::json!("python:latest")),
+        ("image", record["baseImage"].clone()),
         ("architecture", serde_json::json!("linux/arm64")),
         ("recipeCommit", serde_json::json!("main")),
+        ("requirementsDigest", serde_json::json!("requirements.lock")),
         ("componentSize", serde_json::json!(0)),
         ("componentDigest", serde_json::json!("unmeasured")),
         ("evidenceKind", serde_json::json!("security-qualified")),
