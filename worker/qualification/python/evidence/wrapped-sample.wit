@@ -1,0 +1,115 @@
+package root:component;
+
+world root {
+  import falcone:host/cancellation@0.2.0;
+  import falcone:host/storage@0.2.0;
+  import falcone:host/http@0.2.0;
+  import falcone:host/events@0.2.0;
+  import falcone:host/workflows@0.2.0;
+  import falcone:host/logging@0.2.0;
+  import falcone:host/progress@0.2.0;
+  import falcone:host/invocation-context@0.2.0;
+
+  export falcone:host/handler@0.2.0;
+}
+package falcone:host@0.2.0 {
+  interface cancellation {
+    variant host-error {
+      denied,
+      limit-exceeded,
+      timeout,
+      cancelled,
+    }
+
+    is-cancelled: func() -> bool;
+  }
+  interface storage {
+    use cancellation.{host-error};
+
+    resource object;
+
+    resource checkpoint;
+
+    open-object: func(key: string) -> result<object, host-error>;
+
+    read-object: func(handle: borrow<object>) -> result<list<u8>, host-error>;
+
+    write-object: func(handle: borrow<object>, data: list<u8>) -> result<_, host-error>;
+
+    open-checkpoint: func(key: string) -> result<checkpoint, host-error>;
+
+    read-checkpoint: func(handle: borrow<checkpoint>) -> result<list<u8>, host-error>;
+
+    write-checkpoint: func(handle: borrow<checkpoint>, data: list<u8>) -> result<_, host-error>;
+  }
+  interface http {
+    use cancellation.{host-error};
+
+    record header {
+      name: string,
+      value: string,
+    }
+
+    record response {
+      status: u16,
+      headers: list<header>,
+      body: list<u8>,
+    }
+
+    request: func(url: string, method: string, headers: list<header>, body: list<u8>) -> result<response, host-error>;
+  }
+  interface events {
+    use cancellation.{host-error};
+
+    publish: func(destination: string, payload: list<u8>) -> result<_, host-error>;
+  }
+  interface workflows {
+    use cancellation.{host-error};
+
+    resource execution;
+
+    start: func(workflow: string, input: list<u8>) -> result<execution, host-error>;
+
+    signal: func(handle: borrow<execution>, name: string, payload: list<u8>) -> result<_, host-error>;
+  }
+  interface logging {
+    use cancellation.{host-error};
+
+    enum level {
+      debug,
+      info,
+      warn,
+      error,
+    }
+
+    record field {
+      name: string,
+      value: string,
+    }
+
+    log: func(severity: level, message: string, fields: list<field>) -> result<_, host-error>;
+  }
+  interface progress {
+    use cancellation.{host-error};
+    use storage.{checkpoint};
+
+    report: func(completed: u64, total: u64, message: string) -> result<_, host-error>;
+
+    report-checkpoint: func(handle: borrow<checkpoint>) -> result<_, host-error>;
+  }
+  interface invocation-context {
+    invocation-key: func() -> string;
+
+    attempt-id: func() -> string;
+
+    idempotency-key: func() -> string;
+  }
+  interface handler {
+    variant handler-error {
+      invalid-input(string),
+      failed(string),
+    }
+
+    handle: func(params: list<u8>) -> result<list<u8>, handler-error>;
+  }
+}

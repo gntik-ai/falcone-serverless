@@ -14,7 +14,7 @@ and the [AGENTS.md hard rules](../../AGENTS.md#hard-rules-design-6-do-not-relax-
 `matrixVersion` identifies an immutable published matrix revision. It is a
 non-empty string; revision `1` was the initial seed and revision `2`
 adds the diagnostics `WASM-PACKAGE-NOT-IN-CATALOGUE` and `WASM-UNSUPPORTED-API` and the
-WASI version literal `none`. Revision `3` adds disabled .NET and Java profiles. Revision `4` records the January Python non-production allowance separately from qualification. Publish a new revision whenever
+WASI version literal `none`. Revision `3` adds disabled .NET and Java profiles. Revision `4` records the January Python non-production allowance separately from qualification. Revision `5` pins the published compiler and measured, reviewed json-transform sample. Publish a new revision whenever
 profile pins, capability ceilings, diagnostic meanings, evidence or lifecycle
 policy change. Consumers must pin a revision and explicitly revalidate before
 adopting another. Never silently reinterpret an existing revision or profile id.
@@ -49,10 +49,10 @@ evidence object make the absence of qualification explicit.
 | `toolchainVersion` | Exact release of the chosen trusted language toolchain. Its identity is fixed by the profile id and qualification evidence. |
 | `packageCatalogueVersion` | Exact immutable package/version catalogue revision; no base-catalog dependency is introduced here. |
 | `allowedInterfaces` | Explicit, unique list of fully qualified WIT interface identifiers. |
-| `testedExamples` | Unique, non-empty example identifiers for representative qualified workloads; at least one is required for enablement. |
+| `testedExamples` | Unique, non-empty example identifiers for reviewed workloads; naming a compatibility sample does not establish qualification. At least one is required for enablement. |
 | `diagnostics` | Unique stable codes covering every unsupported feature below. All six are mandatory per profile. |
 | `eolPolicy` | Published support end and migration/retirement policy; an unqualified seed has no support window. |
-| `evidence` | Qualification records plus optional, separate scoped allowance; Python has only a pending allowance. |
+| `evidence` | Qualification records plus optional, separate scoped allowance; Python has only a compatibility allowance. |
 | `compatibility` | Evidence of expected results and real dependency behavior for representative workloads. |
 | `adversarial` | Host-interface fuzz/adversarial evidence under the declared capability boundary. |
 | `leakage` | Fresh-instance, cross-invocation and cross-tenant leakage evidence. |
@@ -115,15 +115,15 @@ human review must assess the policy and prose.
 
 ## Seeded profiles
 
-| Language | Stable id | Initial state |
+| Language | Stable id | Owner state |
 | --- | --- | --- |
 | JavaScript | `javascript-wasi-v1` | Disabled; tested examples are named, but no evidence is recorded. |
-| Python | `python-wasi-v1` | Disabled; pending January allowance, no qualification or tested examples. |
+| Python | `python-wasi-v1` | Disabled; pinned January allowance, json-transform compatibility only; no qualification. |
 | Go | `go-wasi-v1` | Disabled; named source fixtures, no runtime evidence. |
 | .NET | `dotnet-wasi-v1` | Disabled; pinned preview componentize-dotnet fixtures, no runtime evidence. |
 | Java | `java-wasi-v1` | Disabled; no WASI component toolchain qualifies. OCI mode is the explicit alternative, never a fallback. |
 
-Every committed profile is disabled. Python records only the pending non-production allowance below; it has no qualification evidence. Its capability ceiling and toolchain are proposed compatibility inputs, not qualified support. Go records
+Every committed profile is disabled. Python records only the non-production compatibility allowance below; it has no qualification evidence. Its capability ceiling and toolchain are proposed compatibility inputs, not qualified support. Go records
 TinyGo `0.44.0`, Go `1.26.11`, wasm-tools `1.258.3` and WASI `0.2.0`;
 its Falcone capability ceiling and named source fixtures remain unverified.
 See [Go qualification](../qualification/profiles/go.md). JavaScript
@@ -189,7 +189,7 @@ The catalogue version is `2026.11.19`; no other NuGet package is qualified.
 See [the .NET qualification procedure](../qualification/profiles/dotnet.md).
 
 
-### January Python non-production allowance (revision 4)
+### January Python non-production allowance (revision 5)
 
 `januaryAlphaAllowance` under Python `evidence` records `decision`
 `administrator-2026-12-18-issue-503`. It is not any of the four qualification
@@ -200,9 +200,7 @@ records and cannot satisfy general enablement. `scope` is `non-production`,
 falcone:host/handler@0.2.0#handle; `imports` exactly match the published
 `allowedInterfaces`. No extra WASI imports are approved by this allowance.
 
-`readiness` is pending-publication and `compiler` is null in the actual owner
-matrix. Readiness therefore remains false. A subsequent immutable revision may
-record pinned readiness only with a complete compiler record: `image` is the
+`readiness` is pinned in revision 5 after reviewed guest execution. The complete `compiler` record is: `image` is the
 retrievable complete compiler repository@sha256 digest, `baseImage` is the
 separate official digest-pinned base, `architecture` is linux/amd64,
 `recipeCommit` is the full recipe Git commit, `requirementsDigest` pins the
@@ -243,3 +241,19 @@ installation stays with the administrator or authorized platform process.
 Rollback uses a new owner revision disabling allowance eligibility or the
 installation alpha switch; retain old evidence and immutable revision pins,
 move-back and the separate production qualification gate (#189/#53).
+
+Issue #510 retrieved the published complete compiler by digest in a restricted
+labelled build pod. The approved stub-WASI build and handler-only wac wrapper
+match the unchanged import/export allowance. Two compositions are byte-identical;
+the Python rebuild itself is not claimed reproducible. The reviewed engine test
+grants all eight function-world imports and returns the expected json-transform
+output. Revision 5 records the exact measured wrapped digest and positive size.
+The administrator accepted their publisher comparison/recipe statement after
+archive download returned HTTP 407, and approved retaining measured binaries and
+reproduction commands without a durable binary publication in #510. #505 publishes
+the component it proves. These provenance limits remain explicit in the
+[delivery evidence](../../worker/qualification/python/README.md#revision-5-reviewed-sample-execution).
+Pod smoke is skipped: worker 0.2.0 requires a dispatcher token since #508;
+#505 owns the cluster proof. This skip is never passing evidence. All evidence
+is compatibility-only; disabled/general qualification gates and the January
+window are unchanged. Review and administrator approval remain required.

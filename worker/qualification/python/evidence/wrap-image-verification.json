@@ -1,0 +1,7 @@
+{
+  "imageID": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+  "imageConfig": "sha256:50b6ed74b6bb52d31c35b4b7746eb9895b38e2845545be0654289454fe965b96",
+  "uid": 65532,
+  "requirementsDigest": "sha256:2441299ba8507125a5ec3aabb7ea5364e9c576b6b5013278c01c399d9e90537e",
+  "podDeletion": "delete request accepted; wait timed out after 30s; subsequent get --ignore-not-found confirmed absent"
+}

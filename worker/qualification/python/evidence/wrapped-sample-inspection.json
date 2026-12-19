@@ -1,0 +1,20 @@
+{
+  "imports": [
+    "falcone:host/cancellation@0.2.0",
+    "falcone:host/storage@0.2.0",
+    "falcone:host/http@0.2.0",
+    "falcone:host/events@0.2.0",
+    "falcone:host/workflows@0.2.0",
+    "falcone:host/logging@0.2.0",
+    "falcone:host/progress@0.2.0",
+    "falcone:host/invocation-context@0.2.0"
+  ],
+  "exports": [
+    "falcone:host/handler@0.2.0"
+  ],
+  "errors": [],
+  "compatible": true,
+  "componentDigest": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+  "componentSize": 18361759,
+  "evidenceKind": "non-production-compatibility-only"
+}
