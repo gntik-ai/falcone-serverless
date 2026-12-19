@@ -270,6 +270,7 @@
                 "non_json_body",
                 "oci_not_authorized",
                 "runtime_mode_not_wasm",
+                "profile_not_admitted",
                 "sequence_not_newer",
                 "uncertain_side_effects",
                 "unknown_execution",
@@ -402,7 +403,8 @@
                 "properties": {
                   "reason": {
                     "enum": [
-                      "runtime_mode_not_wasm"
+                      "runtime_mode_not_wasm",
+                      "profile_not_admitted"
                     ]
                   }
                 }

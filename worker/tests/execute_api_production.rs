@@ -60,6 +60,7 @@ impl Drop for Killed {
 struct Target {
     execute: SocketAddr,
     control: SocketAddr,
+    probe: Option<SocketAddr>,
     artifacts: PathBuf,
     scratch: Option<PathBuf>,
     _worker: Option<Killed>,
@@ -99,6 +100,7 @@ impl Target {
                     artifacts: std::env::var_os("EXECUTE_API_ARTIFACTS")
                         .expect("EXECUTE_API_ARTIFACTS")
                         .into(),
+                    probe: None,
                     scratch: None,
                     _worker: None,
                 }
@@ -130,7 +132,7 @@ impl Target {
         ));
         let artifacts = scratch.join("artifacts");
         std::fs::create_dir_all(&artifacts).unwrap();
-        let (execute, control) = (free_port(), free_port());
+        let (execute, control, probe) = (free_port(), free_port(), free_port());
         let config = scratch.join("worker.toml");
         let trust_roots = scratch.join("trust-roots").display().to_string();
         std::fs::write(
@@ -138,7 +140,7 @@ impl Target {
             format!(
                 "artifact_trust_roots_path = \"{trust_roots}\"\nversion = 2\npool_id = \"pool-local\"\nfalcone_api_endpoint = \"https://api.invalid\"\n\
                  falcone_dispatcher_endpoint = \"https://dispatcher.invalid\"\n\
-                 listen_port = {execute}\ncontrol_port = {control}\n\
+                 listen_port = {execute}\ncontrol_port = {control}\nprobe_port = {probe}\n\
                  concurrency = {CONCURRENCY}\nmax_wall_clock_ms = {MAX_WALL_CLOCK_MS}\n\
                  default_wall_clock_ms = {MAX_WALL_CLOCK_MS}\n\
                  max_memory_bytes = {MAX_MEMORY_BYTES}\ndefault_memory_bytes = {MAX_MEMORY_BYTES}\n\
@@ -167,6 +169,7 @@ impl Target {
             execute: format!("127.0.0.1:{execute}").parse().unwrap(),
             control: format!("127.0.0.1:{control}").parse().unwrap(),
             artifacts,
+            probe: Some(format!("127.0.0.1:{probe}").parse().unwrap()),
             scratch: Some(scratch),
             _worker: Some(Killed(worker)),
         }
@@ -1036,4 +1039,24 @@ fn dispatcher_identity_is_mandatory_on_the_production_entry_points() {
     assert_eq!(target.run(&Spec::new(&digest)).status, 200);
     assert_eq!(target.cancel("act-auth-0001").status, 404);
     assert_eq!(post(target.control, "/v1/update", b"{}").status, 401);
+}
+
+#[test]
+fn serve_binds_the_configured_probe_port() {
+    let target = Target::start();
+    let Some(probe) = target.probe else {
+        eprintln!("SKIP: configured probe-port binding is a hermetic serve test");
+        return;
+    };
+    let get = |path: &str| {
+        let mut stream = connect(probe);
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: worker\r\n\r\n").unwrap();
+        read_reply(stream).unwrap().status
+    };
+    assert_eq!(get("/readyz"), 200);
+    assert_eq!(get("/startupz"), 200);
+    assert_eq!(get("/livez"), 200);
+    std::fs::remove_dir(&target.artifacts).unwrap();
+    assert_eq!(get("/readyz"), 503);
+    assert_eq!(get("/livez"), 200);
 }

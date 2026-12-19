@@ -47,6 +47,11 @@ pub enum Unavailable {
 /// bound to capabilities. Both calls may block; the server supervises them under the
 /// execution's deadline and leaves them at `until` or on cancel.
 pub trait Platform: Send + Sync + 'static {
+    /// No generic store health protocol exists. Implementations without a check fail closed.
+    fn ready(&self) -> bool {
+        false
+    }
+
     /// Audits execute-message parsing and protocol admission rejections without retaining untrusted input or credential claims.
     fn rejected(&self, refusal: &crate::api::Refusal) {
         eprintln!(
@@ -137,6 +142,10 @@ fn bounded_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Optio
 }
 
 impl Platform for LocalPlatform {
+    fn ready(&self) -> bool {
+        std::fs::read_dir(&self.directory).is_ok()
+    }
+
     fn verify_artifact(&self, revision: &str, digest: &str, raw: &[u8]) -> bool {
         use crate::artifact_signature::{Evidence, TrustRoot, key_id_valid, verify};
         let Some(hex) = digest.strip_prefix("sha256:") else {

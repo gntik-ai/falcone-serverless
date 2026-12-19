@@ -2458,3 +2458,141 @@ fn service_identity_pool_scope_comes_only_from_trusted_configuration() {
         0
     );
 }
+
+#[test]
+fn interactive_profiles_refuse_before_artifact_load_and_admit_python() {
+    for profiles in [Some(vec!["python@1".into()]), Some(vec![])] {
+        let harness = Harness::with(1, |config| config.interactive_profiles = profiles.clone());
+        let digest = harness.world.add(&success());
+        let mut request = Spec::new(&digest).request();
+        let reply = post(
+            harness.execute_addr(),
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(
+            code(&reply),
+            (
+                409,
+                "runtime_mode_not_supported".into(),
+                "profile_not_admitted".into()
+            )
+        );
+        assert_eq!(reply.json()["result"]["retryable"], false);
+        assert_eq!(harness.world.artifact_reads.load(Ordering::Acquire), 0);
+        assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+        assert_eq!(
+            harness
+                .server
+                .cache_hooks()
+                .validations
+                .load(Ordering::Acquire),
+            0
+        );
+        request["projection"]["language_profile"]["name"] = json!("python");
+        let reply = post(
+            harness.execute_addr(),
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(
+            reply.status,
+            if profiles.as_ref().unwrap().is_empty() {
+                409
+            } else {
+                200
+            }
+        );
+    }
+}
+
+#[test]
+fn interactive_profiles_do_not_change_job_admission() {
+    let harness = Harness::with(1, |config| {
+        config.interactive_profiles = Some(vec![]);
+        config.job_profiles = serde_json::from_value(json!({
+            "profile-local@1": {"wasm": {"max_runtime": 30000}, "oci": {"max_runtime": 100}}
+        }))
+        .unwrap();
+    });
+    let digest = harness.world.add(&success());
+    let mut request = Spec::new(&digest).request();
+    request["execution_kind"] = json!("job");
+    let reply = post(
+        harness.execute_addr(),
+        "/v1/execute",
+        request.to_string().as_bytes(),
+    );
+    assert_eq!(reply.status, 200);
+    assert_eq!(harness.world.binds.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn probes_track_dependencies_and_are_isolated_from_execution_listeners() {
+    use falcone_serverless_worker::server::{LocalPlatform, ProbeConfig};
+    let dir = TempDir::new("probes");
+    let artifacts = dir.0.join("artifacts");
+    let keys = identity::Signing::new();
+    let jwks = identity::JwksServer::new(vec![keys.jwk("probe")], false);
+    let mut config = config(&dir, 1);
+    config.service_identity = Some(identity::policy(&jwks.endpoint));
+    config.probe = Some(ProbeConfig {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        startup_path: "/custom-start".into(),
+        readiness_path: "/custom-ready".into(),
+    });
+    let server = Server::start(config, Arc::new(LocalPlatform::new(&artifacts))).unwrap();
+    let probe = server.probe_addr().unwrap();
+    let get = |addr, path: &str| {
+        let mut stream = connect(addr);
+        write!(stream, "GET {path} HTTP/1.1\r\nHost: worker\r\n\r\n").unwrap();
+        let mut bytes = String::new();
+        stream.read_to_string(&mut bytes).unwrap();
+        bytes
+            .split_whitespace()
+            .nth(1)
+            .unwrap()
+            .parse::<u16>()
+            .unwrap()
+    };
+    assert_eq!(get(probe, "/custom-ready"), 503);
+    assert_eq!(get(probe, "/livez"), 200);
+    std::fs::create_dir(&artifacts).unwrap();
+    assert_eq!(get(probe, "/custom-ready"), 200);
+    assert_eq!(get(probe, "/custom-start"), 200);
+    std::fs::remove_dir(&artifacts).unwrap();
+    assert_eq!(get(probe, "/custom-ready"), 503);
+    assert_eq!(get(probe, "/livez"), 200);
+    std::fs::create_dir(&artifacts).unwrap();
+    assert_eq!(get(probe, "/custom-ready"), 200);
+    *jwks.body.lock().unwrap() = json!({"keys": []});
+    assert_eq!(get(probe, "/custom-ready"), 503);
+    assert_eq!(get(probe, "/livez"), 200);
+    *jwks.body.lock().unwrap() = json!({"keys": [keys.jwk("probe")]});
+    assert_eq!(get(probe, "/custom-ready"), 200);
+    drop(jwks); // joins the stand-in before the next request; no timing sleeps.
+    assert_eq!(get(probe, "/custom-ready"), 503);
+    assert_eq!(get(probe, "/livez"), 200);
+    for path in ["/custom-start", "/custom-ready", "/livez"] {
+        for addr in [server.execute_addr(), server.control_addr()] {
+            assert_eq!(get(addr, path), 404);
+        }
+        assert_eq!(post_as(probe, path, None, b"{}").status, 404);
+    }
+    for path in ["/v1/execute", "/v1/cancel", "/v1/update"] {
+        assert_eq!(get(probe, path), 404);
+        assert_eq!(post_as(probe, path, None, b"{}").status, 404);
+    }
+    assert_eq!(
+        post_as(server.execute_addr(), "/v1/execute", None, b"{}").status,
+        401
+    );
+    assert_eq!(
+        post_as(server.control_addr(), "/v1/cancel", None, b"{}").status,
+        401
+    );
+    assert_eq!(
+        post_as(server.control_addr(), "/v1/update", None, b"{}").status,
+        401
+    );
+}
