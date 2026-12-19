@@ -1,9 +1,11 @@
 # January Python compiler proposal — non-production, not security-qualified
 
 Owner decision: administrator, 18 December 2026, issue #503. Window: January
-2027 only. General Python status and source builds remain disabled. This recipe
-is a proposal awaiting second review and administrator approval; it is not a
-published compiler pin. No image digest has been selected. Readiness is false.
+2027 only. General Python status and source builds remain disabled. Issue #507
+commits the administrator-approved base and wheel lock and adds the main-only
+publisher. A successful publishing run is still required before there
+is a published compiler pin. R3 second review and administrator approval remain
+required for merge. Readiness is false.
 
 The exact proposed toolchain is componentize-py **0.25.1**, embedding CPython
 **3.14.0**, not a replacement release. Upstream verification:
@@ -20,37 +22,85 @@ by this allowance. If actual componentize-py output requires additional WASI
 interfaces, refuse preflight and seek a new reviewed owner revision; do not
 silently expand the ceiling or link new host APIs.
 
-## Administrator publication prerequisite
+## Repository-owned publication inputs
 
-Before building, approve this proposal and select a digest-pinned official
-`python` base for linux/amd64. Supply `requirements.lock` beside the Dockerfile:
-componentize-py==0.25.1 and every transitive dependency must have exact versions
-and verified wheel SHA-256 hashes. Only binary wheels are permitted; tenant
-sources, native extensions, Dockerfiles and install hooks are never accepted.
-Commit the approved lock alongside the recipe in the later owner revision so
-the recipe commit retrieves both inputs. The absent lock and absent base are
-intentional blockers, not placeholders to
-substitute with floating versions. No package is installed by this repository
-change. Build in an authorized platform process with the approved immutable
-base argument. Record the lock digest and recipe's full merged Git commit.
-Rebuild with the same inputs and compare outputs before describing it as
-reproducible. A verified upstream complete image may replace this recipe only
-if it contains this exact toolchain and equivalent immutable evidence.
+`base.json` records the official `python:3.12-slim-bookworm` tag, index digest,
+linux/amd64 manifest digest and UTC read date. The administrator supplied these
+from the immutable docker-library/repo-info commit and URL recorded in that file;
+Docker Hub was unreachable in the delivery sandbox. CI pulls the pinned manifest
+from Docker Hub and checks the architecture before building.
 
-Publish the COMPLETE resulting compiler image to a retrievable platform registry;
-record its repository@sha256 digest separately from the base image digest.
-A base-only pin is insufficient. Verify the published image can be retrieved by
-the installation. Generate the reviewed sample with the pinned compiler and
-function WIT, inspect all imports/exports, record SHA-256 of exact component
-bytes and byte count, then run a worker compatibility smoke in a restricted
-per-run labelled pod in the authorized shared test namespace. Keep all evidence
-labelled non-production compatibility-only. When compiler/sample artifacts are
-unavailable, explicitly report `SKIP: Python compatibility smoke: published
-compiler and measured sample unavailable`; this is not passing evidence.
+`requirements.lock` contains componentize-py 0.25.1's linux x86_64 ABI3 wheel.
+It has no transitive dependencies. The committed lock SHA-256 is
+`2441299ba8507125a5ec3aabb7ea5364e9c576b6b5013278c01c399d9e90537e`.
+The resolution was performed on Linux x86_64 with Python 3.12 using exactly:
 
-Only after these measurements may a new owner matrix revision set readiness
-`pinned` and populate compiler evidence. Current complete image, base digest,
-lock digest, recipe commit, sample digest and sample size are all **unselected /
-unmeasured**, represented by a null compiler record, never synthetic values.
-Full adversarial, leakage and crash-recovery qualification stays WAS-03
-(#189/#53). This proposal changes no runs or budgets.
+```sh
+python3 -m pip install --dry-run --ignore-installed --only-binary=:all: --no-cache-dir --index-url https://pypi.org/simple --report pip-report.json componentize-py==0.25.1
+```
+
+The helper extracts each resolved wheel's normalized name, exact version and
+SHA-256 from that report, sorts the lines and validates the result. To repeat
+both resolution and extraction with the same command used in CI:
+
+```sh
+python3 worker/qualification/python/compiler_inputs.py regenerate requirements.regenerated
+cmp worker/qualification/python/requirements.lock requirements.regenerated
+```
+
+Run this on Linux x86_64 Python 3.12 (CI uses the pinned base). CI additionally
+runs `python -m pip download --only-binary=:all: --require-hashes -r requirements.lock -d /tmp/wheels`
+in that base to verify all wheel hashes and the dependency closure. A changed
+PyPI resolution fails the comparison; updating the lock requires review.
+
+## Publisher and evidence
+
+`.github/workflows/python-alpha-compiler.yml` runs for main pushes touching
+these inputs/helpers or the workflow, and manual dispatch on main only. It uses
+only the repository GITHUB_TOKEN with contents:read and packages:write. All
+Actions are commit-pinned. Publication runs in Actions, never the delivery
+sandbox; Docker/Buildx, Skopeo, PyPI and registry network access are required.
+
+The publisher builds linux/amd64 twice with separate fresh docker-container
+builders, no cache imports and `--no-cache`. It disables attestations, sets
+SOURCE_DATE_EPOCH=0, rewrites output timestamps and disables Python bytecode
+compilation. Each OCI archive is verified against its blob hashes; architecture
+and the repository source label are checked. Manifest, config and every layer
+digest must match before the first push. Skopeo copies that exact OCI archive
+with digest preservation to
+`ghcr.io/gntik-ai/falcone-python-alpha-compiler:sha-<recipe-commit>`.
+
+A separate workflow step, without the token environment, then copies every blob
+using an explicitly anonymous client from
+`ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:<manifest-digest>`.
+A refused pull fails the run and names that reference. The repository token must
+be allowed to create packages. If GitHub creates the package private, an
+administrator must make it public and dispatch on main again. The workflow
+never changes visibility or uses a PAT; it never stores credentials in files.
+The repository source label links the package to gntik-ai/falcone-serverless.
+
+The summary and `python-alpha-compiler-evidence` artifact contain the full
+repository@digest, base tag/digests/read date, lock SHA-256, full recipe commit,
+both build outputs and anonymous pull result. Evidence is uploaded on failure
+where available. A comparison mismatch prevents publication. Local contract
+tests cannot prove reproducibility, publication or anonymous retrieval: only
+the authorized Actions run can provide that evidence.
+
+## Follow-up verification (B)
+
+Link the merged recipe commit and successful Actions run, recompute the lock
+digest and inspect both build outputs. On a machine without GHCR login, pull
+by the recorded digest; check linux/amd64, the source label, the package's
+repository association and componentize-py 0.25.1 / guest CPython 3.14.0 evidence.
+Confirm the installation pulls the same digest. Generate the reviewed sample
+using that compiler and function WIT, inspect imports/exports, record exact
+component SHA-256 and size, and run the restricted shared-cluster compatibility
+smoke. Until then report `SKIP: Python compatibility smoke: published compiler
+and measured sample unavailable`.
+
+Owner matrix v4 remains pending-publication with a null compiler record. This
+change sets no readiness and claims no runtime or security qualification.
+General Python status and source builds stay disabled. Full adversarial,
+leakage and crash-recovery qualification stays WAS-03 (#189/#53). Roll back by
+reviewed revert, retaining immutable image digests and evidence; never delete
+packages automatically or change existing consumer pins.

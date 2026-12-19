@@ -1,0 +1,10 @@
+{
+ "image": "docker.io/library/python",
+ "tag": "3.12-slim-bookworm",
+ "index_digest": "sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64",
+ "linux_amd64_manifest_digest": "sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+ "source_commit": "c4fd0b8ffb04f376c65bcf1d0f20cacd1352d3ee",
+ "source_url": "https://raw.githubusercontent.com/docker-library/repo-info/c4fd0b8ffb04f376c65bcf1d0f20cacd1352d3ee/repos/python/remote/3.12-slim-bookworm.md",
+ "read_at_utc": "2026-12-19T00:28:37Z",
+ "as_administrator_read_2026_12_19": true
+}

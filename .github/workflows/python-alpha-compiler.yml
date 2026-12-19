@@ -1,0 +1,66 @@
+name: Python alpha compiler
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'worker/qualification/python/**'
+      - '.github/workflows/python-alpha-compiler.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: python-alpha-compiler
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069
+      - name: Install pinned workflow syntax checker
+        run: |
+          curl -fsSL --retry 3 https://github.com/rhysd/actionlint/releases/download/v1.7.11/actionlint_1.7.11_linux_amd64.tar.gz -o "$RUNNER_TEMP/actionlint.tar.gz"
+          echo "900919a84f2229bac68ca9cd4103ea297abc35e9689ebb842c6e34a3d1b01b0a  $RUNNER_TEMP/actionlint.tar.gz" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/alpha-tools"
+          tar -xzf "$RUNNER_TEMP/actionlint.tar.gz" -C "$RUNNER_TEMP/alpha-tools" actionlint
+          echo "$RUNNER_TEMP/alpha-tools" >> "$GITHUB_PATH"
+      - name: Validate publisher contracts
+        run: python3 -m unittest discover -s worker/qualification/python -p 'test_*.py' -v
+      - name: Install registry transport
+        run: sudo apt-get update && sudo apt-get install -y skopeo
+      - name: Reproduce lock and verify wheels on the pinned base
+        run: |
+          base=$(python3 worker/qualification/python/compiler_inputs.py validate)
+          docker run --rm --platform linux/amd64 --entrypoint python "$base" -c 'import platform; assert platform.machine() == "x86_64"'
+          docker run --rm --platform linux/amd64 -v "$PWD/worker/qualification/python:/inputs" -w /inputs "$base" sh -ec '
+            python compiler_inputs.py regenerate /tmp/requirements.lock
+            cmp requirements.lock /tmp/requirements.lock
+            python -m pip download --only-binary=:all: --require-hashes -r requirements.lock -d /tmp/wheels
+          '
+      - name: Build twice, compare, and publish
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash worker/qualification/python/publish.sh
+      - name: Pull anonymously by published digest
+        run: bash worker/qualification/python/anonymous_pull.sh
+      - name: Record non-production evidence
+        if: always()
+        run: |
+          echo 'Non-production alpha compiler; readiness and qualification unchanged.' >> "$GITHUB_STEP_SUMMARY"
+          for file in evidence/*; do
+            [ -f "$file" ] || continue
+            echo "### $file" >> "$GITHUB_STEP_SUMMARY"
+            cat "$file" >> "$GITHUB_STEP_SUMMARY"
+            echo >> "$GITHUB_STEP_SUMMARY"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: python-alpha-compiler-evidence
+          path: evidence/
+          if-no-files-found: error
