@@ -41,6 +41,23 @@ pub fn prepare(directory: &str) -> ExitCode {
          max_memory_bytes = {MAX_MEMORY_BYTES}\ndefault_memory_bytes = {MAX_MEMORY_BYTES}\n\
          cache_path = \"{directory}/cache\"\nartifact_path = \"{directory}/artifacts\"\n"
     );
+    // A trusted pod-local JWKS server is started by the black-box suite. Only
+    // public policy is written here; signing keys and bearer tokens stay in memory.
+    let audiences = [
+        "worker",
+        "compiler",
+        "falcone-internal",
+        "oci-shim",
+        "image-intake",
+        "image-assembler",
+        "admission",
+    ]
+    .into_iter()
+    .map(|name| format!("'{name}' = 'test-{name}'\n"))
+    .collect::<String>();
+    let config = format!(
+        "{config}\n[service_identity]\ndispatcher_client_id = 'test-dispatcher'\nnamespace = 'test-execution'\nexecution_namespaces = ['test-execution']\ntenant = 'tenant-credential-canary'\nworkspace = 'workspace-credential-canary'\n[service_identity.audiences]\n{audiences}\n[[service_identity.issuers]]\nissuer = 'https://realm.invalid/realms/test'\njwks_endpoint = 'http://127.0.0.1:18084/jwks'\n"
+    );
     let written = std::fs::create_dir_all(root.join("artifacts"))
         .and_then(|()| std::fs::create_dir_all(root.join("cache")))
         .and_then(|()| std::fs::write(root.join("worker.toml"), config));

@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
 #[path = "support/execute_api_fixtures.rs"]
-mod support;
+pub mod support;
 use support::*;
 
 /// A guest that announces itself, then calls the host's invocation context for ever.
@@ -41,6 +41,7 @@ fn calling() -> Vec<u8> {
 #[derive(Default)]
 struct World {
     artifacts: Mutex<HashMap<String, Vec<u8>>>,
+    artifact_reads: AtomicUsize,
     signature_override:
         Mutex<Option<Option<falcone_serverless_worker::artifact_signature::Evidence>>>,
     signature_rejections: AtomicUsize,
@@ -134,6 +135,7 @@ impl Platform for World {
             .push(serde_json::to_value(fact).unwrap());
     }
     fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable> {
+        self.artifact_reads.fetch_add(1, Ordering::AcqRel);
         self.artifacts
             .lock()
             .unwrap()
@@ -198,7 +200,7 @@ impl Drop for TempDir {
 
 fn config(dir: &TempDir, concurrency: usize) -> ServerConfig {
     let loopback: SocketAddr = "127.0.0.1:0".parse().unwrap();
-    ServerConfig::new(
+    let mut config = ServerConfig::new(
         loopback,
         loopback,
         concurrency,
@@ -208,7 +210,9 @@ fn config(dir: &TempDir, concurrency: usize) -> ServerConfig {
         },
         dir.0.join("cache"),
         compiler(),
-    )
+    );
+    config.service_identity = Some(identity::local_policy());
+    config
 }
 
 /// The trusted compile child. In the restricted pod the suite runs beside the image's own.
@@ -405,7 +409,10 @@ fn an_invalid_handler_result_is_a_500_invalid_handler_result_that_keeps_its_logs
 /// Sends only a request line and headers promising `length` body bytes, then reads the answer.
 fn post_headers_only(addr: SocketAddr, path: &str, length: usize) -> Reply2 {
     let mut stream = connect(addr);
-    let head = format!("POST {path} HTTP/1.1\r\nHost: worker\r\nContent-Length: {length}\r\n\r\n");
+    let authorization = identity::authorization();
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nAuthorization: {authorization}\r\nHost: worker\r\nContent-Length: {length}\r\n\r\n"
+    );
     stream.write_all(head.as_bytes()).unwrap();
     read_reply(stream).expect("a response")
 }
@@ -1053,7 +1060,7 @@ fn stalled_control_connections_leave_executions_alone_and_the_listener_recovers(
 }
 
 #[test]
-fn an_update_moves_forward_only() {
+fn updates_are_denied_by_service_identity_v2() {
     let harness = Arc::new(Harness::new(1));
     let digest = harness.world.add(&spin());
     let spec = Spec::blocking(&digest);
@@ -1070,16 +1077,9 @@ fn an_update_moves_forward_only() {
             body.to_string().as_bytes(),
         )
     };
-    assert_eq!(update(2).status, 202);
-    assert_eq!(
-        code(&update(2)),
-        (409, "stale_update".into(), "sequence_not_newer".into())
-    );
-    assert_eq!(
-        code(&update(1)),
-        (409, "stale_update".into(), "sequence_not_newer".into())
-    );
-    assert_eq!(update(3).status, 202);
+    for sequence in [2, 2, 1, 3] {
+        assert_eq!(update(sequence).status, 401);
+    }
     assert_eq!(harness.cancel(&spec.activation).status, 200);
     assert_eq!(handle.join().unwrap().status, 499);
 }
@@ -1844,7 +1844,7 @@ fn http_ceilings_and_transfer_deadlines_hold_over_a_real_socket_and_slots_recove
     let before = guests();
     let mut stream = connect(harness.execute_addr());
     stream
-        .write_all(b"POST /v1/execute HTTP/1.1\r\nContent-Length: 1000\r\n\r\n0123456789")
+        .write_all(format!("POST /v1/execute HTTP/1.1\r\nAuthorization: {}\r\nContent-Length: 1000\r\n\r\n0123456789", identity::authorization()).as_bytes())
         .unwrap();
     closed_within(
         stream,
@@ -1878,8 +1878,9 @@ fn a_slow_reader_of_a_large_response_is_cut_off_and_releases_its_permit() {
     for index in 0..2 {
         let mut stream = connect(harness.execute_addr());
         let body = spec(index).request().to_string();
+        let authorization = identity::authorization();
         let head = format!(
-            "POST /v1/execute HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+            "POST /v1/execute HTTP/1.1\r\nAuthorization: {authorization}\r\nContent-Length: {}\r\n\r\n",
             body.len()
         );
         stream.write_all(head.as_bytes()).unwrap();
@@ -2020,9 +2021,10 @@ fn disconnect_does_not_cancel_an_accepted_job() {
     let body = request.to_string();
     let mut stream = connect(harness.execute_addr());
     let started = Instant::now();
+    let authorization = identity::authorization();
     write!(
         stream,
-        "POST /v1/execute HTTP/1.1\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}",
+        "POST /v1/execute HTTP/1.1\r\nAuthorization: {authorization}\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}",
         body.len(),
         body
     )
@@ -2254,4 +2256,205 @@ fn artifact_signatures_gate_compilation_cache_load_and_instantiation() {
         *harness.world.signature_override.lock().unwrap() = None;
         assert_eq!(harness.run(&spec).status, 200);
     }
+}
+
+// Service identity is exercised here so the same cases run in the restricted pod suite.
+#[test]
+fn service_identity_rejects_invalid_tokens_before_loading_or_binding() {
+    let signing = identity::Signing::new();
+    let jwks = identity::JwksServer::new(vec![signing.jwk("one")], false);
+    let policy = identity::policy(&jwks.endpoint);
+    let harness = Harness::with(1, |c| c.service_identity = Some(policy.clone()));
+    let digest = harness.world.add(&success());
+    let execute = Spec::new(&digest).request().to_string();
+    let cancel = json!({"version":"1", "type":"cancel", "activation_id":"act-auth-0001", "attempt_id":"att-local-0001", "cancel":{"state":"requested"}}).to_string();
+    let mut tokens = vec![None, Some("Bearer unsigned".into())];
+    let claims = identity::claims();
+    for aud in [json!(null), json!(["test-worker"]), json!(42)]
+        .into_iter()
+        .chain(
+            policy
+                .audiences
+                .values()
+                .filter(|v| *v != "test-worker")
+                .map(|v| json!(v)),
+        )
+    {
+        let mut bad = claims.clone();
+        bad["aud"] = aud;
+        tokens.push(Some(format!("Bearer {}", signing.token("one", &bad))));
+    }
+    for (field, value) in [
+        ("azp", json!("controller")),
+        ("azp", json!("build-orchestration")),
+        ("azp", json!("unknown")),
+        ("iss", json!("https://unlisted.invalid/realms/test")),
+        ("iat", json!(0)),
+        ("exp", json!(0)),
+        ("exp", json!(claims["iat"].as_u64().unwrap() + 301)),
+        ("iat", json!(claims["iat"].as_u64().unwrap() + 60)),
+        ("iat", json!(1.5)),
+    ] {
+        let mut bad = claims.clone();
+        bad[field] = value;
+        tokens.push(Some(format!("Bearer {}", signing.token("one", &bad))));
+    }
+    for field in ["iss", "aud", "azp", "iat", "exp"] {
+        let mut bad = claims.clone();
+        bad.as_object_mut().unwrap().remove(field);
+        tokens.push(Some(format!("Bearer {}", signing.token("one", &bad))));
+        let duplicate = format!(
+            "{{\"{field}\":{},{}",
+            claims[field],
+            &claims.to_string()[1..]
+        );
+        tokens.push(Some(format!(
+            "Bearer {}",
+            signing.sign(r#"{"alg":"ES256","kid":"one"}"#, &duplicate)
+        )));
+    }
+    for header in [
+        r#"{"alg":"none","kid":"one"}"#,
+        r#"{"alg":"HS256","kid":"one"}"#,
+        r#"{"alg":"ES256","alg":"ES256","kid":"one"}"#,
+        r#"{"alg":"ES256","kid":"one","crit":["test"]}"#,
+        r#"{"alg":"ES256","kid":"absent"}"#,
+    ] {
+        tokens.push(Some(format!(
+            "Bearer {}",
+            signing.sign(header, &claims.to_string())
+        )));
+    }
+    let mut expired = claims.clone();
+    let now = claims["iat"].as_u64().unwrap();
+    expired["iat"] = json!(now - 200);
+    expired["exp"] = json!(now - 100);
+    tokens.push(Some(format!("Bearer {}", signing.token("one", &expired))));
+    let other = identity::Signing::new();
+    tokens.push(Some(format!("Bearer {}", other.token("one", &claims))));
+    for token in &tokens {
+        for (addr, path, body) in [
+            (harness.execute_addr(), "/v1/execute", execute.as_bytes()),
+            (harness.control_addr(), "/v1/cancel", cancel.as_bytes()),
+        ] {
+            assert_eq!(post_as(addr, path, token.as_deref(), body).status, 401);
+        }
+    }
+    assert_eq!(
+        harness
+            .server
+            .hooks()
+            .guests_started
+            .load(Ordering::Acquire),
+        0
+    );
+    assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+    assert_eq!(harness.world.artifact_reads.load(Ordering::Acquire), 0);
+    assert!(harness.world.signature_rejections.load(Ordering::Acquire) == 0);
+    // Unknown-kid requests cannot cause repeated refetches.
+    assert_eq!(jwks.calls.load(Ordering::Relaxed), 1);
+    let valid = format!("Bearer {}", signing.token("one", &claims));
+    assert_eq!(
+        post_as(
+            harness.execute_addr(),
+            "/v1/execute",
+            Some(&valid),
+            execute.as_bytes()
+        )
+        .status,
+        200
+    );
+    // Authorized cancel reaches operation handling (the named attempt has finished).
+    assert_eq!(
+        post_as(
+            harness.control_addr(),
+            "/v1/cancel",
+            Some(&valid),
+            cancel.as_bytes()
+        )
+        .status,
+        404
+    );
+    assert_eq!(
+        post_as(harness.control_addr(), "/v1/update", Some(&valid), b"{}").status,
+        401
+    );
+}
+
+#[test]
+fn service_identity_empty_cache_outage_and_missing_policy_fail_closed() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = format!("http://{}/jwks", listener.local_addr().unwrap());
+    drop(listener);
+    for policy in [None, Some(identity::policy(&endpoint))] {
+        let harness = Harness::with(1, |c| c.service_identity = policy);
+        for (addr, path) in [
+            (harness.execute_addr(), "/v1/execute"),
+            (harness.control_addr(), "/v1/cancel"),
+        ] {
+            assert_eq!(
+                post_as(addr, path, Some(&identity::authorization()), b"{}").status,
+                401
+            );
+            assert_eq!(post_as(addr, path, None, b"{}").status, 401);
+        }
+        assert_eq!(
+            harness
+                .server
+                .hooks()
+                .guests_started
+                .load(Ordering::Acquire),
+            0
+        );
+        assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+        assert_eq!(harness.world.artifact_reads.load(Ordering::Acquire), 0);
+    }
+}
+
+#[test]
+fn service_identity_accepts_rotated_key_within_the_cache_bound() {
+    use falcone_serverless_worker::server::identity::Verifier;
+    let signing = identity::Signing::new();
+    let jwks = identity::JwksServer::new(vec![signing.jwk("old")], false);
+    let verifier = Verifier::new(identity::policy(&jwks.endpoint)).unwrap();
+    let old = format!("Bearer {}", signing.token("old", &identity::claims()));
+    assert!(verifier.verify(Some(&old), "execute"));
+    let rotated = identity::Signing::new();
+    *jwks.body.lock().unwrap() = json!({"keys":[rotated.jwk("new")]});
+    let new = format!("Bearer {}", rotated.token("new", &identity::claims()));
+    assert!(!verifier.verify(Some(&new), "cancel"));
+    let started = Instant::now();
+    // The production refetch interval is tested, with no shortened or disabled test policy.
+    std::thread::sleep(Duration::from_secs(30));
+    assert!(verifier.verify(Some(&new), "execute"));
+    assert!(verifier.verify(Some(&new), "cancel"));
+    assert!(started.elapsed() < Duration::from_secs(600));
+    assert!(!verifier.verify(Some(&old), "execute"));
+    assert_eq!(jwks.calls.load(Ordering::Relaxed), 2);
+}
+
+#[test]
+fn service_identity_pool_scope_comes_only_from_trusted_configuration() {
+    let harness = Harness::new(1);
+    let digest = harness.world.add(&success());
+    for field in ["tenant", "workspace"] {
+        let mut request = Spec::new(&digest).request();
+        request["credential"][field] = json!("other-scope");
+        let reply = post(
+            harness.execute_addr(),
+            "/v1/execute",
+            request.to_string().as_bytes(),
+        );
+        assert_eq!(reply.status, 401);
+    }
+    assert_eq!(harness.world.binds.load(Ordering::Acquire), 0);
+    assert_eq!(harness.world.artifact_reads.load(Ordering::Acquire), 0);
+    assert_eq!(
+        harness
+            .server
+            .hooks()
+            .guests_started
+            .load(Ordering::Acquire),
+        0
+    );
 }

@@ -49,6 +49,7 @@ impl Deadlines {
 /// A request line and headers, with the body bytes that arrived with them.
 pub struct Head {
     pub method: String,
+    pub authorization: Option<String>,
     pub path: String,
     pub content_length: Option<usize>,
     /// Body bytes received together with the headers.
@@ -133,8 +134,15 @@ pub fn read_head(stream: &mut TcpStream, deadlines: Deadlines) -> Result<Head, U
         return Err(Unreadable::Malformed);
     }
     let mut content_length = None;
+    let mut authorization = None;
     for line in lines {
         let (name, value) = line.split_once(':').ok_or(Unreadable::Malformed)?;
+        if name.eq_ignore_ascii_case("authorization") {
+            if authorization.is_some() {
+                return Err(Unreadable::Malformed);
+            }
+            authorization = Some(value.trim().to_owned());
+        }
         if name.eq_ignore_ascii_case("transfer-encoding") {
             return Err(Unreadable::Malformed);
         }
@@ -151,6 +159,7 @@ pub fn read_head(stream: &mut TcpStream, deadlines: Deadlines) -> Result<Head, U
         }
     }
     Ok(Head {
+        authorization,
         method: method.to_owned(),
         path: path.to_owned(),
         content_length,
@@ -207,6 +216,7 @@ fn reason(status: u16) -> &'static str {
         200 => "OK",
         202 => "Accepted",
         400 => "Bad Request",
+        401 => "Unauthorized",
         404 => "Not Found",
         409 => "Conflict",
         413 => "Payload Too Large",

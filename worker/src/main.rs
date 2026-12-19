@@ -123,6 +123,12 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
         compiler,
     );
     server_config.job_profiles = config.job_profiles.clone();
+    server_config.service_identity = Some(
+        config
+            .service_identity
+            .clone()
+            .ok_or("service_identity: required to serve")?,
+    );
     let platform = std::sync::Arc::new(
         server::LocalPlatform::new(config.artifact_path())
             .with_trust_roots(config.artifact_trust_roots_path()),

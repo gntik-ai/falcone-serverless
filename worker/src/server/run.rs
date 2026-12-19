@@ -44,6 +44,16 @@ pub(super) fn execute(shared: &Arc<Shared>, body: &[u8], slot: Permit) -> (u16, 
         .map(|d| d.as_millis() as u64)
         .unwrap_or(0);
     let plan = request.plan();
+    // The dispatcher service token conveys no tenant persona. Pool configuration
+    // supplies scope; authenticated request fields must agree before any binding/load.
+    if shared.identity.as_ref().is_none_or(|v| {
+        plan.context.tenant != v.config.tenant || plan.context.workspace != v.config.workspace
+    }) {
+        return (
+            401,
+            br#"{"code":"unauthorized","reason":"pool_scope_mismatch"}"#.to_vec(),
+        );
+    }
     let limits = match request.execution_limits(shared.config.ceilings) {
         Ok(limits) => limits,
         Err(refusal) => return request.failure(refusal, Vec::new()),

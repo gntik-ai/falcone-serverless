@@ -292,6 +292,10 @@ fn embedded_fixtures_match_the_reviewed_sources() {
             include_str!("support/execute_api_fixtures.rs"),
         ),
         ("host.wit", include_str!("../wit/host.wit")),
+        (
+            "service_identity.rs",
+            include_str!("support/service_identity.rs"),
+        ),
     ] {
         assert_eq!(
             digests[name],
