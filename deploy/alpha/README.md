@@ -273,3 +273,73 @@ fetch credential and roots separately after disabling alpha. Reverting #515
 returns to #506 manifests, which start with an empty artifact directory and refuse
 execution for missing files and roots. R3 still requires independent review and
 explicit operator approval before merge; staging installation remains the operator's.
+
+## Python execution API proof (#505)
+
+This opt-in proof extends the same installed-manifest harness, with token checking
+on and a real digest-pinned worker. It never builds a component or changes profile
+status. The administrator's revision-5 json-transform pin replaces hash-sha256;
+its default input and expected output come from the Python qualification owner
+record. Save public operator metadata as JSON (no credentials):
+
+```json
+{
+  "artifact_id": "OPERATOR_ARTIFACT_ID",
+  "sha256": "sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f",
+  "component_path": "/operator/supplied/component.wasm"
+}
+```
+
+The path must contain the operator's built bytes; the proof checks their digest
+before installing anything. For another operator workload, additionally supply
+`input`, `expected` (the complete v1 handler result, including `statusCode`), and
+`raise_input` (input that makes that same Python handler raise). The pinned
+sample defaults to the documented two-item input, result
+`{"statusCode":200,"body":{"count":2,"names":["a","b"],"total":5}}`, and
+`{}` for its missing-items exception. No synthetic guest substitutes for Python.
+
+```sh
+FS_TEST_CLUSTER=1 FS_TEST_NAMESPACE_MODE=shared FS_TEST_NAMESPACE=in-falcone-staging \
+  FS_ALPHA_TEST_RUN=YOUR_AUTHORIZED_RUN_UUID \
+  FS_ALPHA_PYTHON_ARTIFACT=/operator/public-artifact-metadata.json \
+  FS_ALPHA_PROOF_OUTPUT=target/alpha-python-proof.json \
+  cargo test --locked --test execute_api_local alpha_python_execution_proof -- --nocapture
+```
+
+Use shared mode only with the administrator's install-test allowance. All created
+objects use per-run names and labels and the existing ownership-checked cleanup.
+The stand-in receives public signed bytes through API exec instead of a ConfigMap
+(the Python component exceeds the ConfigMap limit). Artifact and dispatcher
+signing keys remain in memory. Delivery uses the real signed-fetch init container.
+The test rejects an invalid dispatcher token, checks both successful envelopes
+and their runtime identities, checks `execution_failed` (reason `handler_failed` or a Python exception
+reported as `guest_trapped`) and
+`timeout/deadline_exceeded`, and executes successfully after each failure. The
+1 ms deadline case uses the warmed Python component; the first compilation has
+an operator-test budget of 600 seconds, subject to the worker's existing compile
+limits. The second request has a 30-second execution/HTTP deadline. Both timings
+and response envelopes are saved with the worker image, artifact ID, digest and
+run ID. A separate pool requests an incorrect digest while the stand-in serves
+the original bytes: the fetcher must refuse publication and execution must report
+`execution_failed/artifact_unavailable`.
+
+Exit 77 from the Python harness means skipped qualification; Cargo permits that
+exit so the workspace suite remains usable without the operator artifact. Its
+`ok` test-runner line **does not establish live qualification**: inspect the
+explicit SKIP messages and saved report. With no artifact metadata, the harness
+still attempts cluster server-side object/Pod dry runs, then records execution,
+timings, failure/recovery, wrong-digest and readiness checks as SKIPPED. Without
+the cluster gate it prints SKIP and makes no cluster calls. Cross-namespace
+isolation always remains a visible skip in shared mode.
+
+Administrator handoff: no artifact ID exists for the pinned component as of this
+run, so no successful Python execution or timing is claimed. Supplying that
+artifact is required for the pre-staging proof; rebuilding different bytes does
+not satisfy it. This is not a Falcone workaround or a security/egress qualification.
+
+Run `07bed8f9-9383-444f-9de4-9a39fdf103a1` on 2026-12-19 reached the
+cluster API in the authorized shared namespace and passed the server-side
+manifest and restricted Pod dry runs. No objects were persisted. The operator
+artifact was unavailable, so execution, readiness, both timings, failures,
+recovery and wrong-digest checks were explicitly SKIPPED, with a saved report at
+`target/alpha-python-proof.json`. This run is not successful Python qualification.

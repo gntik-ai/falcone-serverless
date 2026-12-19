@@ -6,6 +6,7 @@ the stand-in's memory and supplied to openssl over stdin, never mounted or logge
 import base64
 import contextlib
 import json
+import os
 from pathlib import Path
 import socket
 import ssl
@@ -45,7 +46,7 @@ class Handler(BaseHTTPRequestHandler):
         body=None
         if self.path=='/jwks': body=json.dumps(fixture['jwks']).encode()
         elif self.headers.get('Authorization')=='Bearer alpha-test-only':
-            if self.path==path: body=bytes(artifact['component'])
+            if self.path in (path, path.replace(artifact['digest'], 'sha256:'+'0'*64)): body=(root/'component.wasm').read_bytes()
             elif self.path==path+'.signature.json': body=json.dumps(artifact['evidence']).encode()
         self.send_response(200 if body is not None else 404)
         body=body if body is not None else b'not found'
@@ -106,8 +107,9 @@ def run(p, fixture, run_id, kubectl, owned):
         return name
 
     # The stand-in receives only public signed fixture material and public JWKS.
+    public_artifact = {key: value for key, value in fixture['artifact'].items() if key != 'component'}
     source = create('ConfigMap', '-standin', data={'fixture.json': json.dumps({
-        'artifact': fixture['artifact'], 'jwks': fixture['jwks']})})
+        'artifact': public_artifact, 'jwks': fixture['jwks']})})
     create('NetworkPolicy', '-standin', spec={
         'podSelector': {'matchLabels': {'falcone.test/run': run_id, 'falcone.test/standin': prefix}},
         'policyTypes': ['Ingress'], 'ingress': [{'from': [{'podSelector': {
@@ -139,6 +141,10 @@ def run(p, fixture, run_id, kubectl, owned):
         if time.monotonic() >= deadline:
             raise ValueError('stand-in did not produce its run-local public certificate')
         time.sleep(0.2)
+    # Stream public component bytes through the API, avoiding the ConfigMap size limit.
+    subprocess.run(['kubectl', 'exec', '-i', '-n', namespace, pod, '--', 'python3', '-c',
+        "import sys,pathlib;pathlib.Path('/tmp/public/component.wasm').write_bytes(sys.stdin.buffer.read())"],
+        input=bytes(fixture['artifact']['component']), check=True, capture_output=True, timeout=180)
     ca = create('ConfigMap', '-ca', data={'ca.pem': certificate}, binaryData={
         'ca.der': base64.b64encode(ssl.PEM_cert_to_DER_cert(certificate)).decode()})
     artifact = fixture['artifact']
@@ -150,6 +156,8 @@ def run(p, fixture, run_id, kubectl, owned):
         {'action_id': 'test-function', 'digest': artifact['digest']}])})
     failed = create('ConfigMap', '-failed', data={'components.json': json.dumps([
         {'action_id': 'absent-function', 'digest': artifact['digest']}])})
+    mismatch = create('ConfigMap', '-mismatch', data={'components.json': json.dumps([
+        {'action_id': 'test-function', 'digest': 'sha256:' + '0' * 64}])})
     p = dict(p, tenant='tenant-credential-canary', workspace='workspace-credential-canary',
         dispatcher_client_id='test-dispatcher', issuer='https://realm.invalid/realms/test',
         jwks_endpoint='https://alpha-standin.invalid:8443/jwks', jwks_endpoint_ip=address,
@@ -157,8 +165,25 @@ def run(p, fixture, run_id, kubectl, owned):
         fetch_ca_configmap=ca, identity_ca_configmap=ca, fetch_credential_secret=credential,
         audiences={key: 'test-' + key for key in render.AUDIENCES})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    for case in ('signed', 'no-root', 'failed-fetch'):
-        params = dict(p, name=prefix + '-' + case, component_list_configmap=failed if case == 'failed-fetch' else components,
+    records = []
+    proof = fixture.get('proof')
+
+    def save_report(status):
+        output = Path(os.environ.get('FS_ALPHA_PROOF_OUTPUT', Path(__file__).resolve().parents[2] / 'target/alpha-python-proof.json'))
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps({'worker_image': p['worker_image'], 'artifact_id': proof['artifact_id'],
+            'sha256': artifact['digest'], 'run': run_id, 'status': status,
+            'cross_namespace': 'SKIPPED: separately authorized namespace required',
+            'records': records}, indent=2) + '\n')
+    if proof:
+        import proof as assertions
+        if artifact['digest'] != assertions.PIN and ('input' not in proof or 'expected' not in proof or 'raise_input' not in proof):
+            raise ValueError('custom artifact requires input, expected envelope result and raise_input')
+        proof.setdefault('input', assertions.INPUT)
+        proof.setdefault('expected', {'statusCode': 200, 'body': assertions.EXPECTED})
+        proof.setdefault('raise_input', {})
+    for case in (('signed', 'mismatch') if proof else ('signed', 'no-root', 'failed-fetch')):
+        params = dict(p, name=prefix + '-' + case, component_list_configmap=(mismatch if case == 'mismatch' else failed if case == 'failed-fetch' else components),
                       artifact_trust_roots={'kind': 'configMap', 'name': prefix + '-absent' if case == 'no-root' else roots})
         for document in render.render(params)['items']:
             kubectl('create', '-f', '-', document=document)
@@ -172,8 +197,19 @@ def run(p, fixture, run_id, kubectl, owned):
         request['projection']['language_profile'] = {'name': 'python', 'version': '1'}
         request['deadline'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() + 120))
         with forward(namespace, 'deployment/' + params['name'], 8080) as endpoint:
+            if proof and case == 'signed':
+                try:
+                    assertions.exercise(endpoint, fixture, records)
+                finally:
+                    save_report('INCOMPLETE')
+                print('PASS: Python execution, runtime identity, failure recovery and timings')
+                continue
+            if case == 'mismatch':
+                request = json.loads(json.dumps(request))
+                for key in ('artifact_digest', 'component_digest'):
+                    request['projection'][key] = 'sha256:' + '0' * 64
             call = urllib.request.Request(endpoint + '/v1/execute', data=json.dumps(request).encode(),
-                headers={'Authorization': fixture['authorization'], 'Content-Type': 'application/json'})
+                headers={'Authorization': assertions.dispatcher_authorization(fixture) if proof else fixture['authorization'], 'Content-Type': 'application/json'})
             try:
                 response = opener.open(call, timeout=90)
             except urllib.error.HTTPError as error:
@@ -182,11 +218,17 @@ def run(p, fixture, run_id, kubectl, owned):
                 body = json.load(response)
                 result = body.get('result', body)
                 expected = {'signed': (200, None), 'no-root': (422, 'artifact_signature_invalid'),
-                            'failed-fetch': (500, 'execution_failed')}[case]
+                            'mismatch': (500, 'execution_failed'), 'failed-fetch': (500, 'execution_failed')}[case]
                 if (response.status, result.get('code')) != expected:
                     raise ValueError('unexpected worker response in ' + case)
-                if case == 'failed-fetch' and result.get('detail', {}).get('reason') != 'artifact_unavailable':
+                if case in ('mismatch', 'failed-fetch') and result.get('detail', {}).get('reason') != 'artifact_unavailable':
                     raise ValueError('unexpected missing-artifact reason')
+                if proof:
+                    assertions.check_envelope(body, request)
+                    if body.get('status') != 'failure' or body.get('logs') != []:
+                        raise ValueError('wrong digest executed a handler')
+                    records.append({'case': case, 'http_status': response.status, 'envelope': body})
+                    save_report('EXECUTION_CHECKS_PASSED')
         print('PASS: restricted worker alpha ' + case + ': ' + str(expected))
     print('SKIP: cross-namespace isolation: this account is authorized only in FS_TEST_NAMESPACE')
     return 77

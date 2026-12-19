@@ -66,7 +66,7 @@ class FetchTests(unittest.TestCase):
     def test_real_https_standin_keeps_keys_in_memory_and_serves_digest_paths(self):
         component = b'\x00asm\x0d\x00\x01\x00'
         digest = 'sha256:' + hashlib.sha256(component).hexdigest()
-        fixture = {'artifact': {'component': list(component), 'digest': digest,
+        fixture = {'artifact': {'digest': digest,
                                'evidence': {'test': 'opaque evidence'}}, 'jwks': {'keys': []}}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -82,6 +82,7 @@ class FetchTests(unittest.TestCase):
             server = subprocess.Popen(['python3', '-B', '-c', script], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             try:
                 self.assertIn(b'certificate', server.stdout.readline())
+                (root / 'public/component.wasm').write_bytes(component)
                 context = ssl.create_default_context(cafile=str(root / 'public/ca.pem'))
                 resolver = socket.getaddrinfo
                 def resolve(host, *args, **kwargs):
@@ -89,6 +90,10 @@ class FetchTests(unittest.TestCase):
                 with patch.object(socket, 'getaddrinfo', resolve):
                     fetch.fetch_one(f'https://alpha-standin.invalid:{port}', 'alpha-test-only', {
                         'digest': digest, 'action_id': 'test-function'}, artifacts, context)
+                    with self.assertRaises(ValueError):
+                        fetch.fetch_one(f'https://alpha-standin.invalid:{port}', 'alpha-test-only', {
+                            'digest': 'sha256:' + '0' * 64, 'action_id': 'test-function'}, artifacts, context)
+                    self.assertFalse((artifacts / ('0' * 64 + '.wasm')).exists())
                 self.assertEqual((artifacts / (digest[7:] + '.wasm')).read_bytes(), component)
                 self.assertEqual(json.loads((artifacts / (digest[7:] + '.signature.json')).read_bytes()), fixture['artifact']['evidence'])
                 for file in root.rglob('*'):
