@@ -8,6 +8,8 @@ pub struct RuntimeConfig {
     #[serde(default = "default_u32::<1>")]
     pub version: u32,
     #[serde(skip)]
+    pub service_identity: Option<falcone_serverless_worker::server::identity::Config>,
+    #[serde(skip)]
     pub job_profiles: falcone_serverless_worker::job::JobProfiles,
     /// The execute listener: serves only `POST /v1/execute`.
     #[serde(default = "default_u16::<8080>")]
@@ -110,6 +112,10 @@ impl RuntimeConfig {
             value["job_profiles"] =
                 serde_json::to_value(&self.job_profiles).map_err(|e| e.to_string())?;
         }
+        if let Some(identity) = &self.service_identity {
+            value["service_identity"] =
+                serde_json::to_value(identity).map_err(|e| e.to_string())?;
+        }
         Ok(value)
     }
 }
@@ -170,6 +176,19 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
         .get("version")
         .and_then(toml::Value::as_integer)
         .unwrap_or(1);
+    let identity = if matches!(version, 2 | 3) {
+        table
+            .remove("service_identity")
+            .map(|value| {
+                let identity: falcone_serverless_worker::server::identity::Config =
+                    value.try_into().map_err(parse)?;
+                identity.validate().map_err(str::to_owned)?;
+                Ok::<_, String>(identity)
+            })
+            .transpose()?
+    } else {
+        None
+    };
     let jobs = if version == 3 {
         let profiles: falcone_serverless_worker::job::JobProfiles = table
             .remove("job_profiles")
@@ -207,6 +226,7 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
         None
     };
     let mut config: RuntimeConfig = table.try_into().map_err(parse)?;
+    config.service_identity = identity;
     if let Some(extension) = extension {
         config.version = version as u32;
         config.job_profiles = jobs;
@@ -597,10 +617,10 @@ mod tests {
         assert_documented_values(&config);
     }
 
-    struct TempConfig(std::path::PathBuf);
+    pub(super) struct TempConfig(pub(super) std::path::PathBuf);
 
     impl TempConfig {
-        fn new(text: &str) -> Self {
+        pub(super) fn new(text: &str) -> Self {
             use std::io::Write;
             use std::sync::atomic::{AtomicU64, Ordering};
             static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -792,6 +812,91 @@ mod artifact_trust_config_tests {
                 "version = 2\nartifact_trust_roots_path = \" \"\n{minimal}"
             ))
             .is_err()
+        );
+    }
+}
+
+#[cfg(test)]
+mod identity_config_tests {
+    const DOC: &str =
+        include_str!("../../docs/contracts/worker-execution-api/dispatcher-identity.md");
+    fn config() -> String {
+        let identity = DOC
+            .split_once("```toml\n")
+            .unwrap()
+            .1
+            .split_once("\n```")
+            .unwrap()
+            .0;
+        format!(
+            "version = 2\npool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'\n{identity}"
+        )
+    }
+
+    #[test]
+    fn identity_policy_is_explicit_closed_and_preserved_in_effective_config() {
+        let text = config();
+        let config = super::load_from_str(&text).unwrap();
+        assert_eq!(
+            config.effective().unwrap()["service_identity"]["namespace"],
+            "configured-execution-namespace"
+        );
+        for switch in [
+            "enabled",
+            "disabled",
+            "skip_verification",
+            "allow_unsigned",
+            "test_mode",
+        ] {
+            let bad = text.replace(
+                "[service_identity]\n",
+                &format!("[service_identity]\n{switch} = false\n"),
+            );
+            assert!(super::load_from_str(&bad).is_err());
+        }
+        assert!(super::load_from_str(&text.replace("version = 2", "version = 1")).is_err());
+    }
+
+    #[test]
+    fn identity_policy_rejects_missing_ambiguous_or_unbound_trust() {
+        for (from, to) in [
+            (
+                "execution_namespaces = [\"configured-execution-namespace\"]",
+                "execution_namespaces = []",
+            ),
+            (
+                "namespace = \"configured-execution-namespace\"",
+                "namespace = \"other-namespace\"",
+            ),
+            ("configured-shim-audience", "configured-worker-audience"),
+            ("configured-dispatcher-client", "*"),
+            ("configured-tenant", ""),
+            (
+                "https://identity.example.invalid/realms/configured-realm/protocol/openid-connect/certs",
+                "http://identity.example.invalid/certs",
+            ),
+            (
+                "ca_certificate_path = \"/etc/falcone/identity-ca.der\"",
+                "ca_certificate_path = \"\"",
+            ),
+        ] {
+            assert!(
+                super::load_from_str(&config().replace(from, to)).is_err(),
+                "{from}"
+            );
+        }
+    }
+
+    #[test]
+    fn serving_without_policy_never_opens_listeners() {
+        let text = "version = 2\npool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'";
+        let fixture = super::tests::TempConfig::new(text);
+        let args = ["serve".into(), fixture.0.as_os_str().to_owned()];
+        let (mut output, mut errors) = (Vec::new(), Vec::new());
+        assert_ne!(crate::run_with_io(&args, &mut output, &mut errors), 0);
+        assert_eq!(
+            String::from_utf8(errors).unwrap().trim(),
+            "service_identity: required to serve"
         );
     }
 }

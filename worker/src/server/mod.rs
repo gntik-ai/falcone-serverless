@@ -16,6 +16,7 @@
 //! other request gets `503 busy`.
 
 mod http;
+pub mod identity;
 mod platform;
 mod redact;
 mod run;
@@ -47,6 +48,8 @@ pub const CONTROL_CONNECTIONS: usize = 16;
 
 #[derive(Clone, Debug)]
 pub struct ServerConfig {
+    /// Missing policy denies every protected call; there is no unsigned mode.
+    pub service_identity: Option<identity::Config>,
     pub execute_addr: SocketAddr,
     pub control_addr: SocketAddr,
     /// At most this many executions run at once.
@@ -75,6 +78,7 @@ impl ServerConfig {
         compiler: std::path::PathBuf,
     ) -> Self {
         Self {
+            service_identity: None,
             execute_addr,
             control_addr,
             concurrency: concurrency.max(1),
@@ -306,6 +310,7 @@ pub mod hooks {
 }
 
 pub(crate) struct Shared {
+    identity: Option<identity::Verifier>,
     pub(crate) config: ServerConfig,
     pub(crate) platform: Arc<dyn Platform>,
     cache: Mutex<Cache>,
@@ -401,12 +406,19 @@ impl Server {
                 .validate()
                 .map_err(std::io::Error::other)?;
         }
+        let identity = config
+            .service_identity
+            .clone()
+            .map(identity::Verifier::new)
+            .transpose()
+            .map_err(std::io::Error::other)?;
         let execute = TcpListener::bind(config.execute_addr)?;
         let control = TcpListener::bind(config.control_addr)?;
         let mut cache = Cache::new(&config.cache_dir, &config.compiler)
             .map_err(|error| std::io::Error::other(error.code))?;
         cache.set_enabled(std::env::var_os("FS_CODE_CACHE_DISABLED").is_none());
         let shared = Arc::new(Shared {
+            identity,
             platform,
             cache: Mutex::new(cache),
             abandoned: Arc::new(Abandoned::new(config.abandoned_steps)),
@@ -594,6 +606,9 @@ fn serve_execute(shared: &Arc<Shared>, stream: &mut TcpStream, deadlines: Deadli
     if head.method != "POST" || head.path != "/v1/execute" {
         return not_found(stream, deadlines);
     }
+    if !authorized(shared, &head, "execute") {
+        return unauthorized(stream, deadlines);
+    }
     let Some(length) = head.content_length else {
         return unreadable(stream, Unreadable::Malformed, deadlines);
     };
@@ -634,6 +649,16 @@ fn serve_control(shared: &Arc<Shared>, stream: &mut TcpStream, deadlines: Deadli
         ("POST", "/v1/update") => Control::Update,
         _ => return not_found(stream, deadlines),
     };
+    if !authorized(
+        shared,
+        &head,
+        match operation {
+            Control::Cancel => "cancel",
+            Control::Update => "update",
+        },
+    ) {
+        return unauthorized(stream, deadlines);
+    }
     let length = match head.content_length {
         Some(length) if length <= http::MAX_CONTROL => length,
         Some(_) => return unreadable(stream, Unreadable::BodyTooLarge, deadlines),
@@ -686,4 +711,20 @@ fn serve_control(shared: &Arc<Shared>, stream: &mut TcpStream, deadlines: Deadli
 enum Control {
     Cancel,
     Update,
+}
+
+fn authorized(shared: &Shared, head: &Head, operation: &str) -> bool {
+    shared
+        .identity
+        .as_ref()
+        .is_some_and(|verifier| verifier.verify(head.authorization.as_deref(), operation))
+}
+
+fn unauthorized(stream: &mut TcpStream, deadlines: Deadlines) {
+    let _ = http::respond(
+        stream,
+        401,
+        br#"{"code":"unauthorized","reason":"service_identity_denied"}"#,
+        deadlines.response,
+    );
 }

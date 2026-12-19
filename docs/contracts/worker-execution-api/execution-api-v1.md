@@ -6,10 +6,15 @@ Version: 1
 This is the Wasm-worker execution API of RUN-01 (FR-RUN-01, FR-RUN-02), the early provider of
 `ctr-worker-execution-api` under ADR 0010 D1. `worker/src/api` defines the messages and their
 parsers; `worker/src/server` serves them over HTTP on two pod-local listeners (see
-[Transport](#transport-two-pod-local-listeners)) and drives the engine harness. How the dispatcher
-authenticates to either listener is not decided here: it is recorded with INV-01
-(gntik-ai/falcone), and until then the listeners are reachable only inside the pod network and
-pools stay at zero replicas. The [OCI profile](oci-profile.md) is an independent profile of the
+[Transport](#transport-two-pod-local-listeners)) and drives the engine harness. Dispatcher
+identity adopts INV-01's **platform-service-identity v2** from `gntik-ai/falcone`,
+commit `1e7e9e91a446a3f6c4edbcf7f1a5018697cb14fa`,
+blob `9bab8d0e26864a64d2e8178504b79470e3a612b5`,
+SHA-256 `eec8000e047e5735c3411c1f11cb90d3c79c82413a13f5de5a42abbb3c2f2e97`
+(`docs/contracts/platform-service-identity-v2.md` in that repository). This is the
+administrator-approved #508 pin; the repository's platform-service-identity v1 remains
+unchanged. See [mandatory dispatcher verification](dispatcher-identity.md) for configuration,
+cache behavior, and the execute/cancel grants. The [OCI profile](oci-profile.md) is an independent profile of the
 same contract name for mode `oci`.
 
 ADR 0006 (pool identity and the credential format) and ADR 0009 (Falcone authoritative for

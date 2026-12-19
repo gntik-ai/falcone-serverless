@@ -12,6 +12,7 @@
 pub mod functions_v1;
 
 pub(crate) mod grants;
+pub(crate) mod identity_json;
 mod messages;
 mod projection;
 mod refusal;

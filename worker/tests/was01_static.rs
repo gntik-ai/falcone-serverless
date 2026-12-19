@@ -163,6 +163,13 @@ fn embedded_fixtures_are_exact_and_import_free() {
 /// Wasmtime artifact-loading API still fails the guard (`loads_precompiled_code`), so the
 /// allowance can never carry a `Module` or `Component` load.
 fn json_parsing(path: &Path, source: &str) -> bool {
+    // The identity wire decoder uses this exact serde visitor entry point for
+    // duplicate-member checks. This remains JSON-only and confined to the API tree.
+    let source = if path == Path::new("api/identity_json.rs") {
+        source.replace("d.deserialize_any(Visitor)", "")
+    } else {
+        source.to_owned()
+    };
     path.starts_with("api")
         && source
             .replace("fn deserialize<", "")
@@ -300,6 +307,7 @@ fn serde_json_parsing_is_allowed_only_under_the_api_directory() {
         "host/runtime.rs",
         "artifact/mod.rs",
         "api.rs",
+        "server/identity.rs",
         "api_extra/types.rs",
         "apis/types.rs",
         "cache/other.rs",
@@ -325,6 +333,7 @@ fn serde_json_parsing_is_allowed_only_under_the_api_directory() {
         for path in [
             "api/types.rs",
             "api/nested/loader.rs",
+            "api/identity_json.rs",
             "host/runtime.rs",
             "qualification/leakage.rs",
             "config.rs",
@@ -332,6 +341,15 @@ fn serde_json_parsing_is_allowed_only_under_the_api_directory() {
             let source = format!("{serde}\nfn load() {{ {api}; }}");
             assert!(!source_valid(Path::new(path), &source), "{path}: {api}");
         }
+    }
+    let visitor = format!("{serde}\nd.deserialize_any(Visitor)");
+    assert!(source_valid(Path::new("api/identity_json.rs"), &visitor));
+    for path in [
+        "api/types.rs",
+        "api/identity_json.rs.bak",
+        "server/identity.rs",
+    ] {
+        assert!(!source_valid(Path::new(path), &visitor), "{path}");
     }
     let call = "let v = Vec::<String>::deserialize(input)?;";
     assert!(source_valid(Path::new("api/types.rs"), call));

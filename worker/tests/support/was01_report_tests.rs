@@ -1104,6 +1104,12 @@ fn documentation_names_the_entire_inventory_and_dependency_guard_is_pinned_to_ba
     let lock = include_str!("../../../Cargo.lock");
     use super::was01_report::dependency_guard;
     assert!(dependency_guard(root, worker, lock));
+    // #508 permits only this exact already-locked production TLS dependency.
+    assert!(!dependency_guard(
+        root,
+        &worker.replace("=0.23.46", "=0.23.47"),
+        lock
+    ));
     assert!(!dependency_guard(
         root,
         &worker.replace("[dependencies]", "[dependencies]\ninjected = \"1\""),

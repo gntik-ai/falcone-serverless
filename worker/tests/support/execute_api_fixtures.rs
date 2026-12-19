@@ -466,9 +466,17 @@ pub fn connect(addr: SocketAddr) -> TcpStream {
 
 /// One request in one write, then the whole response.
 pub fn post(addr: SocketAddr, path: &str, body: &[u8]) -> Reply2 {
+    post_as(addr, path, Some(&identity::authorization()), body)
+}
+
+/// The same transport with an explicit caller; never writes bearer material to disk.
+pub fn post_as(addr: SocketAddr, path: &str, authorization: Option<&str>, body: &[u8]) -> Reply2 {
     let mut stream = connect(addr);
+    let auth = authorization
+        .map(|v| format!("Authorization: {v}\r\n"))
+        .unwrap_or_default();
     let mut message = format!(
-        "POST {path} HTTP/1.1\r\nHost: worker\r\nContent-Length: {}\r\n\r\n",
+        "POST {path} HTTP/1.1\r\n{auth}Host: worker\r\nContent-Length: {}\r\n\r\n",
         body.len()
     )
     .into_bytes();
@@ -541,3 +549,6 @@ pub fn artifact_evidence_for_revision(
         signature,
     }
 }
+
+#[path = "service_identity.rs"]
+pub mod identity;

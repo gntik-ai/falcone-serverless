@@ -343,6 +343,15 @@
         ],
         "version": "=1.1.5"
       },
+      "rustls": {
+        "version": "=0.23.46",
+        "default-features": false,
+        "features": [
+          "std",
+          "ring",
+          "tls12"
+        ]
+      },
       "serde": {
         "features": [
           "derive"

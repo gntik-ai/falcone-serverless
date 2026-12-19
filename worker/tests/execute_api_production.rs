@@ -15,7 +15,7 @@
 #![cfg(target_os = "linux")]
 
 #[path = "support/execute_api_fixtures.rs"]
-mod support;
+pub mod support;
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -148,6 +148,13 @@ impl Target {
             ),
         )
         .unwrap();
+        use std::io::Write as _;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&config)
+            .unwrap()
+            .write_all(identity::local_policy_toml().as_bytes())
+            .unwrap();
         let worker = std::process::Command::new(worker_binary())
             .arg("serve")
             .arg(&config)
@@ -259,8 +266,10 @@ fn ran(reply: &Reply2) -> bool {
 
 fn headers_only(addr: SocketAddr, length: usize) -> Reply2 {
     let mut stream = connect(addr);
-    let head =
-        format!("POST /v1/execute HTTP/1.1\r\nHost: worker\r\nContent-Length: {length}\r\n\r\n");
+    let authorization = identity::authorization();
+    let head = format!(
+        "POST /v1/execute HTTP/1.1\r\nAuthorization: {authorization}\r\nHost: worker\r\nContent-Length: {length}\r\n\r\n"
+    );
     stream.write_all(head.as_bytes()).unwrap();
     read_reply(stream).expect("a response")
 }
@@ -718,7 +727,13 @@ fn http_ceilings_hold_over_a_real_socket_and_the_worker_recovers() {
     assert_eq!(target.run(&ok).status, 200);
     let mut stream = connect(target.control);
     stream
-        .write_all(b"POST /v1/cancel HTTP/1.1\r\nContent-Length: 1048576\r\n\r\n")
+        .write_all(
+            format!(
+                "POST /v1/cancel HTTP/1.1\r\nAuthorization: {}\r\nContent-Length: 1048576\r\n\r\n",
+                identity::authorization()
+            )
+            .as_bytes(),
+        )
         .unwrap();
     let reply = read_reply(stream).expect("a response");
     assert_eq!(
@@ -936,9 +951,10 @@ fn was03_worker_crash_recovers_without_replaying_the_killed_attempt() {
             .with(|s| s.activation = format!("act-crash-{index}"));
         let mut socket = connect(target.execute);
         let body = spec.request().to_string();
+        let authorization = identity::authorization();
         write!(
             socket,
-            "POST /v1/execute HTTP/1.1\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}",
+            "POST /v1/execute HTTP/1.1\r\nAuthorization: {authorization}\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}",
             body.len(),
             body
         )
@@ -988,4 +1004,36 @@ fn was03_worker_crash_recovers_without_replaying_the_killed_attempt() {
         "{}",
         json!({"case_id":"worker-crash", "result":"passed", "recovery_ms":recovery.elapsed().as_millis()})
     );
+}
+
+#[test]
+fn dispatcher_identity_is_mandatory_on_the_production_entry_points() {
+    let target = Target::start();
+    let digest = target.add(&success());
+    let request = Spec::new(&digest).request().to_string();
+    let cancel = json!({"version":"1", "type":"cancel", "activation_id":"act-auth-0001", "attempt_id":"att-local-0001", "cancel":{"state":"requested"}}).to_string();
+    let mut callers = vec![None];
+    for aud in [
+        "test-compiler",
+        "test-falcone-internal",
+        "test-oci-shim",
+        "test-image-intake",
+        "test-image-assembler",
+        "test-admission",
+    ] {
+        let mut claims = identity::claims();
+        claims["aud"] = json!(aud);
+        callers.push(Some(identity::authorization_for(&claims)));
+    }
+    for caller in callers {
+        for (addr, path, body) in [
+            (target.execute, "/v1/execute", request.as_bytes()),
+            (target.control, "/v1/cancel", cancel.as_bytes()),
+        ] {
+            assert_eq!(post_as(addr, path, caller.as_deref(), body).status, 401);
+        }
+    }
+    assert_eq!(target.run(&Spec::new(&digest)).status, 200);
+    assert_eq!(target.cancel("act-auth-0001").status, 404);
+    assert_eq!(post(target.control, "/v1/update", b"{}").status, 401);
 }

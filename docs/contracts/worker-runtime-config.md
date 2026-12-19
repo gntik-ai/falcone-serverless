@@ -165,3 +165,11 @@ verification roots, must be mounted read-only and must be separate from tenant
 artifact storage. No private signing keys belong in worker configuration. The
 worker fails closed when evidence or a trusted root is unavailable; there is no
 unsigned execution switch. See the [artifact authentication wire format](worker-execution-api/execution-api-v1.md#function-artifact-authentication).
+
+## Dispatcher identity (#508)
+
+Versions 2 and 3 additionally accept the closed `service_identity` table described
+in [mandatory dispatcher verification](worker-execution-api/dispatcher-identity.md).
+`serve` requires this policy; version 1 cannot serve the network execution API.
+There is no authentication disable switch. The service-identity-v2 commit and hash
+are pinned in [worker-execution-api](worker-execution-api/execution-api-v1.md).
