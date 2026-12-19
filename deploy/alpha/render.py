@@ -42,6 +42,19 @@ def render(p, matrix_path=MATRIX, pin_path=PIN):
     require(isinstance(image, str) and re.fullmatch(r'[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}', image)
             and ':' not in image.split('@')[0].rsplit('/', 1)[-1],
             'worker_image must be repository@sha256:digest, never a tag')
+    fetch_image = p.get('fetcher_image', '')
+    require(isinstance(fetch_image, str) and re.fullmatch(r'[a-z0-9][a-z0-9./:_-]*@sha256:[0-9a-f]{64}', fetch_image)
+            and ':' not in fetch_image.split('@')[0].rsplit('/', 1)[-1],
+            'fetcher_image must be repository@sha256:digest, never a tag')
+    for key in ('fetch_credential_secret', 'component_list_configmap'):
+        require(name(p.get(key)), f'{key} is required (DNS label)')
+    roots = p.get('artifact_trust_roots', {})
+    require(isinstance(roots, dict) and roots.get('kind') in ('configMap', 'secret')
+            and name(roots.get('name')), 'artifact_trust_roots kind and name required')
+    require(roots['kind'] != 'secret' or roots['name'] != p['fetch_credential_secret'],
+            'artifact trust roots must not reuse the fetch credential Secret')
+    if p.get('fetch_ca_configmap'):
+        require(name(p['fetch_ca_configmap']), 'fetch_ca_configmap must be a DNS label')
     pin = json.loads(Path(pin_path).read_text())
     raw = Path(matrix_path).read_bytes()
     require(pin.get('record') == p['allowance_record'] and
@@ -72,10 +85,12 @@ def render(p, matrix_path=MATRIX, pin_path=PIN):
     # Pin DNS names through hostAliases, avoiding any broad DNS egress grant.
     egress = []
     host_aliases = []
-    for key in ('jwks_endpoint', 'artifact_store_endpoint'):
+    for key in ('jwks_endpoint', 'fetch_endpoint'):
         url = urlsplit(p.get(key, ''))
         require(url.scheme == 'https' and url.hostname and not url.username
-                and not url.password and not url.fragment, f'{key} must be HTTPS')
+                and not url.password and not url.fragment and not url.query, f'{key} must be HTTPS')
+        if key == 'fetch_endpoint':
+            require(url.path in ('', '/'), 'fetch_endpoint must be an origin')
         try:
             address = ipaddress.ip_address(url.hostname)
         except ValueError as error:
@@ -147,6 +162,7 @@ def render(p, matrix_path=MATRIX, pin_path=PIN):
                'volumeMounts': [{'name': key, 'mountPath': path, **({'readOnly': True} if ro else {})}
                   for key, path, ro in [('config', '/etc/falcone/worker', True),
                       ('identity-ca', '/etc/falcone/identity-ca', True),
+                      ('artifact-trust-roots', '/etc/falcone/artifact-trust-roots', True),
                       ('cache', '/var/cache/falcone-worker', False),
                       ('artifacts', '/var/lib/falcone/artifacts', True), ('tmp', '/tmp', False)]]}],
            'volumes': [{'name': 'config', 'configMap': {'name': p['name']}},
@@ -154,11 +170,35 @@ def render(p, matrix_path=MATRIX, pin_path=PIN):
                        {'name': 'cache', 'emptyDir': {'sizeLimit': sizing['cache']}},
                        {'name': 'artifacts', 'emptyDir': {'sizeLimit': '64Mi'}},
                        {'name': 'tmp', 'emptyDir': {'sizeLimit': '64Mi'}}]}
+    pod['volumes'].extend([
+        {'name': 'artifact-trust-roots', roots['kind']: {
+            ('secretName' if roots['kind'] == 'secret' else 'name'): roots['name'], 'optional': True}},
+        {'name': 'fetch-credential', 'secret': {'secretName': p['fetch_credential_secret']}},
+        {'name': 'components', 'configMap': {'name': p['component_list_configmap']}},
+    ])
+    fetcher = {'name': 'component-fetcher', 'image': fetch_image,
+        'command': ['python3', '-B', '/etc/falcone/worker/fetch.py'],
+        'env': [{'name': 'FALCONE_FETCH_ENDPOINT', 'value': p['fetch_endpoint']}],
+        'securityContext': {'runAsNonRoot': True, 'runAsUser': 65532,
+            'allowPrivilegeEscalation': False, 'readOnlyRootFilesystem': True,
+            'capabilities': {'drop': ['ALL']}},
+        'resources': {'requests': {'cpu': '100m', 'memory': '32Mi'},
+                      'limits': {'cpu': '500m', 'memory': '128Mi'}},
+        'volumeMounts': [{'name': key, 'mountPath': path, 'readOnly': ro}
+            for key, path, ro in [('config', '/etc/falcone/worker', True),
+                ('fetch-credential', '/etc/falcone/fetch-credential', True),
+                ('components', '/etc/falcone/components', True),
+                ('artifacts', '/var/lib/falcone/artifacts', False)]]}
+    if p.get('fetch_ca_configmap'):
+        pod['volumes'].append({'name': 'fetch-ca', 'configMap': {'name': p['fetch_ca_configmap']}})
+        fetcher['volumeMounts'].append({'name': 'fetch-ca', 'mountPath': '/etc/falcone/fetch-ca', 'readOnly': True})
+        fetcher['env'].append({'name': 'FALCONE_FETCH_CA', 'value': '1'})
+    pod['initContainers'] = [fetcher]
     if host_aliases:
         pod['hostAliases'] = host_aliases
     return {'apiVersion': 'v1', 'kind': 'List', 'items': [
         obj('ServiceAccount', automountServiceAccountToken=False),
-        obj('ConfigMap', data={'worker.toml': config}),
+        obj('ConfigMap', data={'worker.toml': config, 'fetch.py': Path(__file__).with_name('fetch.py').read_text()}),
         obj('Deployment', {'replicas': 1, 'strategy': {'type': 'Recreate'},
             'selector': {'matchLabels': labels.copy()}, 'template': {
                 'metadata': {'labels': labels.copy(), 'annotations': {'falcone.dev/notice': NOTICE}}, 'spec': pod}}),

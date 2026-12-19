@@ -13,6 +13,7 @@ from unittest.mock import patch
 sys.dont_write_bytecode = True
 import install_test
 import render
+import test_fetch
 
 
 def parameters():
@@ -27,6 +28,11 @@ class RenderTests(unittest.TestCase):
     def test_refusals(self):
         for key, value in [('namespace', ''), ('namespace', None),
                            ('worker_image', 'registry.invalid/worker:latest'),
+                           ('fetcher_image', 'python:3.12-slim'),
+                           ('fetcher_image', 'python:tag@sha256:' + 'a' * 64),
+                           ('fetch_endpoint', ''), ('fetch_endpoint', 'http://192.0.2.11'),
+                           ('fetch_credential_secret', ''), ('component_list_configmap', ''),
+                           ('artifact_trust_roots', {}),
                            ('worker_image', 'registry.invalid/worker:tag@sha256:' + 'a' * 64),
                            ('profile', 'go-wasi-v1'), ('profile', None),
                            ('allowance_record', None), ('allowance_record', 'other'),
@@ -69,6 +75,17 @@ class RenderTests(unittest.TestCase):
         self.assertTrue(pod['securityContext']['runAsNonRoot'])
         self.assertEqual(pod['securityContext']['seccompProfile']['type'], 'RuntimeDefault')
         container = pod['containers'][0]
+        mounts = {v['name']: v for v in container['volumeMounts']}
+        self.assertNotIn('fetch-credential', mounts)
+        self.assertTrue(mounts['artifacts']['readOnly'])
+        self.assertTrue(mounts['artifact-trust-roots']['readOnly'])
+        fetcher = pod['initContainers'][0]
+        self.assertFalse(next(v for v in fetcher['volumeMounts'] if v['name'] == 'artifacts')['readOnly'])
+        self.assertTrue(fetcher['securityContext']['readOnlyRootFilesystem'])
+        self.assertFalse(fetcher['securityContext']['allowPrivilegeEscalation'])
+        self.assertEqual(fetcher['securityContext']['capabilities']['drop'], ['ALL'])
+        self.assertEqual(fetcher['securityContext']['runAsUser'], 65532)
+        self.assertIn('limits', fetcher['resources'])
         security = container['securityContext']
         self.assertFalse(security['allowPrivilegeEscalation'])
         self.assertTrue(security['readOnlyRootFilesystem'])
@@ -112,6 +129,23 @@ class RenderTests(unittest.TestCase):
                          [{'ip': '192.0.2.20', 'hostnames': ['identity.example.test']}])
         self.assertEqual(objects['NetworkPolicy']['spec']['egress'][0]['to'],
                          [{'ipBlock': {'cidr': '192.0.2.20/32'}}])
+
+    def test_secret_roots_and_private_fetch_ca(self):
+        p = parameters()
+        p['artifact_trust_roots'] = {'kind': 'secret', 'name': p['fetch_credential_secret']}
+        with self.assertRaisesRegex(ValueError, 'must not reuse'):
+            render.render(p)
+        p['artifact_trust_roots'] = {'kind': 'secret', 'name': 'public-roots'}
+        p['fetch_ca_configmap'] = 'fetch-ca'
+        p['fetch_endpoint'] = 'https://falcone.example.test'
+        p['fetch_endpoint_ip'] = '192.0.2.30'
+        objects = {o['kind']: o for o in render.render(p)['items']}
+        pod = objects['Deployment']['spec']['template']['spec']
+        volumes = {volume['name']: volume for volume in pod['volumes']}
+        self.assertEqual(volumes['artifact-trust-roots']['secret'], {'secretName': 'public-roots', 'optional': True})
+        self.assertEqual(volumes['fetch-ca']['configMap']['name'], 'fetch-ca')
+        self.assertIn({'ip': '192.0.2.30', 'hostnames': ['falcone.example.test']}, pod['hostAliases'])
+        self.assertNotIn('fetch-ca', [mount['name'] for mount in pod['containers'][0]['volumeMounts']])
 
     def test_run_label_propagates(self):
         p = parameters()
@@ -200,6 +234,11 @@ class InstallSafetyTests(unittest.TestCase):
         self.assertFalse(pod['spec']['automountServiceAccountToken'])
         self.assertTrue(pod['spec']['securityContext']['runAsNonRoot'])
         compile(pod['spec']['containers'][0]['command'][2], '<probe>', 'exec')
+
+
+def load_tests(loader, tests, pattern):
+    tests.addTests(loader.loadTestsFromModule(test_fetch))
+    return tests
 
 
 if __name__ == '__main__':

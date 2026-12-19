@@ -5,7 +5,7 @@
   "allowance_record": "58165de8",
   "namespace": "REPLACE",
   "name": "python-alpha",
-  "worker_image": "REPLACE_WITH_REPOSITORY_AT_SHA256",
+  "worker_image": "docker.io/gntik/falcone-serverless-worker@sha256:6e2d3522518ba3509945b3e4bcadb8db2e1ab3d1a1acdaba4093bef60b62e9aa",
   "tenant": "REPLACE_TENANT",
   "workspace": "REPLACE_WORKSPACE",
   "pool_id": "REPLACE_POOL",
@@ -16,7 +16,6 @@
   },
   "issuer": "https://identity.example.invalid/realms/REPLACE",
   "jwks_endpoint": "https://192.0.2.10/realms/REPLACE/protocol/openid-connect/certs",
-  "artifact_store_endpoint": "https://192.0.2.11:443",
   "identity_ca_configmap": "replace-identity-ca",
   "falcone_api_endpoint": "https://falcone.example.invalid/api",
   "falcone_dispatcher_endpoint": "https://dispatcher.example.invalid",
@@ -28,5 +27,13 @@
     "image-intake": "REPLACE_image-intake",
     "image-assembler": "REPLACE_image-assembler",
     "admission": "REPLACE_admission"
+  },
+  "fetcher_image": "docker.io/library/python@sha256:1475c4f5b6bcb7d35e57661d6f5d7429ec4041275633c15f2b49350ac898276d",
+  "fetch_endpoint": "https://192.0.2.11:443",
+  "fetch_credential_secret": "replace-fetch-credential",
+  "component_list_configmap": "replace-component-list",
+  "artifact_trust_roots": {
+    "kind": "configMap",
+    "name": "replace-artifact-trust-roots"
   }
 }
