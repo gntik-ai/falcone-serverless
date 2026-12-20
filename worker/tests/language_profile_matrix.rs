@@ -304,7 +304,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "5", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "6", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -485,10 +485,67 @@ fn exported_handler_is_not_a_grantable_import() {
     );
 }
 
+// Canonical Gregorian UTC dates sort chronologically as YYYY-MM-DD.
+fn utc_date(value: &Value) -> Option<&str> {
+    let date = value.as_str()?;
+    let bytes = date.as_bytes();
+    if bytes.len() != 10
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !bytes
+            .iter()
+            .enumerate()
+            .all(|(i, b)| i == 4 || i == 7 || b.is_ascii_digit())
+    {
+        return None;
+    }
+    let year: u32 = date[..4].parse().ok()?;
+    let month: u32 = date[5..7].parse().ok()?;
+    let day: u32 = date[8..].parse().ok()?;
+    let days = match month {
+        4 | 6 | 9 | 11 => 30,
+        2 if year.is_multiple_of(400) || (year.is_multiple_of(4) && !year.is_multiple_of(100)) => {
+            29
+        }
+        2 => 28,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return None,
+    };
+    (year > 0 && (1..=days).contains(&day)).then_some(date)
+}
+
+fn allowance_window_contains(allowance: &Value, date: &Value) -> bool {
+    match (
+        utc_date(date),
+        utc_date(&allowance["windowStart"]),
+        utc_date(&allowance["windowEndExclusive"]),
+    ) {
+        (Some(date), Some(start), Some(end)) => start <= date && date < end,
+        _ => false,
+    }
+}
+
+#[test]
+fn allowance_window_uses_recorded_boundaries() {
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let mut allowance = matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"].clone();
+    let date = serde_json::json!("2026-12-28");
+    assert!(allowance_window_contains(&allowance, &date));
+    allowance["windowStart"] = serde_json::json!("2026-12-29");
+    assert!(!allowance_window_contains(&allowance, &date));
+    allowance["windowStart"] = date.clone();
+    allowance["windowEndExclusive"] = date.clone();
+    assert!(!allowance_window_contains(&allowance, &date));
+    let mut old_start = matrix;
+    old_start["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["windowStart"] =
+        serde_json::json!("2027-01-01");
+    assert!(validate(&schema(), &old_start).is_err());
+}
+
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "5" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "6" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -496,13 +553,7 @@ fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) 
     let compiler = &allowance["compiler"];
     installation["installationScope"] == "non-production"
         && installation["alphaOptIn"] == true
-        && installation["date"].as_str().is_some_and(|date| {
-            date.strip_prefix("2027-01-").is_some_and(|day| {
-                day.len() == 2
-                    && day.bytes().all(|b| b.is_ascii_digit())
-                    && day.parse::<u8>().is_ok_and(|day| (1..=31).contains(&day))
-            })
-        })
+        && allowance_window_contains(allowance, &installation["date"])
         && allowance["readiness"] == "pinned"
         && compiler.is_object()
         && compiler["image"] != compiler["baseImage"]
@@ -570,9 +621,27 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
         "evidenceKind":"non-production-compatibility-only"
     });
     assert!(scoped_alpha_eligible(&matrix, &installation, &request));
-    for date in ["2027-01-01", "2027-01-31"] {
+    for date in [
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30",
+        "2027-01-01",
+        "2027-01-31",
+    ] {
         installation["date"] = serde_json::json!(date);
         assert!(scoped_alpha_eligible(&matrix, &installation, &request));
+        for scope in [
+            serde_json::json!("production"),
+            serde_json::json!("unknown"),
+            Value::Null,
+        ] {
+            installation["installationScope"] = scope;
+            assert!(!scoped_alpha_eligible(&matrix, &installation, &request));
+        }
+        installation["installationScope"] = serde_json::json!("non-production");
+        installation["alphaOptIn"] = serde_json::json!(false);
+        assert!(!scoped_alpha_eligible(&matrix, &installation, &request));
+        installation["alphaOptIn"] = serde_json::json!(true);
     }
     installation["date"] = serde_json::json!("2027-01-15");
     for (field, bad) in [
@@ -598,9 +667,7 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
         ),
         ("componentSize", serde_json::json!(124)),
         ("date", serde_json::json!("2027-02-01")),
-        ("date", serde_json::json!("2026-12-31")),
-        ("date", serde_json::json!("2026-12-29")),
-        ("date", serde_json::json!("2026-12-30")),
+        ("date", serde_json::json!("2026-12-27")),
         ("date", serde_json::json!("2027-01-xx")),
         ("date", serde_json::json!("2027-01-32")),
     ] {

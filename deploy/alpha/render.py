@@ -63,7 +63,7 @@ def render(p, matrix_path=MATRIX, pin_path=PIN):
     matrix = json.loads(raw)
     python = matrix['profiles']['python']
     allowance = python.get('evidence', {}).get('januaryAlphaAllowance', {})
-    require(matrix['matrixVersion'] == '5' and python['status'] == 'disabled'
+    require(matrix['matrixVersion'] == '6' and python['status'] == 'disabled'
             and python['id'] == p['profile'] and allowance.get('scope') == 'non-production'
             and allowance.get('readiness') == 'pinned'
             and allowance.get('profile') == p['profile']

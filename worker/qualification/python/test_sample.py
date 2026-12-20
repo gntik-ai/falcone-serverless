@@ -26,7 +26,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '5')
+        self.assertEqual(self.matrix['matrixVersion'], '6')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)
