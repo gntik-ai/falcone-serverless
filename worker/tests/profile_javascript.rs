@@ -176,10 +176,9 @@ fn interfaces_ok(list: &[String], wit: &BTreeSet<String>) -> Result<(), String> 
 fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
-    // Revision 5 changes only Python; retain the JavaScript manifest
-    // provenance at revision 4 and compare its profile fields below.
-    assert_eq!(matrix["matrixVersion"], "5");
-    assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("4"));
+    // Revision 6 changes only Python; JavaScript qualification fields remain unchanged.
+    assert_eq!(matrix["matrixVersion"], "6");
+    assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("6"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),
         fs::read(worker().join("../docs/contracts/language-profile-matrix.json")).unwrap(),

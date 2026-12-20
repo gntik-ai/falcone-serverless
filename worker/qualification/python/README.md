@@ -1,13 +1,15 @@
 # January Python compiler proposal — non-production, not security-qualified
 
-Owner decision: administrator, 18 December 2026, issue #503. Window: January
-2027 only. General Python status and source builds remain disabled. Issue #507
+Owner decision: administrator, 18 December 2026, issue #503. The administrator
+amended the window on 20 December 2026 (#519): 28 December 2026 through
+31 January 2027 (UTC), published as owner revision 6. General Python status and
+source builds remain disabled. Issue #507
 commits the administrator-approved base and wheel lock and adds the main-only
 publisher. The published compiler was retrieved in the authorized #510 build pod.
 Owner revision 5 pins the complete compiler and measured wrapped sample after
 successful worker-engine execution of json-transform. Evidence is strictly
 non-production-compatibility-only: Python stays disabled, securityQualified=false
-and sourceBuilds=false. The January 2027 window is unchanged. R3 second review
+and sourceBuilds=false. Revision 6 changes only the window start and matrix revision. R3 second review
 and administrator approval remain required for merge.
 
 The exact proposed toolchain is componentize-py **0.25.1**, embedding CPython
@@ -19,7 +21,7 @@ The exact proposed toolchain is componentize-py **0.25.1**, embedding CPython
 
 The compiler's host Python version is distinct from embedded guest CPython.
 Target architecture is linux/amd64. The approved profile is python-wasi-v1,
-WASI 0.2.0, Wasmtime 49.0.5; its exact Falcone imports are in owner matrix v5,
+WASI 0.2.0, Wasmtime 49.0.5; its exact Falcone imports are in owner matrix v6,
 with export `falcone:host/handler@0.2.0#handle`. No other imports are authorized
 by this allowance. If actual componentize-py output requires additional WASI
 interfaces, refuse preflight and seek a new reviewed owner revision; do not
@@ -372,17 +374,17 @@ were made. No visibility/access changes were attempted.
 
 Matrix/schema SHA-256 values and evidence/source hashes are retained in
 `verification.json`. Its delivery SHA-256 is
-`ee5a650630091fe84accfa25a5bd015daf957d0d55475348b34063ea38102414`.
+`a41725a75e3cdb112f047a321ec937cdf18b12ae495e7664818789fd9c0b725e`.
 After merge, the operator must record the owner PR/commit; no merge reference
 exists in this checkout.
-The embedded worker matrix is updated only as an exact data copy of owner v5;
+The embedded worker matrix is updated only as an exact data copy of owner v6;
 worker runtime source is unchanged.
 
-Pin readiness is separate from the trusted UTC window: December 29/30 refuse,
-January 1 is included, February 1 is excluded. Production/unknown scope and an
+Pin readiness is separate from the trusted UTC window: December 27 refuses; December 28, 29, 30 and
+January 1 are included, February 1 is excluded. Production/unknown scope and an
 disabled installation alpha switch refuse independently of readiness.
 General Python status, security qualification and source builds stay disabled.
 Full adversarial, leakage and crash-recovery qualification stays WAS-03
 (#189/#53). R3 second review and administrator approval remain required. Rollback
 publishes a later reviewed owner revision or disables installation alpha; retain
-revision 4/5 evidence, published image and immutable consumer pins.
+revision 4/5/6 evidence, published image and immutable consumer pins.

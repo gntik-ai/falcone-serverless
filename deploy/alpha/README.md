@@ -136,15 +136,15 @@ signature verification). This last code is the existing behavior, rather than
 
 ## Allowance and sizing evidence
 
-`allowance-pin.json` records administrator allowance **58165de8**, revision **5**,
+`allowance-pin.json` records administrator allowance **58165de8**, revision **6**,
 and the SHA-256 of the repository's exact owner matrix bytes. Rendering refuses
 missing pins, changed matrix bytes, absent allowance, any profile other than
 `python-wasi-v1`, missing/unknown/production installation scope, or alpha opt-out.
 The worker's execution identifier is `python@1`, so the ConfigMap explicitly
 sets `interactive_profiles = ["python@1"]`. General Python status stays disabled.
 The allowance is compatibility-only, not source-build or security qualification.
-Falcone must enforce its January allowance window and trusted admission policy;
-installing an idle pool before January does not authorize an invocation.
+Falcone must enforce its allowance window (2026-12-28 through 2027-01-31 UTC) and trusted admission policy;
+installing an idle pool before the window does not authorize an invocation.
 
 `sizing.json` identifies the revision-5 json-transform component:
 `sha256:f63d6873ef71b0759698011967748a3fd57bb4ca19db29fd76ec5e3e64139d1f`,
