@@ -159,5 +159,5 @@ deletes the namespace and touches no other. No artifact ID or sha256 is recorded
 FR-WAS-06 fuzz, leakage and crash-recovery evidence is out of scope, so the matrix evidence
 stays empty and the profile stays `disabled`.
 
-The qualification manifest references owner matrix revision 6. This revision
+The qualification manifest references owner matrix revision 7. This revision
 changes only the Python allowance start; JavaScript qualification is unchanged.

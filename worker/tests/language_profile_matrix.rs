@@ -304,7 +304,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "6", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "7", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -529,7 +529,7 @@ fn allowance_window_contains(allowance: &Value, date: &Value) -> bool {
 fn allowance_window_uses_recorded_boundaries() {
     let matrix = read_json(contracts().join("language-profile-matrix.json"));
     let mut allowance = matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"].clone();
-    let date = serde_json::json!("2026-12-28");
+    let date = serde_json::json!("2026-12-23");
     assert!(allowance_window_contains(&allowance, &date));
     allowance["windowStart"] = serde_json::json!("2026-12-29");
     assert!(!allowance_window_contains(&allowance, &date));
@@ -538,6 +538,9 @@ fn allowance_window_uses_recorded_boundaries() {
     assert!(!allowance_window_contains(&allowance, &date));
     let mut old_start = matrix;
     old_start["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["windowStart"] =
+        serde_json::json!("2026-12-28");
+    assert!(validate(&schema(), &old_start).is_err());
+    old_start["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["windowStart"] =
         serde_json::json!("2027-01-01");
     assert!(validate(&schema(), &old_start).is_err());
 }
@@ -545,7 +548,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "6" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "7" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -622,6 +625,10 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
     });
     assert!(scoped_alpha_eligible(&matrix, &installation, &request));
     for date in [
+        "2026-12-22",
+        "2026-12-23",
+        "2026-12-27",
+        "2027-02-01",
         "2026-12-28",
         "2026-12-29",
         "2026-12-30",
@@ -629,7 +636,12 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
         "2027-01-31",
     ] {
         installation["date"] = serde_json::json!(date);
-        assert!(scoped_alpha_eligible(&matrix, &installation, &request));
+        assert_eq!(
+            scoped_alpha_eligible(&matrix, &installation, &request),
+            !matches!(date, "2026-12-22" | "2027-02-01"),
+            "{date}"
+        );
+        assert_eq!(matrix["profiles"]["python"]["status"], "disabled");
         for scope in [
             serde_json::json!("production"),
             serde_json::json!("unknown"),
@@ -667,7 +679,7 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
         ),
         ("componentSize", serde_json::json!(124)),
         ("date", serde_json::json!("2027-02-01")),
-        ("date", serde_json::json!("2026-12-27")),
+        ("date", serde_json::json!("2026-12-22")),
         ("date", serde_json::json!("2027-01-xx")),
         ("date", serde_json::json!("2027-01-32")),
     ] {
