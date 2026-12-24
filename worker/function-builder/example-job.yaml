@@ -29,6 +29,7 @@ spec:
       containers:
         - name: build
           image: ghcr.io/gntik-ai/falcone-function-builder@sha256:REPLACE_WITH_PUBLISHED_DIGEST
+          # python reads source.py; javascript reads source.js; typescript reads source.ts (same request.json).
           args: [build, --language, python, --in, /in, --out, /out]
           securityContext:
             readOnlyRootFilesystem: true

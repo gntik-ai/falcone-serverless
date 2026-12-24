@@ -12,3 +12,9 @@
 !docs/
 !docs/contracts/
 !docs/contracts/language-profile-matrix.json
+!worker/qualification/javascript/
+!worker/qualification/javascript/versions.toml
+!worker/src/
+!worker/src/adapters/
+!worker/src/adapters/javascript/
+!worker/src/adapters/javascript/wrapper.mjs

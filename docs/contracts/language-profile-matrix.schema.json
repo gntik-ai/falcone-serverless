@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:7",
-  "title": "ctr-language-profile-matrix v7",
+  "$id": "urn:falcone:contracts:language-profile-matrix:8",
+  "title": "ctr-language-profile-matrix v8",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -201,6 +201,9 @@
             },
             "januaryAlphaAllowance": {
               "$ref": "#/$defs/januaryAlphaAllowance"
+            },
+            "javascriptBuildAllowance": {
+              "$ref": "#/$defs/javascriptBuildAllowance"
             }
           }
         },
@@ -607,6 +610,49 @@
               }
             }
           }
+        },
+        {
+          "description": "javascript-only-build-allowance",
+          "if": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "javascriptBuildAllowance"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "javascript-wasi-v1"
+              },
+              "status": {
+                "const": "disabled"
+              },
+              "toolchainVersion": {
+                "const": "1.41.0"
+              },
+              "wasiVersion": {
+                "const": "none"
+              },
+              "allowedInterfaces": {
+                "const": [
+                  "falcone:host/storage@0.2.0",
+                  "falcone:host/http@0.2.0",
+                  "falcone:host/events@0.2.0",
+                  "falcone:host/workflows@0.2.0",
+                  "falcone:host/logging@0.2.0",
+                  "falcone:host/cancellation@0.2.0",
+                  "falcone:host/progress@0.2.0",
+                  "falcone:host/invocation-context@0.2.0"
+                ]
+              },
+              "wasmtimeVersion": {
+                "const": "49.0.5"
+              }
+            }
+          }
         }
       ]
     },
@@ -805,6 +851,206 @@
         },
         "evidenceKind": {
           "const": "non-production-compatibility-only"
+        }
+      }
+    },
+    "javascriptBuildAllowance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "scope",
+        "windowStart",
+        "windowEndExclusive",
+        "securityQualified",
+        "sourceBuilds",
+        "readiness",
+        "profile",
+        "languages",
+        "engine",
+        "entryPoint",
+        "imports",
+        "compiler"
+      ],
+      "properties": {
+        "decision": {
+          "const": "administrator-2026-12-24-issue-524"
+        },
+        "scope": {
+          "const": "non-production"
+        },
+        "windowStart": {
+          "const": "2026-12-23"
+        },
+        "windowEndExclusive": {
+          "const": "2027-02-01"
+        },
+        "securityQualified": {
+          "const": false
+        },
+        "sourceBuilds": {
+          "const": false
+        },
+        "profile": {
+          "const": "javascript-wasi-v1"
+        },
+        "languages": {
+          "const": [
+            "javascript",
+            "typescript"
+          ]
+        },
+        "engine": {
+          "const": "StarlingMonkey"
+        },
+        "entryPoint": {
+          "const": "falcone:host/handler@0.2.0#handle"
+        },
+        "imports": {
+          "const": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0"
+          ]
+        },
+        "readiness": {
+          "const": "pinned"
+        },
+        "compiler": {
+          "$ref": "#/$defs/toolchainIdentity"
+        }
+      }
+    },
+    "toolchainIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "tools",
+        "baseImage",
+        "architecture",
+        "recipeDigest",
+        "digest"
+      ],
+      "properties": {
+        "kind": {
+          "const": "toolchain"
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jco",
+            "componentizeJs",
+            "wasiVirt",
+            "node",
+            "esbuild"
+          ],
+          "properties": {
+            "jco": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "1.41.0"
+                },
+                "sha256": {
+                  "const": "abe7ab13d0fb1b6ecc6f7d3fffd6ff27862d158936a11d6f48bcb0ada00af4c6"
+                }
+              }
+            },
+            "componentizeJs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.23.0"
+                },
+                "sha256": {
+                  "const": "b2e4b6fdee055805370950f127c21d7c549dcc7a1e907f20c5ee769ebba7ad10"
+                }
+              }
+            },
+            "wasiVirt": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "rev",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.2.0"
+                },
+                "rev": {
+                  "const": "bca61c27499d2c290b5431cfcff013737b3ba01d"
+                },
+                "sha256": {
+                  "const": "a2e76ba6fb9fc3a3374fb548f96909f09c198ac79aba5a4877b15234c3576e4d"
+                }
+              }
+            },
+            "node": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "v26.13.0"
+                },
+                "sha256": {
+                  "const": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997"
+                }
+              }
+            },
+            "esbuild": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.28.2"
+                },
+                "sha256": {
+                  "const": "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"
+                }
+              }
+            }
+          }
+        },
+        "baseImage": {
+          "const": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4"
+        },
+        "architecture": {
+          "const": "linux/amd64"
+        },
+        "recipeDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
         }
       }
     }

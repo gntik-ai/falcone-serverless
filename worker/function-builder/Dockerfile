@@ -1,14 +1,48 @@
 # Beta only. Preserve the approved compiler layers without reinstalling Python.
+# Stage 1 builds the pinned wasi-virt revision from versions.toml with --locked. Only this image
+# build uses the network; a build of user source never does.
+FROM docker.io/library/rust:1.99.1-slim-trixie@sha256:b8e062b1c3a80183df83d9ba187cadd2b5ab84bc78d453dbfeb2fccd5f982247 AS wasi-virt
+COPY worker/qualification/javascript/versions.toml /versions.toml
+# wasi-virt's wasm-opt dependency compiles C++. The binary is linked statically so that it runs
+# on the compiler base's older glibc without extra packages.
+RUN apt-get update && apt-get install -y --no-install-recommends curl g++ \
+    && rm -rf /var/lib/apt/lists/*
+# The source archive of the fixed revision is checked against versions.toml before it is unpacked.
+# --path is built from outside /src, so the archive's rust-toolchain.toml does not select a toolchain.
+RUN field() { sed -n "/^\[wasi_virt\]/,/^\[/s|^$1 = \"\(.*\)\"$|\1|p" /versions.toml; } \
+    && url=$(field source) && sha=$(field sha256) && test -n "$url" && test -n "$sha" \
+    && curl -fsSL --retry 3 -o /tmp/wasi-virt.tar.gz "$url" \
+    && echo "$sha  /tmp/wasi-virt.tar.gz" | sha256sum -c - \
+    && mkdir /src && tar -xzf /tmp/wasi-virt.tar.gz -C /src --strip-components=1 \
+    && RUSTFLAGS='-C target-feature=+crt-static -C link-arg=-static-libstdc++ -C link-arg=-static-libgcc' \
+       cargo install --locked --target x86_64-unknown-linux-gnu --path /src --root /out
+
 FROM ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4
 LABEL org.opencontainers.image.title="falcone-function-builder (non-production beta)"
 USER 0:0
 # Python's standard-library downloader avoids adding packages to the base.
 COPY worker/function-builder/install_tools.py /opt/function-builder/install_tools.py
 RUN python /opt/function-builder/install_tools.py
-COPY worker/function-builder/builder.py worker/function-builder/wrapper.py.in /opt/function-builder/
+# JavaScript and TypeScript tools: every archive is checked against versions.toml's SHA-256 here.
+COPY worker/qualification/javascript/versions.toml /opt/function-builder/javascript-versions.toml
+COPY worker/function-builder/install_js_tools.py /tmp/js-install/install_js_tools.py
+COPY worker/function-builder/js-tools /tmp/js-install/js-tools
+RUN python /tmp/js-install/install_js_tools.py /opt/function-builder/javascript-versions.toml /opt/function-builder/js \
+    && rm -rf /tmp/js-install /root/.npm
+COPY --from=wasi-virt /out/bin/wasi-virt /opt/function-builder/js/wasi-virt
+COPY worker/src/adapters/javascript/wrapper.mjs /opt/function-builder/wrapper.mjs
+COPY worker/function-builder/builder.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs worker/function-builder/wrapper.py.in /opt/function-builder/
 COPY worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac worker/qualification/python/requirements.lock /opt/function-builder/
 COPY worker/wit/host.wit /opt/function-builder/host.wit
 COPY docs/contracts/language-profile-matrix.json /opt/function-builder/matrix.json
+# The owner record's toolchain identity must describe exactly this image's pins, base and recipe.
+COPY worker/function-builder/Dockerfile worker/function-builder/install_tools.py worker/function-builder/install_js_tools.py worker/function-builder/toolchain.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs /tmp/recipe/worker/function-builder/
+COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/recipe/worker/function-builder/js-tools/
+COPY worker/src/adapters/javascript/wrapper.mjs /tmp/recipe/worker/src/adapters/javascript/
+COPY worker/wit/host.wit /tmp/recipe/worker/wit/
+RUN python -I -B /tmp/recipe/worker/function-builder/toolchain.py /opt/function-builder/matrix.json /opt/function-builder/javascript-versions.toml /tmp/recipe \
+    && rm -rf /tmp/recipe
+RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["javascript"]; allowance=profile["evidence"]["javascriptBuildAllowance"]; assert profile["status"] == "disabled" and allowance["sourceBuilds"] is False and allowance["securityQualified"] is False and allowance["scope"] == "non-production"; p.joinpath("owner-javascript.json").write_text(json.dumps(profile))'
 RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["python"]; allowance=profile["evidence"]["januaryAlphaAllowance"]; assert allowance["compiler"]["image"] == "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4"; assert allowance["sourceBuilds"] is False and allowance["securityQualified"] is False; p.joinpath("owner.json").write_text(json.dumps(profile)); p.joinpath("matrix.json").unlink()'
 ENV PYTHONDONTWRITEBYTECODE=1
 USER 65532:65532

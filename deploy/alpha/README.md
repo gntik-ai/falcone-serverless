@@ -136,7 +136,7 @@ signature verification). This last code is the existing behavior, rather than
 
 ## Allowance and sizing evidence
 
-`allowance-pin.json` records administrator allowance **58165de8**, revision **7**,
+`allowance-pin.json` records administrator allowance **58165de8**, revision **8**,
 and the SHA-256 of the repository's exact owner matrix bytes. Rendering refuses
 missing pins, changed matrix bytes, absent allowance, any profile other than
 `python-wasi-v1`, missing/unknown/production installation scope, or alpha opt-out.
@@ -144,7 +144,9 @@ The worker's execution identifier is `python@1`, so the ConfigMap explicitly
 sets `interactive_profiles = ["python@1"]`. General Python status stays disabled.
 The allowance is compatibility-only, not source-build or security qualification.
 The administrator’s 23 December 2026 decision (#521) advances the non-production
-Python alpha start to that day (owner revision 7).
+Python alpha start to that day (owner revision 7). Revision 8 (#524) only adds the
+JavaScript build allowance; the Python allowance and this rendering are unchanged, and
+the worker config still admits only `python@1`.
 Falcone must enforce its allowance window (2026-12-23 through 2027-01-31 UTC) and trusted admission policy;
 installing an idle pool before the window does not authorize an invocation.
 

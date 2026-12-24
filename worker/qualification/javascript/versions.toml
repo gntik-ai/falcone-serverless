@@ -21,9 +21,11 @@ integrity = "sha512-Qc2+lrwJHU7lq4CBMyVVYE8ASyUFeegMYdRnMVG0wNpNiATzGDF/mWpjDNTe
 [wasi_virt]
 name = "wasi-virt"
 version = "0.2.0"
-source = "https://github.com/bytecodealliance/WASI-Virt"
+source = "https://github.com/bytecodealliance/WASI-Virt/archive/bca61c27499d2c290b5431cfcff013737b3ba01d.tar.gz"
 rev = "bca61c27499d2c290b5431cfcff013737b3ba01d"
-# Built from this git revision with --locked in the trusted compiler image, not crates.io.
+sha256 = "a2e76ba6fb9fc3a3374fb548f96909f09c198ac79aba5a4877b15234c3576e4d"
+# Built from the source archive of this revision, checked by SHA-256, with --locked in the
+# trusted compiler image, not from crates.io.
 
 [node]
 name = "Node.js"
@@ -31,3 +33,12 @@ version = "v26.13.0"
 source = "https://nodejs.org/dist/v26.13.0/node-v26.13.0-linux-x64.tar.xz"
 archive = "node-v26.13.0-linux-x64.tar.xz"
 sha256 = "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997"
+
+# Beta (non-production) function-builder, issue #524: removes TypeScript types only. It does not
+# type-check. The sha256 is that of the Linux x64 platform package, whose binary is what runs.
+[esbuild]
+name = "esbuild"
+version = "0.28.2"
+source = "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz"
+archive = "linux-x64-0.28.2.tgz"
+sha256 = "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"

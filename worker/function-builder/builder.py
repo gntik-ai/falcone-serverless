@@ -60,7 +60,7 @@ def read(directory, name, limit):
     return data
 
 
-def run(command, deadline, cwd, capture=False):
+def run(command, deadline, cwd, capture=False, diagnose=None):
     # Only trusted programs are executed. User source is initialized by the
     # compiler's embedded WASI Python, never imported by this host interpreter.
     remaining = deadline - time.monotonic()
@@ -87,6 +87,8 @@ def run(command, deadline, cwd, capture=False):
         if process.returncode:
             output.seek(0)
             diagnostic = output.read(65536).decode('utf-8', errors='replace')
+            if diagnose is not None:
+                diagnose(diagnostic)
             missing = re.search(r"ModuleNotFoundError: No module named '([A-Za-z0-9_.]{1,160})'", diagnostic)
             if missing:
                 raise Rejected('IMPORT_NOT_AVAILABLE', 'Module not available: ' + missing[1])
@@ -163,98 +165,107 @@ def build(args):
         (out / name).unlink(missing_ok=True)
     deadline = time.monotonic() + TIMEOUT
     try:
-        if args.language != 'python':
+        if args.language == 'python':
+            result = build_python(args, out, deadline)
+        elif args.language in ('javascript', 'typescript'):
+            import js_builder
+            result = js_builder.build(sys.modules[__name__], args, out, deadline)
+        else:
             raise Rejected('BUILD_FAILED', 'Language is not supported')
-        try:
-            request = json.loads(read(args.input, 'request.json', MAX_RESULT))
-            source = read(args.input, 'source.py', MAX_SOURCE)
-            if (not isinstance(request, dict) or type(request.get('version')) is not int or request.get('version') != 1
-                    or request.get('language') != args.language):
-                raise ValueError()
-        except (ValueError, OSError, RecursionError):
-            raise Rejected('BUILD_FAILED', 'Invalid build input') from None
-        if request.get('sourceDigest') != digest(source):
-            raise Rejected('SOURCE_DIGEST_MISMATCH', 'Source digest does not match request')
-        entrypoint = request.get('entrypoint', 'main')
-        if not isinstance(entrypoint, str):
-            raise Rejected('ENTRYPOINT_NOT_FOUND', 'Invalid entrypoint')
-        environment, settings_evidence = settings(request)
-        is_class = validate_source(source, entrypoint)
-        use_logging = any(
-            (isinstance(node, ast.Import) and any(alias.name.split('.')[0] == 'logging' for alias in node.names))
-            or (isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[0] == 'logging')
-            for node in ast.walk(ast.parse(source)))
-        generated = wrapper(entrypoint, is_class, environment, use_logging)
-        with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
-            work = Path(directory)
-            app = work / 'app'
-            app.mkdir()
-            run(['componentize-py', '-d', str(ROOT / 'host.wit'), '-w', 'function',
-                 'bindings', str(app)], deadline, work)
-            (app / 'source.py').write_bytes(source)
-            (app / 'sample_app.py').write_text(generated)
-            # Guest preopens include only app and compiler-created stdlib/helper
-            # directories. Protect the copied source and generated bindings too.
-            for path in app.rglob('*'):
-                path.chmod(0o555 if path.is_dir() else 0o444)
-            app.chmod(0o555)
-            try:
-                run(['componentize-py', '-d', str(ROOT / 'host.wit'), '-w', 'function',
-                     'componentize', '--stub-wasi', '-p', str(app), 'sample_app',
-                     '-o', 'inner.wasm'], deadline, work)
-                run(['wac', 'compose', str(ROOT / 'sample.wac'), '--dep',
-                     'falcone:python-sample=inner.wasm', '-o', 'component.wasm'], deadline, work)
-                with regular(work, 'component.wasm', sys.maxsize) as component_file:
-                    if os.fstat(component_file.fileno()).st_size > MAX_COMPONENT:
-                        raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
-                    component = component_file.read(MAX_COMPONENT + 1)
-                    if len(component) > MAX_COMPONENT:
-                        raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
-                wit = run(['wasm-tools', 'component', 'wit', 'component.wasm'],
-                          deadline, work, capture=True)
-                from component_metadata import inspect_wit
-                profile = json.loads((ROOT / 'owner.json').read_text())
-                allowance = profile['evidence']['januaryAlphaAllowance']
-                inspection = inspect_wit(wit, allowance)
-                if (not inspection['compatible'] or sorted(inspection['imports'])
-                        != sorted(allowance['imports'])):
-                    raise Rejected('UNSUPPORTED_IMPORTS', 'Component imports or exports are not allowed')
-                artifact_digest = digest(component)
-                build_record = dict(profile=profile['id'], compilerImage=allowance['compiler']['image'],
-                                    componentizePy=allowance['componentizePy'], cpython=allowance['cpython'],
-                                    wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
-                                    wrapper=dict(originalEntryPoint=entrypoint, digest=digest(generated.encode())),
-                                    environment=settings_evidence,
-                                    wac='0.12.0', wasmTools='1.240.0')
-                # Scope, grants and execution policy must be filled by Falcone,
-                # never chosen by a source compiler. See README integration boundary.
-                manifest = dict(manifestVersion='1', artifactDigest=artifact_digest,
-                                languageProfile=dict(name='python', version=profile['toolchainVersion']),
-                                engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
-                                interfaceVersion='0.2.0', imports=inspection['imports'],
-                                budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024,
-                                             timeoutMs=30_000, maxHostCalls=201),
-                                grants=[], effectiveConfiguration={},
-                                provenance=dict(ref='urn:falcone:build-result:build',
-                                                digest=digest(json.dumps(build_record, sort_keys=True,
-                                                                         separators=(',', ':')).encode())),
-                                sbom=dict(ref='urn:falcone:compiler:requirements.lock',
-                                          digest=digest((ROOT / 'requirements.lock').read_bytes())))
-                result = dict(version=1, status='succeeded', artifactDigest=artifact_digest,
-                              componentSize=len(component), sourceDigest=digest(source),
-                              build=build_record, manifest=manifest)
-                (out / 'component.wasm').write_bytes(component)
-            finally:
-                # TemporaryDirectory must be able to remove the protected tree.
-                app.chmod(0o755)
-                for path in app.rglob('*'):
-                    if path.is_dir():
-                        path.chmod(0o755)
     except Rejected as error:
         (out / 'component.wasm').unlink(missing_ok=True)
         result = error.result
     (out / '.result.json.tmp').write_text(json.dumps(result, sort_keys=True, separators=(',', ':')) + '\n')
     os.replace(out / '.result.json.tmp', out / 'result.json')
+
+
+def build_python(args, out, deadline):
+    try:
+        request = json.loads(read(args.input, 'request.json', MAX_RESULT))
+        source = read(args.input, 'source.py', MAX_SOURCE)
+        if (not isinstance(request, dict) or type(request.get('version')) is not int or request.get('version') != 1
+                or request.get('language') != args.language):
+            raise ValueError()
+    except (ValueError, OSError, RecursionError):
+        raise Rejected('BUILD_FAILED', 'Invalid build input') from None
+    if request.get('sourceDigest') != digest(source):
+        raise Rejected('SOURCE_DIGEST_MISMATCH', 'Source digest does not match request')
+    entrypoint = request.get('entrypoint', 'main')
+    if not isinstance(entrypoint, str):
+        raise Rejected('ENTRYPOINT_NOT_FOUND', 'Invalid entrypoint')
+    environment, settings_evidence = settings(request)
+    is_class = validate_source(source, entrypoint)
+    use_logging = any(
+        (isinstance(node, ast.Import) and any(alias.name.split('.')[0] == 'logging' for alias in node.names))
+        or (isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[0] == 'logging')
+        for node in ast.walk(ast.parse(source)))
+    generated = wrapper(entrypoint, is_class, environment, use_logging)
+    with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
+        work = Path(directory)
+        app = work / 'app'
+        app.mkdir()
+        run(['componentize-py', '-d', str(ROOT / 'host.wit'), '-w', 'function',
+             'bindings', str(app)], deadline, work)
+        (app / 'source.py').write_bytes(source)
+        (app / 'sample_app.py').write_text(generated)
+        # Guest preopens include only app and compiler-created stdlib/helper
+        # directories. Protect the copied source and generated bindings too.
+        for path in app.rglob('*'):
+            path.chmod(0o555 if path.is_dir() else 0o444)
+        app.chmod(0o555)
+        try:
+            run(['componentize-py', '-d', str(ROOT / 'host.wit'), '-w', 'function',
+                 'componentize', '--stub-wasi', '-p', str(app), 'sample_app',
+                 '-o', 'inner.wasm'], deadline, work)
+            run(['wac', 'compose', str(ROOT / 'sample.wac'), '--dep',
+                 'falcone:python-sample=inner.wasm', '-o', 'component.wasm'], deadline, work)
+            with regular(work, 'component.wasm', sys.maxsize) as component_file:
+                if os.fstat(component_file.fileno()).st_size > MAX_COMPONENT:
+                    raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
+                component = component_file.read(MAX_COMPONENT + 1)
+                if len(component) > MAX_COMPONENT:
+                    raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
+            wit = run(['wasm-tools', 'component', 'wit', 'component.wasm'],
+                      deadline, work, capture=True)
+            from component_metadata import inspect_wit
+            profile = json.loads((ROOT / 'owner.json').read_text())
+            allowance = profile['evidence']['januaryAlphaAllowance']
+            inspection = inspect_wit(wit, allowance)
+            if (not inspection['compatible'] or sorted(inspection['imports'])
+                    != sorted(allowance['imports'])):
+                raise Rejected('UNSUPPORTED_IMPORTS', 'Component imports or exports are not allowed')
+            artifact_digest = digest(component)
+            build_record = dict(profile=profile['id'], compilerImage=allowance['compiler']['image'],
+                                componentizePy=allowance['componentizePy'], cpython=allowance['cpython'],
+                                wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
+                                wrapper=dict(originalEntryPoint=entrypoint, digest=digest(generated.encode())),
+                                environment=settings_evidence,
+                                wac='0.12.0', wasmTools='1.240.0')
+            # Scope, grants and execution policy must be filled by Falcone,
+            # never chosen by a source compiler. See README integration boundary.
+            manifest = dict(manifestVersion='1', artifactDigest=artifact_digest,
+                            languageProfile=dict(name='python', version=profile['toolchainVersion']),
+                            engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
+                            interfaceVersion='0.2.0', imports=inspection['imports'],
+                            budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024,
+                                         timeoutMs=30_000, maxHostCalls=201),
+                            grants=[], effectiveConfiguration={},
+                            provenance=dict(ref='urn:falcone:build-result:build',
+                                            digest=digest(json.dumps(build_record, sort_keys=True,
+                                                                     separators=(',', ':')).encode())),
+                            sbom=dict(ref='urn:falcone:compiler:requirements.lock',
+                                      digest=digest((ROOT / 'requirements.lock').read_bytes())))
+            result = dict(version=1, status='succeeded', artifactDigest=artifact_digest,
+                          componentSize=len(component), sourceDigest=digest(source),
+                          build=build_record, manifest=manifest)
+            (out / 'component.wasm').write_bytes(component)
+        finally:
+            # TemporaryDirectory must be able to remove the protected tree.
+            app.chmod(0o755)
+            for path in app.rglob('*'):
+                if path.is_dir():
+                    path.chmod(0o755)
+    return result
 
 
 def upload(args):

@@ -16,7 +16,9 @@ assert config['config']['User']=='65532:65532'
 PY
 printf '%s@%s\n' "$repository" "$digest" > evidence/reference.txt
 git rev-parse HEAD > evidence/recipe-commit.txt
-sha256sum worker/function-builder/*.py worker/function-builder/Dockerfile worker/function-builder/wrapper.py.in \
+sha256sum worker/function-builder/*.py worker/function-builder/*.mjs worker/function-builder/Dockerfile worker/function-builder/wrapper.py.in \
+  worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json \
+  worker/qualification/javascript/versions.toml worker/src/adapters/javascript/wrapper.mjs \
   worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac \
   worker/qualification/python/requirements.lock worker/wit/host.wit \
   docs/contracts/language-profile-matrix.json > evidence/inputs.sha256

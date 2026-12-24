@@ -1,0 +1,16 @@
+{
+  "issue": 524,
+  "kind": "sandbox-measurement",
+  "note": "Measured in the implementer sandbox by running builder.py and qualify.py (cases for JavaScript and TypeScript only) through a local stand-in for `docker run`, with the pinned jco 1.41.0, componentize-js 0.23.0, esbuild 0.28.2 and wasi-virt revision bca61c2 and wasm-tools 1.240.0, but Node.js v22 (the v26.13.0 archive is not downloadable here) and no container confinement. The CI run of the real image on main is the authoritative record; this is not image evidence.",
+  "component": "examples/json-transform.js",
+  "componentSizeBytes": 12123221,
+  "coldBuildSeconds": 12.8,
+  "warmBuildSeconds": 10.4,
+  "repeatability": {
+    "firstDigest": "sha256:eaac68414be1db6687e357d52b9e073e700ed41920e7f9dcb4b75b57813bca39",
+    "secondDigest": "sha256:90af192dadfb3d7c85dc1107661032ed31ffb649c9e087d9030c6f49d7725628",
+    "identical": false
+  },
+  "engineTest": "function_builder_runtime --ignored: 4 compiled components, 12 cases (JavaScript json-transform, TypeScript json-transform, plain async main with console levels, TypeScript default export with error and log-ceiling modes) passed; compile used a release artifact-compile-child.",
+  "wasiVirt": "Not executed on the result: with --disable all the raw component imports no wasi:*, and the pinned wasi-virt refuses such a component; it has no --deny-all flag."
+}
