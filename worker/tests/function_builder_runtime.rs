@@ -8,7 +8,7 @@ use falcone_serverless_worker::{
 use std::{
     fs,
     path::PathBuf,
-    sync::{Arc, atomic::AtomicBool},
+    sync::{Arc, Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
 };
 
@@ -19,10 +19,20 @@ impl Drop for Scratch {
     }
 }
 
-struct NoCapabilities;
-impl host::Bindings for NoCapabilities {
-    fn call(&self, _: &Context, _: host::Operation) -> Result<host::Reply, host::HostError> {
-        panic!("pure Python sample unexpectedly called a capability")
+#[derive(Default)]
+struct LoggingOnly(Mutex<Vec<String>>);
+impl host::Bindings for LoggingOnly {
+    fn call(
+        &self,
+        _: &Context,
+        operation: host::Operation,
+    ) -> Result<host::Reply, host::HostError> {
+        if let host::Operation::Log { message, .. } = operation {
+            self.0.lock().unwrap().push(message);
+            Ok(host::Reply::Empty)
+        } else {
+            panic!("Python sample unexpectedly called a non-logging capability")
+        }
     }
 }
 
@@ -65,8 +75,13 @@ fn run_case(directory: &std::path::Path, case: &serde_json::Value) {
             .as_nanos()
     )));
     fs::create_dir(&dir.0).unwrap();
-    let mut compiler =
-        cache::Cache::new(&dir.0, env!("CARGO_BIN_EXE_artifact-compile-child")).unwrap();
+    let mut compiler = cache::Cache::new(
+        &dir.0,
+        std::env::var_os("FS_BUILDER_COMPILE_CHILD")
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_artifact-compile-child"))),
+    )
+    .unwrap();
     let loaded = compiler
         .compile_declared(
             cache::CONTRACT_VERSION,
@@ -84,7 +99,7 @@ fn run_case(directory: &std::path::Path, case: &serde_json::Value) {
         )
         .unwrap();
     // The function world declares all eight interfaces even for a pure handler.
-    // These sample-only scopes admit those imports; bindings still refuse calls.
+    // These sample-only scopes admit those imports; bindings allow only captured log calls.
     let context = Context {
         grants: host::Grants {
             prefixes: vec!["python-510/sample".into()],
@@ -98,9 +113,10 @@ fn run_case(directory: &std::path::Path, case: &serde_json::Value) {
     for import in &validated.imports {
         assert!(host::import_allowed(import, &context.grants));
     }
-    let mut host = Host::new(context, Arc::new(NoCapabilities));
+    let bindings = Arc::new(LoggingOnly::default());
+    let mut host = Host::new(context, bindings.clone());
     host.set_fuel(100_000_000);
-    host.set_max_host_calls(0);
+    host.set_max_host_calls(201);
     host.set_until(Instant::now() + Duration::from_secs(30));
     let input = serde_json::to_vec(&case["input"]).unwrap();
     let outcome = host::execute(&loaded, host, &input);
@@ -115,4 +131,9 @@ fn run_case(directory: &std::path::Path, case: &serde_json::Value) {
             case["expected"]
         );
     }
+    let logs = bindings.0.lock().unwrap();
+    assert_eq!(
+        serde_json::to_value(&*logs).unwrap(),
+        case.get("logs").cloned().unwrap_or(serde_json::json!([]))
+    );
 }

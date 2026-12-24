@@ -131,11 +131,28 @@ def validate_source(source, entrypoint):
     return is_class
 
 
-def wrapper(entrypoint, is_class):
-    # The wrapper discards print output before importing the source because
-    # stubbed WASI stdout traps during invocations.
-    return (ROOT / 'wrapper.py.in').read_text().replace('ENTRYPOINT', repr(entrypoint)).replace(
-        'IS_CLASS', repr(is_class))
+def settings(request):
+    environment = request.get('environment', {})
+    if not isinstance(environment, dict) or len(environment) > 32:
+        raise Rejected('SETTING_NOT_ALLOWED', 'Invalid plain settings')
+    for name, value in environment.items():
+        if (not re.fullmatch(r'[A-Z0-9_]+', name) or not isinstance(value, str)
+                or any(word in name for word in ('SECRET', 'PASSWORD', 'TOKEN', 'KEY', 'CREDENTIAL'))
+                or '\x00' in value):
+            raise Rejected('SETTING_NOT_ALLOWED', 'Invalid plain settings')
+    try:
+        encoded = json.dumps(environment, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
+    except UnicodeError:
+        raise Rejected('SETTING_NOT_ALLOWED', 'Invalid plain settings') from None
+    if len(encoded) > 4096:
+        raise Rejected('SETTING_NOT_ALLOWED', 'Plain settings exceed 4 KiB')
+    return environment, dict(names=sorted(environment), digest=digest(encoded))
+
+
+def wrapper(entrypoint, is_class, environment=None, use_logging=True):
+    values = dict(ENTRYPOINT=entrypoint, IS_CLASS=is_class, ENVIRONMENT=environment or {}, USE_LOGGING=use_logging)
+    return re.sub(r'\b(?:ENTRYPOINT|IS_CLASS|ENVIRONMENT|USE_LOGGING)\b',
+                  lambda match: repr(values[match[0]]), (ROOT / 'wrapper.py.in').read_text())
 
 
 def build(args):
@@ -161,8 +178,13 @@ def build(args):
         entrypoint = request.get('entrypoint', 'main')
         if not isinstance(entrypoint, str):
             raise Rejected('ENTRYPOINT_NOT_FOUND', 'Invalid entrypoint')
+        environment, settings_evidence = settings(request)
         is_class = validate_source(source, entrypoint)
-        generated = wrapper(entrypoint, is_class)
+        use_logging = any(
+            (isinstance(node, ast.Import) and any(alias.name.split('.')[0] == 'logging' for alias in node.names))
+            or (isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[0] == 'logging')
+            for node in ast.walk(ast.parse(source)))
+        generated = wrapper(entrypoint, is_class, environment, use_logging)
         with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
             work = Path(directory)
             app = work / 'app'
@@ -202,6 +224,7 @@ def build(args):
                                     componentizePy=allowance['componentizePy'], cpython=allowance['cpython'],
                                     wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
                                     wrapper=dict(originalEntryPoint=entrypoint, digest=digest(generated.encode())),
+                                    environment=settings_evidence,
                                     wac='0.12.0', wasmTools='1.240.0')
                 # Scope, grants and execution policy must be filled by Falcone,
                 # never chosen by a source compiler. See README integration boundary.
@@ -210,7 +233,7 @@ def build(args):
                                 engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                                 interfaceVersion='0.2.0', imports=inspection['imports'],
                                 budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024,
-                                             timeoutMs=30_000, maxHostCalls=1),
+                                             timeoutMs=30_000, maxHostCalls=201),
                                 grants=[], effectiveConfiguration={},
                                 provenance=dict(ref='urn:falcone:build-result:build',
                                                 digest=digest(json.dumps(build_record, sort_keys=True,

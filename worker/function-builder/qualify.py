@@ -21,7 +21,7 @@ def qualify(image, destination, backend="docker"):
             return
     destination.mkdir(parents=True, exist_ok=True)
     cases = []
-    def build(source, name, expected_code=None, entrypoint='main', digest_override=None):
+    def build(source, name, expected_code=None, entrypoint='main', digest_override=None, environment=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             root.chmod(0o755)
@@ -31,7 +31,7 @@ def qualify(image, destination, backend="docker"):
             output.chmod(0o777)
             inputs.joinpath('source.py').write_bytes(source)
             inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language='python',
-                entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
+                environment=environment or {}, entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
             if backend == 'cluster':
                 import cluster_backend
                 cluster_backend.build(image, inputs, output)
@@ -69,9 +69,26 @@ def qualify(image, destination, backend="docker"):
         first=first['artifactDigest'], second=second['artifactDigest'],
         identical=first['artifactDigest'] == second['artifactDigest'])) + '\n')
     cases.append(dict(component='main.wasm', input={'value': 2, '__ow_path': '/', '__ow_body': 'ignore'},
-                      expected={'value': 3, 'params': {'value': 2}}))
-    build(b'def main(p):\n raise ValueError("bad input")\n', 'error')
-    cases.append(dict(component='error.wasm', input={}, error='ValueError: bad input'))
+                      expected={'value': 3, 'params': {'value': 2}}, logs=['invoking']))
+    build(b'import logging\ndef main(p):\n print("before error")\n logging.warning("failure")\n raise ValueError("bad input")\n', 'error')
+    cases.append(dict(component='error.wasm', input={}, error='ValueError: bad input', logs=['before error', 'WARNING:root:failure']))
+    configured = build(b'import os\nVALUE=os.environ["APP_NAME"]\ndef main(p): return VALUE\n',
+                       'settings', environment={'APP_NAME': 'café'})
+    assert configured['build']['environment']['names'] == ['APP_NAME']
+    assert configured['build']['environment']['digest'] == 'sha256:' + hashlib.sha256(
+        '{"APP_NAME":"café"}'.encode()).hexdigest()
+    assert 'café' not in json.dumps(configured, ensure_ascii=False)
+    cases.append(dict(component='settings.wasm', input={}, expected='café', logs=[]))
+    build(plain, 'refused-setting', 'SETTING_NOT_ALLOWED', environment={'API_KEY': 'refused'})
+    for name, expression, expected_logs in [
+            ('log-lines', 'print("x\\n" * 250, end="")', ['x'] * 200),
+            ('log-bytes', 'print("é" * 10000)', ['é' * 8192]),
+            ('log-success', 'print("hello"); logging.warning("warning"); print("tail", end="")',
+             ['hello', 'WARNING:root:warning', 'tail'])]:
+        build(('import logging\ndef main(p):\n ' + expression + '\n return 42\n').encode(), name)
+        if name != 'log-success':
+            expected_logs.append('Further log output omitted')
+        cases.append(dict(component=name + '.wasm', input={}, expected=42, logs=expected_logs))
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')

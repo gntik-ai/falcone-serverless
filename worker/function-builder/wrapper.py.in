@@ -6,16 +6,75 @@ from wit_world import exports
 from wit_world.exports.handler import HandlerError_Failed
 
 
-class _Discard:
+from wit_world.imports import logging as _logging
+import os
+
+
+
+
+class _Lines:
+    def __init__(self):
+        self.active = False
+        self.reset()
+
+    def reset(self):
+        self.pending = ''
+        self.lines = 0
+        self.size = 0
+        self.omitted = False
+
+    def emit(self):
+        _logging.log(_logging.Level.INFO, self.pending, [])
+        self.pending = ''
+        self.lines += 1
+
+    def omit(self):
+        if not self.omitted:
+            if self.pending:
+                self.emit()
+            _logging.log(_logging.Level.INFO, 'Further log output omitted', [])
+            self.omitted = True
+
     def write(self, text):
+        if self.active and not self.omitted:
+            for char in text:
+                width = len(char.encode('utf-8', errors='replace'))
+                if self.lines >= 200 or self.size + width > 16384:
+                    self.omit()
+                    break
+                self.size += width
+                if char == '\n':
+                    self.emit()
+                else:
+                    self.pending += char
         return len(text)
 
     def flush(self):
-        pass
+        if self.active and self.pending:
+            self.emit()
 
 
-sys.stdout = _Discard()
-sys.stderr = _Discard()
+_lines = _Lines()
+sys.stdout = _lines
+sys.stderr = _lines
+os.environ.update(ENVIRONMENT)
+if USE_LOGGING:
+    import logging as _python_logging
+    # The owner profile stubs WASI clocks and process/thread metadata. Standard
+    # LogRecord creation otherwise traps before StreamHandler can reach our sink.
+    # Only logging's private clock reference is replaced; user time is unchanged.
+    class _LogClock:
+        time = staticmethod(lambda: 0.0)
+        time_ns = staticmethod(lambda: 0)
+        strftime = staticmethod(_python_logging.time.strftime)
+
+
+    _python_logging.time = _LogClock()
+    _python_logging.logProcesses = False
+    _python_logging.logThreads = False
+    _python_logging.logMultiprocessing = False
+    _python_logging.logAsyncioTasks = False
+
 import source
 
 _entrypoint = ENTRYPOINT
@@ -29,6 +88,8 @@ _err = Err
 
 class Handler(exports.Handler):
     def handle(self, params: bytes) -> bytes:
+        _lines.reset()
+        _lines.active = True
         try:
             if _is_class:
                 return bytes(_call(bytes(params)))
@@ -40,3 +101,8 @@ class Handler(exports.Handler):
         except BaseException as error:
             message = (type(error).__name__ + ': ' + str(error)).encode('utf-8')[:2048]
             raise _err(_error(message.decode('utf-8', errors='ignore')))
+        finally:
+            try:
+                _lines.flush()
+            finally:
+                _lines.active = False
