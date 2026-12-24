@@ -1,0 +1,14 @@
+**
+!worker/
+!worker/function-builder/
+!worker/function-builder/**
+!worker/qualification/
+!worker/qualification/python/
+!worker/qualification/python/component_metadata.py
+!worker/qualification/python/sample.wac
+!worker/qualification/python/requirements.lock
+!worker/wit/
+!worker/wit/host.wit
+!docs/
+!docs/contracts/
+!docs/contracts/language-profile-matrix.json

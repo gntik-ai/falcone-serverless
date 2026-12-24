@@ -1,0 +1,79 @@
+"""Opt-in restricted fs-test pod harness. Never touches unlabelled objects."""
+import base64
+import json
+import os
+import subprocess
+import time
+import uuid
+
+
+def command(*args, data=None, check=True):
+    return subprocess.run(['kubectl', *args], input=data, capture_output=True, check=check,
+                          timeout=45)
+
+
+def build(image, inputs, output):
+    if os.environ.get('FS_TEST_CLUSTER') != '1':
+        raise ValueError('SKIP: FS_TEST_CLUSTER=1 is required for cluster qualification')
+    mode = os.environ.get('FS_TEST_NAMESPACE_MODE', 'create')
+    # This sandbox is authorized only for this shared staging namespace. Never
+    # silently fall back from create mode or probe another existing namespace.
+    if mode != 'shared':
+        raise ValueError('FS_TEST_NAMESPACE_MODE=shared required; namespace creation is not authorized here')
+    namespace = os.environ.get('FS_TEST_NAMESPACE')
+    if namespace != 'in-falcone-staging':
+        raise ValueError('FS_TEST_NAMESPACE must be the authorized in-falcone-staging namespace')
+    run = uuid.uuid4().hex
+    name = 'fs-test-builder-' + run[:12]
+    labels = {'falcone.test/run': run}
+    metadata = dict(name=name, namespace=namespace, labels=labels)
+    objects = []
+    def create(kind, body):
+        # Also audit a possibly-created object after a transport failure. The
+        # cleanup label check protects pre-existing or foreign objects.
+        objects.append(kind.lower())
+        command('create', '-f', '-', data=json.dumps(dict(apiVersion=(
+            'networking.k8s.io/v1' if kind == 'NetworkPolicy' else 'v1'),
+            kind=kind, metadata=metadata, **body)).encode())
+    try:
+        create('ConfigMap', {'binaryData': {name: base64.b64encode((inputs / name).read_bytes()).decode()
+                                          for name in ('source.py', 'request.json')}})
+        create('NetworkPolicy', {'spec': {'podSelector': {'matchLabels': labels},
+                                         'policyTypes': ['Ingress', 'Egress'], 'ingress': [], 'egress': []}})
+        mounts = [{'name': name, 'mountPath': path, **({'readOnly': True} if name == 'input' else {})}
+                  for name, path in [('input', '/in'), ('output', '/out'), ('work', '/work'), ('tmp', '/tmp')]]
+        create('Pod', {'spec': dict(automountServiceAccountToken=False, restartPolicy='Never',
+            activeDeadlineSeconds=600,
+            securityContext=dict(runAsNonRoot=True, runAsUser=65532, runAsGroup=65532, fsGroup=65532,
+                                 seccompProfile={'type': 'RuntimeDefault'}),
+            containers=[dict(name='build', image=image,
+                command=['/bin/sh', '-c', 'python -I -B /opt/function-builder/builder.py build --language python --in /in --out /out; status=$?; echo "$status" > /work/exit; sleep 550'],
+                securityContext=dict(readOnlyRootFilesystem=True, allowPrivilegeEscalation=False,
+                                     capabilities={'drop': ['ALL']}),
+                resources={'requests': {'cpu': '1', 'memory': '1Gi'}, 'limits': {'cpu': '2', 'memory': '4Gi'}},
+                volumeMounts=mounts)],
+            volumes=[{'name': 'input', 'configMap': {'name': name}},
+                     *[{'name': volume, 'emptyDir': {'sizeLimit': size}}
+                       for volume, size in [('output', '32Mi'), ('work', '2Gi'), ('tmp', '768Mi')]]])})
+        deadline = time.monotonic() + 390
+        while time.monotonic() < deadline:
+            status = command('exec', '-n', namespace, name, '--', 'cat', '/work/exit', check=False)
+            if status.returncode == 0:
+                if status.stdout.strip() != b'0':
+                    raise ValueError('cluster builder infrastructure failure')
+                break
+            time.sleep(2)
+        else:
+            raise ValueError('cluster builder deadline exceeded')
+        command('cp', '--retries=3', namespace + '/' + name + ':/out/result.json', str(output / 'result.json'))
+        result = json.loads((output / 'result.json').read_text())
+        if result['status'] == 'succeeded':
+            command('cp', '--retries=3', namespace + '/' + name + ':/out/component.wasm', str(output / 'component.wasm'))
+    finally:
+        for kind in reversed(objects):
+            current = command('get', kind, name, '-n', namespace, '-o', 'json', check=False)
+            if current.returncode == 0:
+                record = json.loads(current.stdout)
+                if record['metadata'].get('labels', {}).get('falcone.test/run') != run:
+                    raise ValueError('refusing cleanup of object belonging to another run')
+                command('delete', kind, name, '-n', namespace, '--wait=false')
