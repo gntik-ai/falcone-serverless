@@ -1,0 +1,93 @@
+{
+  "issue": 523,
+  "date": "2026-12-24",
+  "namespace": "in-falcone-staging",
+  "evidenceKind": "non-production-compatibility-only",
+  "compilerImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+  "sourceBuilds": false,
+  "securityQualified": false,
+  "publication": "pending main workflow after merge",
+  "verificationLimits": [
+    "Docker is unavailable in this sandbox; the assembled image is verified by the added CI job.",
+    "Staging build checks used the pinned compiler pod with staged builder scripts and checksum-verified tools, not a published function-builder image.",
+    "Worker runtime checks use trusted repository-built worker integration-test and compile-child binaries; no tenant native artifacts are loaded.",
+    "Falcone must supply scoped grants and consume the multipart upload protocol before deployment; no consumer is enabled here."
+  ],
+  "buildChecks": {
+    "main": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:f067fa6e23f1b1f794803e93c9e366a2a3cefdf76822326e8e95d1812e1ba1bf",
+      "componentSize": 18453815,
+      "wrapperDigest": "sha256:be138da6f6a2174b21b59e1f869121776d0b4821e1677659a58f99aa0d04b85c"
+    },
+    "main-repeat": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:dc22eb9b11a9ba3dea3d7b7c00a6360775e351d2acf8f9826182df4408461d22",
+      "componentSize": 18473139,
+      "wrapperDigest": "sha256:be138da6f6a2174b21b59e1f869121776d0b4821e1677659a58f99aa0d04b85c"
+    },
+    "json-transform": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:f84109768838fb4de606142073d5052dc047e923c129d3ed76e6e191c886419f",
+      "componentSize": 18427559,
+      "wrapperDigest": "sha256:7ffb85d4957b935305783b31b467234b2600a4dde954948e5cfafc4b12b3f775"
+    },
+    "error": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:98c43d02c7f072826054f9e3488e110215e6a2b843f488147aab40075fa2cc38",
+      "componentSize": 18450550,
+      "wrapperDigest": "sha256:be138da6f6a2174b21b59e1f869121776d0b4821e1677659a58f99aa0d04b85c"
+    },
+    "syntax": {
+      "status": "failed",
+      "code": "SYNTAX_ERROR"
+    },
+    "entry": {
+      "status": "failed",
+      "code": "ENTRYPOINT_NOT_FOUND"
+    },
+    "import": {
+      "status": "failed",
+      "code": "IMPORT_NOT_AVAILABLE"
+    },
+    "failed": {
+      "status": "failed",
+      "code": "BUILD_FAILED"
+    },
+    "socket": {
+      "status": "failed",
+      "code": "BUILD_FAILED"
+    },
+    "proc": {
+      "status": "failed",
+      "code": "BUILD_FAILED"
+    },
+    "write": {
+      "status": "failed",
+      "code": "BUILD_FAILED"
+    },
+    "source-write": {
+      "status": "failed",
+      "code": "BUILD_FAILED"
+    },
+    "large": {
+      "status": "failed",
+      "code": "COMPONENT_TOO_LARGE"
+    },
+    "timeout": {
+      "status": "failed",
+      "code": "BUILD_TIMEOUT"
+    }
+  },
+  "repeatability": {
+    "sourceDigest": "sha256:9429c3ebecabe617c1cee2705841f9321aa5256d7aa779cfd3263f6408ae66ea",
+    "first": "sha256:f067fa6e23f1b1f794803e93c9e366a2a3cefdf76822326e8e95d1812e1ba1bf",
+    "second": "sha256:dc22eb9b11a9ba3dea3d7b7c00a6360775e351d2acf8f9826182df4408461d22",
+    "identical": false
+  },
+  "workerEngineLocal": "PASS: plain main, json-transform, and handler-error.failed",
+  "workerEngineCluster": "PASS: plain main, json-transform, and handler-error.failed in a restricted fs-test pod",
+  "unitTests": "PASS: build diagnostics, untrusted files, metadata rejection, wrapper JSON/errors, deadlines, TLS upload and cluster cleanup",
+  "exampleJob": "PASS: Kubernetes server-side dry run",
+  "testPodsDeleted": true
+}

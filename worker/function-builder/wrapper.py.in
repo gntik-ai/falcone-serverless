@@ -1,0 +1,42 @@
+"""Generated adapter: only this module implements the exported WIT protocol."""
+import json
+import sys
+from componentize_py_types import Err
+from wit_world import exports
+from wit_world.exports.handler import HandlerError_Failed
+
+
+class _Discard:
+    def write(self, text):
+        return len(text)
+
+    def flush(self):
+        pass
+
+
+sys.stdout = _Discard()
+sys.stderr = _Discard()
+import source
+
+_entrypoint = ENTRYPOINT
+_is_class = IS_CLASS
+_call = source.Handler().handle if _is_class else getattr(source, _entrypoint)
+_dumps = json.dumps
+_loads = json.loads
+_error = HandlerError_Failed
+_err = Err
+
+
+class Handler(exports.Handler):
+    def handle(self, params: bytes) -> bytes:
+        try:
+            if _is_class:
+                return bytes(_call(bytes(params)))
+            value = _loads(bytes(params))
+            if isinstance(value, dict):
+                value = {key: item for key, item in value.items() if not key.startswith('__ow_')}
+            return _dumps(_call(value), ensure_ascii=False, allow_nan=False,
+                          separators=(',', ':')).encode('utf-8')
+        except BaseException as error:
+            message = (type(error).__name__ + ': ' + str(error)).encode('utf-8')[:2048]
+            raise _err(_error(message.decode('utf-8', errors='ignore')))

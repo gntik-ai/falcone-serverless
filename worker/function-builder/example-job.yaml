@@ -1,0 +1,101 @@
+# Replace image digest, input ConfigMap, upload endpoint/IP and credential Secret.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: function-build-example
+  labels:
+    falcone.function-build: beta-example
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 420
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels:
+        falcone.function-build: beta-example
+    spec:
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      hostAliases:
+        - ip: '192.0.2.10'
+          hostnames: ['build-upload.example.invalid']
+      containers:
+        - name: build
+          image: ghcr.io/gntik-ai/falcone-function-builder@sha256:REPLACE_WITH_PUBLISHED_DIGEST
+          args: [build, --language, python, --in, /in, --out, /out]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: '1', memory: 1Gi}
+            limits: {cpu: '2', memory: 4Gi}
+          volumeMounts:
+            - {name: input, mountPath: /in, readOnly: true}
+            - {name: output, mountPath: /out}
+            - {name: work, mountPath: /work}
+            - {name: build-tmp, mountPath: /tmp}
+        - name: upload
+          image: ghcr.io/gntik-ai/falcone-function-builder@sha256:REPLACE_WITH_PUBLISHED_DIGEST
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              while [ ! -f /out/result.json ]; do sleep 1; done
+              exec python -I -B /opt/function-builder/builder.py upload --out /out --url https://build-upload.example.invalid/v1/builds/EXACT_BUILD_ID/result --token-file /upload/token --ca-file /upload/ca.pem
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: '1', memory: 256Mi}
+          volumeMounts:
+            - {name: output, mountPath: /out, readOnly: true}
+            - {name: upload-credential, mountPath: /upload, readOnly: true}
+            - {name: upload-tmp, mountPath: /tmp}
+      volumes:
+        - name: input
+          configMap:
+            name: function-build-example-source
+        - name: output
+          emptyDir: {sizeLimit: 32Mi}
+        - name: work
+          emptyDir: {sizeLimit: 2Gi}
+        - name: build-tmp
+          emptyDir: {sizeLimit: 768Mi}
+        - name: upload-tmp
+          emptyDir: {sizeLimit: 32Mi}
+        - name: upload-credential
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: function-build-example-upload
+                  items:
+                    - {key: token, path: token}
+                    - {key: ca.pem, path: ca.pem}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: function-build-example
+spec:
+  podSelector:
+    matchLabels:
+      falcone.function-build: beta-example
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - ipBlock: {cidr: 192.0.2.10/32}
+      ports:
+        - {protocol: TCP, port: 443}
