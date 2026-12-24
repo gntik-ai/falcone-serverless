@@ -4,6 +4,7 @@ import contextlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import socket
@@ -34,6 +35,41 @@ class BuilderTests(unittest.TestCase):
                 self.assertEqual(error.exception.result['line'], line)
         self.assertTrue(builder.validate_source(b'class Handler:\n def handle(self, p): return p', 'main'))
         self.assertFalse(builder.validate_source(b'def main(p): return p', 'main'))
+
+    def test_settings(self):
+        values, evidence = builder.settings({'environment': {'APP_NAME': 'café'}})
+        self.assertEqual(values['APP_NAME'], 'café')
+        self.assertEqual(evidence['names'], ['APP_NAME'])
+        self.assertNotIn('café', json.dumps(evidence))
+        self.assertEqual(builder.settings({'environment': {'A': 'x' * 4088}})[0]['A'], 'x' * 4088)
+        self.assertEqual(len(builder.settings({'environment': {str(i): '' for i in range(32)}})[0]), 32)
+        with self.assertRaises(builder.Rejected):
+            builder.settings({'environment': {'A': 'x' * 4089}})
+        for entrypoint in ('ENTRYPOINT', 'IS_CLASS', 'ENVIRONMENT'):
+            compile(builder.wrapper(entrypoint, False), '<trusted-wrapper>', 'exec')
+        for environment in ({'API_KEY': 'x'}, {'PASSWORD': 'x'}, {'TOKEN': 'x'},
+                            {'SECRET': 'x'}, {'CREDENTIAL': 'x'}, {'lower': 'x'},
+                            {'A': 1}, {'A': 'é' * 2048}, {'A': '\ud800'}, {'A': 'x\x00'},
+                            {str(i): '' for i in range(33)}, []):
+            with self.subTest(environment=type(environment)), self.assertRaises(builder.Rejected) as error:
+                builder.settings({'environment': environment})
+            self.assertEqual(error.exception.result['code'], 'SETTING_NOT_ALLOWED')
+
+    def test_refused_setting_is_a_user_failure_without_compiler(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = b'def main(p): return p'
+            (root / 'source.py').write_bytes(source)
+            (root / 'request.json').write_text(json.dumps(dict(version=1, language='python',
+                sourceDigest=builder.digest(source), environment={'ACCESS_TOKEN': 'refused'})))
+            args = ['builder', 'build', '--language', 'python', '--in', str(root), '--out', str(root / 'out')]
+            with patch.object(sys, 'argv', args), patch.object(builder, 'run') as tool:
+                self.assertEqual(builder.main(), 0)
+                tool.assert_not_called()
+            result = json.loads((root / 'out/result.json').read_text())
+            self.assertEqual(result['status'], 'failed')
+            self.assertEqual(result['code'], 'SETTING_NOT_ALLOWED')
+            self.assertNotIn('refused', json.dumps(result))
 
     def test_expired_deadline_never_starts_a_tool(self):
         with patch.object(builder.subprocess, 'Popen') as process:
@@ -132,14 +168,55 @@ class BuilderTests(unittest.TestCase):
         bindings.Err = Err
         world = types.ModuleType('wit_world')
         world.exports = exports
+        imports = types.ModuleType('wit_world.imports')
+        records = []
+        imports.logging = types.SimpleNamespace(Level=types.SimpleNamespace(INFO='info'),
+            log=lambda severity, message, fields: records.append(message))
         with patch.dict('sys.modules', {'source': source, 'wit_world': world,
                         'wit_world.exports': exports, 'wit_world.exports.handler': handler,
-                        'componentize_py_types': bindings}), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                        'componentize_py_types': bindings, 'wit_world.imports': imports}), patch.object(logging.root, 'handlers', []), patch.multiple(
+                logging, time=logging.time, logProcesses=logging.logProcesses,
+                logThreads=logging.logThreads, logMultiprocessing=logging.logMultiprocessing,
+                logAsyncioTasks=getattr(logging, 'logAsyncioTasks', True), create=True), contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             namespace = {}
-            exec(compile(builder.wrapper('main', False), '<trusted-wrapper>', 'exec'), namespace)
+            with patch.dict(os.environ, {}, clear=False):
+                original_import = __import__
+                def importing(name, *args, **kwargs):
+                    if name == 'source':
+                        self.assertEqual(os.environ['APP_NAME'], 'café')
+                    return original_import(name, *args, **kwargs)
+                with patch('builtins.__import__', importing):
+                    exec(compile(builder.wrapper('main', False, {'APP_NAME': 'café'}),
+                                 '<trusted-wrapper>', 'exec'), namespace)
             result = namespace['Handler']().handle(b'{"__ow_path":"/", "value":2}')
             self.assertEqual(json.loads(result), {'seen': {'value': 2}})
+            def logged(_):
+                import logging
+                print('hello')
+                logging.warning('warning')
+                print('partial', end='')
+                return 1
+            namespace['_call'] = logged
+            with patch('time.time', side_effect=AssertionError('guest clock unavailable')), patch.object(
+                    os, 'getpid', side_effect=AssertionError('guest process metadata unavailable')):
+                namespace['Handler']().handle(b'{}')
+            self.assertEqual(records, ['hello', 'WARNING:root:warning', 'partial'])
+            records.clear()
+            namespace['_call'] = lambda _: print('é' * 10000)
+            namespace['Handler']().handle(b'{}')
+            self.assertEqual(records[-1], 'Further log output omitted')
+            self.assertLessEqual(len(''.join(records[:-1]).encode()), 16384)
+            records.clear()
+            namespace['_call'] = lambda _: print('€' * 10000)
+            namespace['Handler']().handle(b'{}')
+            self.assertEqual(records, ['€' * 5461, 'Further log output omitted'])
+            records.clear()
+            namespace['_call'] = lambda _: print('x\n' * 250)
+            namespace['Handler']().handle(b'{}')
+            self.assertEqual(len(records), 201)
+            records.clear()
             def fail(_):
+                print('before error', end='')
                 raise RuntimeError('x' * 4000)
             for value in (None, True, 3, 'hello', [1, 'two']):
                 namespace['_call'] = lambda params, value=value: value
@@ -149,6 +226,7 @@ class BuilderTests(unittest.TestCase):
                 namespace['Handler']().handle(b'{}')
             self.assertLessEqual(len(str(error.exception).encode()), 2048)
             self.assertTrue(str(error.exception).startswith('RuntimeError:'))
+            self.assertEqual(records, ['before error'])
 
 
 class UploadTests(unittest.TestCase):
@@ -250,6 +328,35 @@ class ClusterHarnessTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, expected):
                     cluster_backend.build('example@sha256:unused', Path('.'), Path('.'))
                 command.assert_not_called()
+
+    def test_cluster_runtime_gate_and_namespace_checks(self):
+        import cluster_runtime
+        for env, expected in [({}, None), ({'FS_TEST_CLUSTER': '1'}, 'FS_TEST_NAMESPACE_MODE'),
+                              ({'FS_TEST_CLUSTER': '1', 'FS_TEST_NAMESPACE_MODE': 'shared',
+                                'FS_TEST_NAMESPACE': 'other'}, 'FS_TEST_NAMESPACE')]:
+            with patch.dict(os.environ, env, clear=True), patch.object(cluster_runtime, 'command') as command:
+                if expected:
+                    with self.assertRaisesRegex(ValueError, expected):
+                        cluster_runtime.qualify('image', '.', 'runner', 'compiler')
+                else:
+                    cluster_runtime.qualify('image', '.', 'runner', 'compiler')
+                command.assert_not_called()
+
+    def test_runtime_cleanup_refuses_a_foreign_object(self):
+        import cluster_runtime
+        from subprocess import CompletedProcess
+        calls = []
+        def command(*args, **kwargs):
+            calls.append(args)
+            if args[0] == 'create':
+                raise ValueError('simulated create failure')
+            return CompletedProcess([], 0, stdout=b'{"metadata":{"labels":{"falcone.test/run":"someone-else"}}}')
+        with patch.dict(os.environ, {'FS_TEST_CLUSTER': '1', 'FS_TEST_NAMESPACE_MODE': 'shared',
+                                     'FS_TEST_NAMESPACE': 'in-falcone-staging'}, clear=True), patch.object(
+                cluster_runtime, 'command', command):
+            with self.assertRaisesRegex(ValueError, 'another run'):
+                cluster_runtime.qualify('image', '.', 'runner', 'compiler')
+        self.assertFalse(any(call[0] == 'delete' for call in calls))
 
     def test_cleanup_refuses_an_object_without_our_label(self):
         import cluster_backend

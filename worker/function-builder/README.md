@@ -20,6 +20,17 @@ build --language python --in /in --out /out
 {"version":1,"language":"python","entrypoint":"main","sourceDigest":"sha256:<SHA-256 of exact source.py bytes>"}
 ```
 
+`request.json` may include `environment: {"APP_NAME": "demo"}`. These plain
+settings are built into the component: **they are not for secrets**. They are
+set in Python's `os.environ` before loading the user module. At most 32 names
+are allowed, using only capital ASCII letters, digits and underscore; values
+must be strings without NUL. The canonical UTF-8 JSON object (sorted names,
+no whitespace) must fit in 4096 bytes. Names containing SECRET, PASSWORD,
+TOKEN, KEY or CREDENTIAL are refused with `SETTING_NOT_ALLOWED` (failed result,
+exit 0). Build evidence records only sorted names and the SHA-256 digest of
+that canonical object, never values. The JavaScript/TypeScript builder is not
+present in this checkout; its frozen `env` object is left to that builder.
+
 `entrypoint` defaults to `main`. Define `def main(params): return <JSON value>`
 or a different named function. A `class Handler` with `handle(self, params:
 bytes) -> bytes` also works. Only the standard library bundled in the pinned
@@ -33,8 +44,13 @@ The generated wrapper decodes the JSON bytes, removes top-level `__ow_*` fields
 for the ordinary function interface, calls it, and serializes JSON (including
 scalar values). The worker compatibility request type preserves those reserved
 fields; it does not strip them. The bytes-based Handler interface receives its
-original bytes. `print()` to Python stdout/stderr is discarded before importing
-source, including at invocation time, because the final WASI stubs trap on I/O.
+original bytes. During each call, `print()` and standard `logging` output go line
+by line through `falcone:host/logging`, including when the call raises. Output is
+limited to 200 lines and 16 KiB of UTF-8 per call, followed by one
+`Further log output omitted` line. Partial final lines are flushed. Import-time
+output is discarded. The profile has no guest clock or process/thread metadata:
+standard logging records use zero timestamps and omit that metadata; the worker
+retains responsibility for invocation timing. User `time` functions are unchanged. Worker redaction remains the only output path.
 Explicit low-level I/O is unsupported. Exceptions during a call become WIT
 `handler-error.failed` with the exception type and message, truncated to 2048
 UTF-8 bytes. Import-time exceptions fail the build.
@@ -54,7 +70,7 @@ and `manifest`. Expected source failures write `version:1`, `status:"failed"`,
 Codes are `SOURCE_DIGEST_MISMATCH`, `SYNTAX_ERROR`, `ENTRYPOINT_NOT_FOUND`,
 `IMPORT_NOT_AVAILABLE` (names the module), `UNSUPPORTED_IMPORTS`,
 `COMPONENT_TOO_LARGE`, `BUILD_TIMEOUT` (one 300-second deadline across tools),
-and `BUILD_FAILED`. Unexpected infrastructure errors exit nonzero. Diagnostics
+and `BUILD_FAILED`, plus `SETTING_NOT_ALLOWED` for invalid settings. Unexpected infrastructure errors exit nonzero. Diagnostics
 never forward raw compiler stderr, paths, or environment contents. An old
 component is removed before every build and after a rejected build.
 
@@ -184,3 +200,30 @@ cleanup, including on failure. In this sandbox namespace creation is not authori
 [verification.json](evidence/verification.json) records the staging prototype and
 worker engine checks, with their limits. Main workflow artifacts provide the
 assembled-image and publication evidence after merge.
+
+
+The same `cases.json` (including log ceilings, multibyte output, exception logs,
+and settings) can be executed in a restricted shared-cluster worker test pod:
+
+```sh
+cargo test --locked -p falcone-serverless-worker --test function_builder_runtime --no-run
+cargo build --release --locked -p falcone-serverless-worker --bin artifact-compile-child
+FS_TEST_CLUSTER=1 FS_TEST_NAMESPACE_MODE=shared FS_TEST_NAMESPACE=in-falcone-staging \
+  python3 worker/function-builder/cluster_runtime.py \
+  --image ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4 \
+  --cases target/function-builder-cluster \
+  --runner target/debug/deps/function_builder_runtime-<hash> \
+  --compiler target/release/artifact-compile-child
+```
+
+Use the executable path printed by Cargo, and only trusted repository-built
+runner/compiler binaries. The harness skips explicitly without `FS_TEST_CLUSTER`,
+requires the authorized shared namespace, labels all fresh objects, verifies
+ownership during cleanup, and deletes its pod and deny-all NetworkPolicy even
+on failure. It never uses credentials to invoke a Function. The compiler image
+supplies the matching userspace; the staged worker executes validated components.
+The assembled builder image and anonymous pull check still require the main
+publication workflow; prototype staging runs do not establish that evidence.
+
+[Issue #525 staging evidence](evidence/issue-525.json) records the six corrected
+prototype builds and their passing restricted-pod worker runtime checks.

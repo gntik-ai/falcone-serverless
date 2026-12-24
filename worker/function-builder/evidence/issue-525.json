@@ -1,0 +1,59 @@
+{
+  "issue": 525,
+  "date": "2026-12-24",
+  "namespace": "in-falcone-staging",
+  "evidenceKind": "non-production-compatibility-only",
+  "compilerImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+  "sourceBuilds": false,
+  "securityQualified": false,
+  "buildChecks": {
+    "sample": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:318049faa0a763c3dd11fc49c91e08da56a863d3b8649d20d9ce021dd1c0f178",
+      "componentSize": 18470200
+    },
+    "settings": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:bf7af5d6dc3c04a0894e67a22baf703168b02ce3a2f814670f4b00b645790f05",
+      "componentSize": 18508614
+    },
+    "success": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:899ff5abaafdea62b9cfb4e240fd757d155998c89fce4dcbd5863317d553ff49",
+      "componentSize": 18411860
+    },
+    "error": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:fb9c05c95d780cf0e1b65a455c966eeb24cf28a6ad7cdd23f5482a034534860f",
+      "componentSize": 18410154
+    },
+    "lines": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:ce752a0395bc3936db1057181fb54c53b9c4469e80a118900a5a6f2b75555ad3",
+      "componentSize": 18474478
+    },
+    "bytes": {
+      "status": "succeeded",
+      "artifactDigest": "sha256:d2b916d1be12556d832809553b22c0f0572b530a9e703d862c4998ee8be6beab",
+      "componentSize": 18455189
+    }
+  },
+  "environment": {
+    "digest": "sha256:a80fcafe9f3b4812909d7884e7c082aa46406efb61b8eba75ef08d17abb29498",
+    "names": [
+      "APP_NAME"
+    ]
+  },
+  "settingsWrapperDigest": "sha256:56431ffa77cd2a1c159f6b2c7365ca94b4941ee6f982e17dd3d1bd8e8a38c19d",
+  "workerEngineCluster": "PASS: all six components validated, compiled and executed by trusted repository-built worker test binaries in a restricted fs-test pod",
+  "unitTests": "PASS: 17 builder tests, including unavailable logging clock/process metadata and SETTING_NOT_ALLOWED exit 0",
+  "verificationLimits": [
+    "Prototype builds stage the current scripts and checksum-verified tools into the pinned compiler pod; this is not an assembled or published builder image.",
+    "Worker runtime qualification uses the release compile-child helper; the slower debug-helper attempt was interrupted and cleaned up.",
+    "The first runtime attempt exposed the stubbed-clock trap in standard logging; the adapter was corrected and all six rebuilt cases passed.",
+    "Docker is unavailable in this sandbox. The existing CI image regression suite covers the updated cases.",
+    "Published builder digest correspondence and anonymous pulling remain pending the main publication workflow.",
+    "The JavaScript/TypeScript builder is absent; its frozen env object is deferred to that builder."
+  ],
+  "testObjectsDeleted": true
+}
