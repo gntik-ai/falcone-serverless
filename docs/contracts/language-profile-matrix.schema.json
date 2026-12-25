@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:9",
-  "title": "ctr-language-profile-matrix v9",
+  "$id": "urn:falcone:contracts:language-profile-matrix:10",
+  "title": "ctr-language-profile-matrix v10",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -207,6 +207,9 @@
             },
             "goBuildAllowance": {
               "$ref": "#/$defs/goBuildAllowance"
+            },
+            "javaBuildAllowance": {
+              "$ref": "#/$defs/javaBuildAllowance"
             }
           }
         },
@@ -681,6 +684,49 @@
               },
               "wasiVersion": {
                 "const": "0.2.0"
+              },
+              "allowedInterfaces": {
+                "const": [
+                  "falcone:host/storage@0.2.0",
+                  "falcone:host/http@0.2.0",
+                  "falcone:host/events@0.2.0",
+                  "falcone:host/workflows@0.2.0",
+                  "falcone:host/logging@0.2.0",
+                  "falcone:host/cancellation@0.2.0",
+                  "falcone:host/progress@0.2.0",
+                  "falcone:host/invocation-context@0.2.0"
+                ]
+              },
+              "wasmtimeVersion": {
+                "const": "49.0.5"
+              }
+            }
+          }
+        },
+        {
+          "description": "java-only-build-allowance",
+          "if": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "javaBuildAllowance"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "java-wasi-v1"
+              },
+              "status": {
+                "const": "disabled"
+              },
+              "toolchainVersion": {
+                "const": "0.14.1"
+              },
+              "wasiVersion": {
+                "const": "none"
               },
               "allowedInterfaces": {
                 "const": [
@@ -1293,6 +1339,372 @@
         "digest": {
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "javaToolchainIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "tools",
+        "baseImage",
+        "architecture",
+        "recipeDigest",
+        "digest"
+      ],
+      "properties": {
+        "kind": {
+          "const": "toolchain"
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "jdk",
+            "teavm_cli",
+            "teavm_classlib",
+            "teavm_interop",
+            "teavm_jso",
+            "teavm_jso_apis",
+            "teavm_jso_impl",
+            "teavm_platform",
+            "jco",
+            "componentizeJs",
+            "wasiVirt",
+            "node",
+            "esbuild",
+            "libatomic"
+          ],
+          "properties": {
+            "jdk": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "21.0.13.1+2"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_cli": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_classlib": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_interop": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_jso": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_jso_apis": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_jso_impl": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "teavm_platform": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.14.1"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "jco": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "1.41.0"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "componentizeJs": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.23.0"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "wasiVirt": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.2.0"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "node": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "v26.13.0"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "esbuild": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.28.2"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            },
+            "libatomic": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "14.2.0-19"
+                },
+                "sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                }
+              }
+            }
+          }
+        },
+        "baseImage": {
+          "const": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4"
+        },
+        "architecture": {
+          "const": "linux/amd64"
+        },
+        "recipeDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "javaBuildAllowance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "scope",
+        "windowStart",
+        "windowEndExclusive",
+        "securityQualified",
+        "sourceBuilds",
+        "readiness",
+        "profile",
+        "javascriptProfile",
+        "languages",
+        "engine",
+        "entryPoint",
+        "imports",
+        "compiler"
+      ],
+      "properties": {
+        "decision": {
+          "const": "administrator-2026-12-25"
+        },
+        "scope": {
+          "const": "non-production"
+        },
+        "windowStart": {
+          "const": "2026-12-23"
+        },
+        "windowEndExclusive": {
+          "const": "2027-02-01"
+        },
+        "securityQualified": {
+          "const": false
+        },
+        "sourceBuilds": {
+          "const": false
+        },
+        "profile": {
+          "const": "java-wasi-v1"
+        },
+        "languages": {
+          "const": [
+            "java"
+          ]
+        },
+        "engine": {
+          "const": "TeaVM"
+        },
+        "entryPoint": {
+          "const": "falcone:host/handler@0.2.0#handle"
+        },
+        "imports": {
+          "const": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0"
+          ]
+        },
+        "readiness": {
+          "const": "pinned"
+        },
+        "compiler": {
+          "$ref": "#/$defs/javaToolchainIdentity"
+        },
+        "javascriptProfile": {
+          "const": "javascript-wasi-v1"
         }
       }
     }

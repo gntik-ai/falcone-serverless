@@ -455,3 +455,62 @@ falcone:host/logging@0.2.0 and wasi:random/random@0.2.0.
 Docker/image and cluster tests were not run in this review step, as directed by the
 administrator; the existing workflow runs the image and engine regression. These local
 results establish beta compatibility only, not production readiness or security qualification.
+
+## Java beta (issue #532, staging only)
+
+`build --language java --in /in --out /out` reads `Function.java` and the version-1
+`request.json` with `language: "java"`; `entrypoint` is `main` (the default). One source file,
+in the default package, no libraries:
+
+```java
+import java.util.Map;
+public class Function {
+    public static Object main(Map<String, Object> params) { return params; }
+}
+```
+
+**This is a subset of Java, not a JVM.** javac compiles the source with `--release 21` and
+`-proc:none`; TeaVM 0.14.1 translates it to one JavaScript module; the JavaScript profile's own
+bundling, componentize and import check follow. What TeaVM does not implement does not exist.
+**There is no real clock: dates and timing are not usable.**
+
+`params` holds Map, List, String, Double, Boolean and null, with top-level `__ow_` keys removed.
+The result may hold those, plus Integer, Long, Short, Byte and Float; anything else fails the
+call. An exception is the failed result `class.Name: message`, at most 2 KiB. `System.out` and
+`System.err` (levels info and error) go to the Function's log: 200 lines and 16 KiB per call,
+then one `Further log output omitted` line. The two streams are the same objects for the life of
+the instance, so a `System.out` kept in a static field keeps working on later calls.
+
+| Code | Cause (with the source line) |
+|---|---|
+| `SYNTAX_ERROR` | the source does not parse or type-check |
+| `ENTRYPOINT_NOT_FOUND` | no `Function.main(Map<String, Object>)`, or a package declaration |
+| `IMPORT_NOT_AVAILABLE` | a package that does not exist here, or a class or method TeaVM lacks, named (`java.util.StringJoiner`) |
+| `WASM-UNSUPPORTED-API` | threads and executors, `wait`/`notify`, files, sockets, reflection by name, class names starting `Falcone` |
+| `WASM-PROCESS-SPAWN` | `ProcessBuilder`, `Process`, `ProcessHandle`, `Runtime.exec` |
+| `WASM-NATIVE-LIBRARY` | native methods, `loadLibrary`, `java.lang.foreign` |
+
+The refusals are decided from what javac resolves in the source (`FalconeJavaTool.java`, which
+drives javac and TeaVM in one JVM and never loads user classes). They are diagnostics; the
+component's imports are the boundary. `FalconeBridge.java` is the generated side: it converts the
+JSON and collects `System.out`.
+
+**Size: there is little room.** `json-transform.java` gives about 15.5 MiB of the 18 MiB limit
+(`String.format` alone is about 2.5 MiB); a larger program is refused with `COMPONENT_TOO_LARGE`.
+The component must also define exactly one core memory, the worker's limit; anything else is
+`BUILD_FAILED`.
+
+**Fuel.** Starting a Java component needs more than 100,000,000 fuel (json-transform passes at
+110,000,000), so the Java manifest says 220,000,000. The engine has no JIT: character-set
+encoding (`getBytes`, `new String(bytes, ...)`) is very expensive in fuel.
+
+The JDK (Temurin 21.0.13.1+2) and TeaVM jars are pinned by version and SHA-256 in
+`java_versions.toml` and installed by `install_java_tools.py` while the image is built (with a few
+retries, for Maven Central's 429); `jmods`, `src.zip` and man pages are left out. A build needs no
+network. TeaVM's compiler API is used because the pinned `teavm-cli` jar cannot start on its own
+(its command line needs `commons-cli`, which it does not contain).
+
+Matrix revision 10 adds `javaBuildAllowance` (see the
+[matrix contract](../../docs/contracts/language-profile-matrix.md)); Java stays `disabled`, with
+`sourceBuilds` and `securityQualified` false. [evidence/issue-532.json](evidence/issue-532.json)
+records the local checks. The image build and cluster tests were not run here.
