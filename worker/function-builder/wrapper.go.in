@@ -1,0 +1,149 @@
+// Generated trusted canonical ABI and bounded log sink. Tenant source never uses unsafe.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"unicode/utf8"
+	"unsafe"
+)
+
+var falconeOutput []byte
+var falconeResult [4]uint32
+var falconeActive, falconeOmitted bool
+var falconeLines, falconeSize int
+var falconePending []byte
+var falconeRune []byte
+
+//go:wasmimport falcone:host/logging@0.2.0 log
+func falconeLog(level, ptr, size, fields, count, result uint32)
+
+func falconePtr(data []byte) uint32 { return uint32(uintptr(unsafe.Pointer(unsafe.SliceData(data)))) }
+func falconeEmit(message []byte) {
+	var result [2]uint32
+	falconeLog(1, falconePtr(message), uint32(len(message)), 0, 0, uint32(uintptr(unsafe.Pointer(&result))))
+}
+func falconeFlush() {
+	if len(falconePending) != 0 {
+		falconeEmit(falconePending)
+		falconePending = nil
+		falconeLines++
+	}
+}
+func falconeByte(c byte) {
+	if !falconeActive || falconeOmitted {
+		return
+	}
+	falconeRune = append(falconeRune, c)
+	if !utf8.FullRune(falconeRune) {
+		return
+	}
+	text := strings.ToValidUTF8(string(falconeRune), "\ufffd")
+	falconeRune = nil
+	if falconeLines >= 200 || falconeSize+len(text) > 16384 {
+		falconeFlush()
+		falconeEmit([]byte("Further log output omitted"))
+		falconeOmitted = true
+		return
+	}
+	falconeSize += len(text)
+	if text == "\n" {
+		falconeEmit(falconePending)
+		falconePending = nil
+		falconeLines++
+	} else {
+		falconePending = append(falconePending, text...)
+	}
+}
+
+// Called only by the instrumented trusted TinyGo stdout/stderr implementation.
+func falconeWrite(data []byte) {
+	for _, c := range data {
+		falconeByte(c)
+	}
+}
+func falconeCut(text string) []byte {
+	text = strings.ToValidUTF8(text, "\ufffd")
+	if len(text) > 2048 {
+		end := 2048
+		for !utf8.RuneStart(text[end]) {
+			end--
+		}
+		text = text[:end]
+	}
+	return []byte(text)
+}
+func falconeApply[T, R any](input []byte, call func(T) (R, error)) ([]byte, error) {
+	// Match the Python and JavaScript wrappers without rounding JSON numbers.
+	var object map[string]json.RawMessage
+	if len(input) != 0 && strings.HasPrefix(strings.TrimSpace(string(input)), "{") {
+		if err := json.Unmarshal(input, &object); err != nil {
+			return nil, err
+		}
+		for key := range object {
+			if strings.HasPrefix(key, "__ow_") {
+				delete(object, key)
+			}
+		}
+		var err error
+		input, err = json.Marshal(object)
+		if err != nil {
+			return nil, err
+		}
+	}
+	var params T
+	if err := json.Unmarshal(input, &params); err != nil {
+		return nil, err
+	}
+	value, err := call(params)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(value)
+}
+
+func falconeInvoke(input []byte) (output []byte, failed bool) {
+	falconeActive, falconeOmitted = true, false
+	falconeLines, falconeSize = 0, 0
+	falconePending, falconeRune = nil, nil
+	completed := false
+	defer func() {
+		failure := recover()
+		if !completed {
+			message := "panic called with nil argument"
+			if failure != nil {
+				message = fmt.Sprint(failure)
+			}
+			output, failed = falconeCut(message), true
+		}
+		if len(falconeRune) != 0 {
+			falconeRune = nil
+			falconeWrite([]byte("\ufffd"))
+		}
+		falconeFlush()
+		falconeActive = false
+	}()
+	output, err := falconeApply(input, Main)
+	if err != nil {
+		output = falconeCut(err.Error())
+		completed = true
+		return output, true
+	}
+	completed = true
+	return output, false
+}
+
+//go:wasmexport falcone:host/handler@0.2.0#handle
+func falconeHandle(ptr, size uint32) uint32 {
+	input := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(ptr))), int(size))
+	output, failed := falconeInvoke(input)
+	falconeOutput = output
+	if failed {
+		falconeResult = [4]uint32{1, 1, falconePtr(output), uint32(len(output))}
+	} else {
+		falconeResult = [4]uint32{0, falconePtr(output), uint32(len(output)), 0}
+	}
+	return uint32(uintptr(unsafe.Pointer(&falconeResult)))
+}
+func main() {}

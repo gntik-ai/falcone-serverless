@@ -170,6 +170,9 @@ def build(args):
         elif args.language in ('javascript', 'typescript'):
             import js_builder
             result = js_builder.build(sys.modules[__name__], args, out, deadline)
+        elif args.language == 'go':
+            import go_builder
+            result = go_builder.build(sys.modules[__name__], args, out, deadline)
         else:
             raise Rejected('BUILD_FAILED', 'Language is not supported')
     except Rejected as error:

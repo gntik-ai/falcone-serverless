@@ -30,7 +30,7 @@ def qualify(image, destination, backend="docker"):
             inputs.mkdir(mode=0o755)
             output.mkdir(mode=0o777)
             output.chmod(0o777)
-            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts'}[language]).write_bytes(source)
+            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go'}[language]).write_bytes(source)
             inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language=language,
                 environment=environment or {}, entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
             if backend == 'cluster':
@@ -138,6 +138,31 @@ def qualify(image, destination, backend="docker"):
             ({'mode': 'log-lines'}, dict(expected=1, logs=['y'] * 200 + ['Further log output omitted'])),
             ({'mode': 'log-bytes'}, dict(expected=2, logs=['\u00e9' * 8192, 'Further log output omitted']))]:
         cases.append(dict(language='typescript', component='ts-behaviors.wasm', input=params, **outcome))
+    # Go: one component, many inputs. Keep its share of the existing image-test budget small.
+    started = time.monotonic()
+    go = build((examples / 'json-transform.go').read_bytes(), 'go-json-transform', language='go', entrypoint='Main')
+    assert go['build']['compiler'] == owner['profiles']['go']['evidence']['goBuildAllowance']['compiler']
+    assert go['componentSize'] < 18 * 1024 * 1024
+    destination.joinpath('timing-go.json').write_text(json.dumps(dict(
+        componentSize=go['componentSize'], seconds=round(time.monotonic() - started, 1))) + '\n')
+    for params, outcome in [
+            (order, dict(expected=transformed, logs=['items 2'])),
+            (order, dict(expected=transformed, logs=['items 2'])),
+            ({'mode': 'error'}, dict(error='bad input', logs=['before error'])),
+            ({'mode': 'panic'}, dict(error='panic input', logs=[])),
+            ({'mode': 'nil-panic'}, dict(error='panic called with nil argument', logs=[])),
+            ({'mode': 'long-error'}, dict(error='é' * 1024, logs=[])),
+            ({'mode': 'long-panic'}, dict(error='é' * 1024, logs=[])),
+            ({'mode': 'log-lines'}, dict(expected=1, logs=['y'] * 200 + ['Further log output omitted'])),
+            ({'mode': 'log-bytes'}, dict(expected=2, logs=['é' * 8192, 'Further log output omitted'])),
+            ({'mode': 'prints'}, dict(expected=3, logs=['headtail', 'builtin', 'end'])),
+            (order, dict(expected=transformed, logs=['items 2']))]:
+        cases.append(dict(language='go', component='go-json-transform.wasm', input=params, **outcome))
+    for name, source, line in [
+            ('go-syntax', b'package main\nfunc Main(p int) (int, error) {\n return (\n}\n', 4),
+            ('go-type', b'package main\nfunc Main(p int) (int, error) {\n return "wrong", nil\n}\n', 3)]:
+        result = build(source, name, 'SYNTAX_ERROR', language='go', entrypoint='Main')
+        assert result['line'] == line, result
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')

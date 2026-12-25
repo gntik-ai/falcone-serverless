@@ -296,7 +296,9 @@ fn deadline_reaps_and_allows_recovery() {
     let mut supervisor = supervisor();
     let bytes = heavy();
     let mut budget = limits();
-    budget.wall_clock_deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    // Optimized test dependencies can compile this fixture in under five seconds on CI.
+    // One second is below a quarter of the measured 5.60-second local compile.
+    budget.wall_clock_deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
     let error = supervisor
         .compile(bytes, budget, &std::sync::atomic::AtomicBool::new(false))
         .unwrap_err();

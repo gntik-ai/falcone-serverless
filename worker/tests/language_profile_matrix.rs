@@ -261,6 +261,7 @@ fn language_profile_matrix_documentation_contract() {
     }
     matrix["profiles"]["python"]["evidence"] = serde_json::json!({});
     matrix["profiles"]["javascript"]["evidence"] = serde_json::json!({});
+    matrix["profiles"]["go"]["evidence"] = serde_json::json!({});
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contracts");
     validate_document(&matrix, &fixtures.join("language-profile-matrix-valid.md")).unwrap();
     for (category, items) in [
@@ -306,7 +307,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "8", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "9", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -339,6 +340,11 @@ fn language_profile_matrix_json_contract() {
             // toolchain, not that image's digest.
             assert_eq!(allowance["readiness"], "pinned");
             assert_eq!(allowance["compiler"]["kind"], "toolchain");
+        } else if *language == "go" {
+            assert_eq!(
+                profile["evidence"]["goBuildAllowance"]["securityQualified"],
+                false
+            );
         } else {
             assert_eq!(
                 profile["evidence"],
@@ -558,7 +564,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "8" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "9" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -944,4 +950,82 @@ fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
             .unwrap()
             .starts_with("sha256:f63d6873")
     );
+}
+
+#[test]
+fn go_build_allowance_is_disabled_scoped_and_exactly_pinned() {
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let profile = &matrix["profiles"]["go"];
+    let allowance = &profile["evidence"]["goBuildAllowance"];
+    assert_eq!(profile["status"], "disabled");
+    assert_eq!(allowance["decision"], "administrator-2026-12-25");
+    let python = &matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"];
+    for key in [
+        "scope",
+        "windowStart",
+        "windowEndExclusive",
+        "sourceBuilds",
+        "securityQualified",
+        "entryPoint",
+    ] {
+        assert_eq!(allowance[key], python[key], "{key}");
+    }
+    let imports = allowance["imports"].as_array().unwrap();
+    assert_eq!(imports.len(), 9);
+    for import in imports {
+        assert!(
+            falcone_serverless_worker::artifact::validate::ALLOWED_IMPORTS
+                .contains(&import.as_str().unwrap())
+        );
+    }
+    let pins: toml::Value = toml::from_str(
+        &fs::read_to_string(contracts().join("../../worker/src/qualification/go_versions.toml"))
+            .unwrap(),
+    )
+    .unwrap();
+    for tool in ["tinygo", "go", "wasm_tools"] {
+        for field in ["version", "sha256"] {
+            assert_eq!(
+                allowance["compiler"]["tools"][tool][field],
+                pins[tool][field].as_str().unwrap()
+            );
+        }
+        let mut bad = matrix.clone();
+        bad["profiles"]["go"]["evidence"]["goBuildAllowance"]["compiler"]["tools"][tool]["sha256"] =
+            serde_json::json!("0".repeat(64));
+        assert!(validate(&schema(), &bad).is_err());
+    }
+    let lock: Value = serde_json::from_slice(
+        &fs::read(contracts().join("../../worker/function-builder/js-tools/package-lock.json"))
+            .unwrap(),
+    )
+    .unwrap();
+    for field in ["version", "integrity"] {
+        assert_eq!(
+            allowance["compiler"]["tools"]["binaryen"][field],
+            lock["packages"]["node_modules/binaryen"][field]
+        );
+        let mut bad = matrix.clone();
+        bad["profiles"]["go"]["evidence"]["goBuildAllowance"]["compiler"]["tools"]["binaryen"]
+            [field] = serde_json::json!("unverified");
+        assert!(validate(&schema(), &bad).is_err());
+    }
+    for (field, bad) in [
+        ("scope", serde_json::json!("production")),
+        ("windowEndExclusive", serde_json::json!("2027-03-01")),
+        ("securityQualified", serde_json::json!(true)),
+        ("sourceBuilds", serde_json::json!(true)),
+        ("compiler", Value::Null),
+        (
+            "imports",
+            serde_json::json!(["wasi:filesystem/types@0.2.0"]),
+        ),
+    ] {
+        let mut invalid = matrix.clone();
+        invalid["profiles"]["go"]["evidence"]["goBuildAllowance"][field] = bad;
+        assert!(validate(&schema(), &invalid).is_err(), "{field}");
+    }
+    let mut invalid = matrix;
+    invalid["profiles"]["go"]["status"] = serde_json::json!("enabled");
+    assert!(validate(&schema(), &invalid).is_err());
 }

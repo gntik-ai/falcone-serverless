@@ -18,3 +18,8 @@
 !worker/src/adapters/
 !worker/src/adapters/javascript/
 !worker/src/adapters/javascript/wrapper.mjs
+!worker/src/adapters/compat_go.rs
+!worker/src/qualification/
+!worker/src/qualification/go_versions.toml
+worker/function-builder/**/__pycache__/
+worker/function-builder/**/*.pyc

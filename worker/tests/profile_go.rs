@@ -149,7 +149,10 @@ fn exact_operator_pins_and_disabled_state() {
         Some("not-qualified")
     );
     assert_eq!(go["status"], "disabled");
-    assert_eq!(go["evidence"], serde_json::json!({}));
+    let evidence = go["evidence"].as_object().unwrap();
+    assert_eq!(evidence.len(), 1, "build allowance is not qualification");
+    assert_eq!(evidence["goBuildAllowance"]["securityQualified"], false);
+    assert_eq!(evidence["goBuildAllowance"]["sourceBuilds"], false);
     for (key, ..) in PINS {
         for field in ["name", "archive"] {
             let mut altered_manifest = m.clone();

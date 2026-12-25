@@ -1,0 +1,118 @@
+{
+  "issue": 531,
+  "date": "2026-12-25",
+  "scope": "non-production",
+  "disposition": "COMPLETE",
+  "administratorDecision": "administrator-2026-12-25: approved single-memory core merge; worker unchanged",
+  "imageBuildTested": false,
+  "securityQualified": false,
+  "sourceBuilds": false,
+  "recipe": "TinyGo -> component unbundle -> Binaryen 132 core merge with guest-local system stand-ins -> component embed/new; no compose or wasi-virt",
+  "component": {
+    "size": 573162,
+    "digest": "sha256:c5e9228ca0a59924621dad0be72ee5197d01e816ca2cfcc6523bf931ec250256",
+    "coreMemories": 1,
+    "imports": [
+      "falcone:host/cancellation@0.2.0",
+      "falcone:host/logging@0.2.0",
+      "wasi:random/random@0.2.0"
+    ]
+  },
+  "workerEngine": {
+    "wasmtime": "49.0.5",
+    "status": "passed",
+    "caseSource": "worker/function-builder/qualify.py",
+    "cases": 11,
+    "supervisedCompilerCacheExecute": {
+      "status": "passed",
+      "fuel": 100000000,
+      "maxHostCalls": 1024,
+      "timeoutMs": 30000
+    },
+    "repeatedInstance": {
+      "status": "passed",
+      "cases": 11,
+      "maxHostCalls": 1024,
+      "fuel": "not set: qualification API cannot seed store fuel before initialization; administrator approved the budgeted execution path above"
+    },
+    "behaviors": [
+      "json-transform twice in one instance",
+      "error and panic as handler-error.failed",
+      "nil panic",
+      "2 KiB UTF-8 error/panic messages",
+      "200 log lines and one omission marker",
+      "16 KiB log bytes and one omission marker",
+      "stdout/stderr/builtin printing",
+      "successful call after failures and log overflow"
+    ]
+  },
+  "diagnostics": {
+    "syntax": {
+      "code": "SYNTAX_ERROR",
+      "line": 4,
+      "message": "Invalid Go syntax",
+      "status": "failed",
+      "version": 1
+    },
+    "type": {
+      "code": "SYNTAX_ERROR",
+      "line": 3,
+      "message": "Invalid Go source or type",
+      "status": "failed",
+      "version": 1
+    }
+  },
+  "staticAndWrapperTests": {
+    "status": "passed",
+    "goTests": 13,
+    "covers": [
+      "compat_go refusal codes and lines",
+      "comment-token go directives and //export aliases",
+      "bodyless functions",
+      "reserved wrapper identifiers",
+      "top-level __ow_ keys removed; nested keys retained",
+      "memory-count output guard",
+      "digest-checked proxy installer comparison"
+    ]
+  },
+  "toolProvisioning": {
+    "tinygo": "digest-verified qualification archive",
+    "wasmTools": "digest-verified qualification archive",
+    "go": "locally provisioned 1.26.11; proxy archive pin and official bin/go comparison retained in installer",
+    "binaryen": "132.0.0 from npm ci with the unchanged builder lock file",
+    "localNodeRuntime": "v22.23.5 (local trial only; the image retains its digest-pinned Node v26.13.0)"
+  },
+  "imageTest": {
+    "status": "SKIPPED",
+    "reason": "Administrator directed no Docker or image build in this step; existing workflow builds and qualifies the image."
+  },
+  "clusterTest": {
+    "status": "SKIPPED",
+    "reason": "Administrator directed no cluster run in this step; qualify.py retains the restricted cluster backend and gates."
+  },
+  "archiveComparison": {
+    "status": "SKIPPED",
+    "reason": "Not rerun in this step. Earlier local trial could not fetch the qualification go.dev archive (outbound proxy HTTP 407); image installer requires both digest checks and byte-for-byte bin/go comparison."
+  },
+  "matrixVersion": "9",
+  "matrixSha256": "4196758505967f18a7873fc7ca15052e0438f0913a6a36ff63aa980943d646da",
+  "checks": {
+    "cargo fmt --all --check": "PASS",
+    "cargo clippy --workspace --all-targets --locked -- -D warnings": "PASS",
+    "cargo test --workspace --locked": "PASS: 1043 passed, 54 ignored, 0 failed",
+    "controller: gofmt -l .": "PASS: no output",
+    "controller: go vet ./...": "PASS",
+    "controller: go test ./...": "PASS",
+    "python -m unittest discover -s worker/function-builder -p test_*.py -v": "PASS: 45 passed, 11 image-tool-dependent JavaScript tests skipped",
+    "python -m unittest discover -s worker/qualification/python -p test_*.py -v": "PASS: 16 passed, actionlint unavailable (1 skipped)",
+    "cargo test --locked -p falcone-serverless-worker --test function_builder_go": "PASS: all stand-ins share one module-defined memory; second memory refused; filesystem operations trap",
+    "cargo test --locked -p falcone-serverless-worker --test language_profile_matrix": "PASS: 9 tests",
+    "FS_BUILDER_CASES=<Go cases> cargo test --locked -p falcone-serverless-worker --test function_builder_runtime -- --ignored --nocapture": "PASS: all 11 Go cases through budgeted execution and one reused instance",
+    "local Go build with production subprocess runner": "PASS: final compiler identity and manifest budgets match; 573162 bytes; one core memory; repeated build digest unchanged",
+    "local Go syntax/type fixtures through the real builder": "PASS: SYNTAX_ERROR at lines 4 and 3",
+    "Go and JavaScript image-install recipe identity checks": "PASS",
+    "builder image build and restricted-cluster qualification": "SKIPPED: administrator directed no Docker, image build or cluster run in this step"
+  },
+  "sharedMemoryStandInsTest": "PASS: module-defined memory count limited to one throughout; a second memory-defining module is refused",
+  "compilerDigest": "sha256:37f5146015ccff3dda0856c73844a99b1e9d955ed8a1a1b20c1deb0c37adcb41"
+}
