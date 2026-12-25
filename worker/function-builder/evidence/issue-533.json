@@ -1,0 +1,46 @@
+{
+  "issue": 533,
+  "date": "2026-12-25",
+  "scope": "non-production",
+  "matrixVersion": "11",
+  "securityQualified": false,
+  "sourceBuilds": false,
+  "source": "examples/json-transform.cs",
+  "manifestFuel": 500000000,
+  "localChecks": {
+    "sdk": "10.0.403 archive verified by SHA-256 and the historical SHA-512",
+    "componentizePackages": "Both 0.8.0-preview00011 packages verified by SHA-256",
+    "roslyn": "PASS: records, LINQ, interpolation; syntax/type lines; DllImport, LibraryImport, unsafe, Process, network, files, Thread, Task.Run, Task.Delay, reflection emit, #r; aliases and inert comments/strings",
+    "generatedBindings": "PASS: actual pinned wit-bindgen generated the host bindings; wrapper and example compile against them with warnings as errors; emitted assembly was not loaded or executed",
+    "standIns": "PASS: all WAT files parse with the componentize package's wasm-tools",
+    "pipeline": "PASS: mocked offline pipeline, import gate, memory count, size ceiling, manifest fuel, random-import normalization and compiler diagnostic lines",
+    "offlineRestore": "NOT RUN in this follow-up: the administrator keeps the Microsoft experimental feed closed. The pinned local-only restore is exercised by the required GitHub Beta function builder check, rather than treated as a sandbox blocker.",
+    "workerStandIns": "PASS: real Wasmtime core-module tests for one shared memory, no host authority, deterministic replies and trapping poll/exit/descriptor operations",
+    "workspace": "PASS in this follow-up: cargo fmt/clippy/workspace tests (including the fresh offline release image-context build); controller gofmt/vet/tests; 70 builder tests (11 gated skips, pinned Roslyn tests ran); 17 Python qualification tests (1 gated skip); 27 alpha regression tests (cluster actions gated).",
+    "packageRecheck": "PASS: local Componentize SDK, WitBindgen and Microsoft.NET.ILLink.Tasks archives match dotnet_versions.toml SHA-256; all three NativeAOT LLVM package names/versions and the local-only NuGet configuration reviewed offline. Unavailable LLVM package bytes can only be verified during the image build.",
+    "qualificationDiagnostics": "PASS: opt-in final 64 KiB of failing tool output reaches stderr; normal builds and result.json remain sanitized. Cluster harness accepts Function.cs, retrieves diagnostics and cleans up only matching run labels."
+  },
+  "runtimeAcceptance": "NOT RUN locally: no Docker executable or complete NativeAOT package set. The required GitHub Beta function builder check must build the pinned image and run qualify.py plus function_builder_runtime: json-transform twice in one instance, exceptions, source error lines, refused constructs, console/log limits, manifest fuel, allowed imports and one core memory. No local real-engine result or image timing is claimed.",
+  "missingPackages": [
+    "Microsoft.DotNet.ILCompiler.LLVM 10.0.0-rc.1.26306.1",
+    "runtime.linux-x64.Microsoft.DotNet.ILCompiler.LLVM 10.0.0-rc.1.26306.1",
+    "runtime.wasi-wasm.Microsoft.DotNet.ILCompiler.LLVM 10.0.0-rc.1.26306.1"
+  ],
+  "fetchEvidence": "NuGet flat-container LLVM requests return 404. The pinned Microsoft dotnet-experimental Azure feed returns HTTP 407 Proxy Authentication Required, including its index, flat2 package URL and official visualstudio.com alias.",
+  "imageTest": "SKIPPED: Docker is not installed; no image build or image time measurement is claimed.",
+  "clusterTest": "SKIPPED: kubectl get pods -n in-falcone-staging succeeded in this follow-up; no newly built image/component is available for restricted-pod qualification. No cluster objects were mutated.",
+  "administratorMeasurements": {
+    "source": "Issue #533 administrator note, not measurements from this run",
+    "engine": "Wasmtime 49.0.5",
+    "componentApproximateBytes": 4500000,
+    "coreMemories": 1,
+    "buildApproximateSeconds": 40,
+    "startupApproximateFuel": 55000000
+  },
+  "reviewFixes": {
+    "checker": "PASS: rebuilt the trusted Roslyn checker from the changed source with pinned local SDK; 74 builder tests pass (11 non-.NET tool/cluster-gated skips). Conditional DllImport, files, Thread and unsafe cases are refused at the directive line; task types/helpers accepted; unused-local and nullable warnings have explicit diagnostics.",
+    "harness": "PASS: mocked container runner drives qualify() through successful .NET component memory validation and cases.json; Java timer excludes simulated .NET time.",
+    "runtime": "SKIPPED: Docker executable and a complete NativeAOT image/package set are unavailable. kubectl get pods -n in-falcone-staging succeeds; no cluster objects changed. Real image/engine qualification remains required.",
+    "workspace": "PASS: cargo test --workspace --locked, including fresh offline release worker image-context build; controller gofmt, go vet and go test. Matrix copy and checksum pins synchronized."
+  }
+}

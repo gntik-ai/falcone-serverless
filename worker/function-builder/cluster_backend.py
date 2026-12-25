@@ -3,6 +3,7 @@ import base64
 import json
 import os
 import subprocess
+import sys
 import time
 import uuid
 
@@ -37,7 +38,7 @@ def build(image, inputs, output, language='python'):
             kind=kind, metadata=metadata, **body)).encode())
     try:
         create('ConfigMap', {'binaryData': {name: base64.b64encode((inputs / name).read_bytes()).decode()
-                                          for name in ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java'}[language], 'request.json')}})
+                                          for name in ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java', 'dotnet': 'Function.cs'}[language], 'request.json')}})
         create('NetworkPolicy', {'spec': {'podSelector': {'matchLabels': labels},
                                          'policyTypes': ['Ingress', 'Egress'], 'ingress': [], 'egress': []}})
         mounts = [{'name': name, 'mountPath': path, **({'readOnly': True} if name == 'input' else {})}
@@ -47,6 +48,7 @@ def build(image, inputs, output, language='python'):
             securityContext=dict(runAsNonRoot=True, runAsUser=65532, runAsGroup=65532, fsGroup=65532,
                                  seccompProfile={'type': 'RuntimeDefault'}),
             containers=[dict(name='build', image=image,
+                env=[dict(name='FS_BUILDER_DIAGNOSTICS', value='1')],
                 command=['/bin/sh', '-c', 'python -I -B /opt/function-builder/builder.py build --language ' + language + ' --in /in --out /out; status=$?; echo "$status" > /work/exit; sleep 550'],
                 securityContext=dict(readOnlyRootFilesystem=True, allowPrivilegeEscalation=False,
                                      capabilities={'drop': ['ALL']}),
@@ -70,6 +72,13 @@ def build(image, inputs, output, language='python'):
         if result['status'] == 'succeeded':
             command('cp', '--retries=3', namespace + '/' + name + ':/out/component.wasm', str(output / 'component.wasm'))
     finally:
+        # kubectl captures output; surface compiler failures before removing our pod.
+        if 'pod' in objects:
+            try:
+                logs = command('logs', '-n', namespace, name, '--tail=200', check=False)
+                print(logs.stdout.decode('utf-8', errors='replace'), file=sys.stderr, flush=True)
+            except (subprocess.SubprocessError, OSError) as error:
+                print('Could not retrieve builder diagnostics: ' + str(error), file=sys.stderr)
         for kind in reversed(objects):
             current = command('get', kind, name, '-n', namespace, '-o', 'json', check=False)
             if current.returncode == 0:

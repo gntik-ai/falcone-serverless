@@ -120,7 +120,7 @@ human review must assess the policy and prose.
 | JavaScript | `javascript-wasi-v1` | Disabled; tested examples are named, but no evidence is recorded. |
 | Python | `python-wasi-v1` | Disabled; pinned January allowance, json-transform compatibility only; no qualification. |
 | Go | `go-wasi-v1` | Disabled; named source fixtures, no runtime evidence. |
-| .NET | `dotnet-wasi-v1` | Disabled; pinned preview componentize-dotnet fixtures, no runtime evidence. |
+| .NET | `dotnet-wasi-v1` | Disabled; non-production preview build allowance only (revision 11), nothing is qualified. |
 | Java | `java-wasi-v1` | Disabled; non-production build allowance only (revision 10), nothing is qualified. OCI mode is the explicit alternative, never a fallback. |
 
 Every committed profile is disabled. Python records only the non-production compatibility allowance below; it has no qualification evidence. Its capability ceiling and toolchain are proposed compatibility inputs, not qualified support. Go records
@@ -477,3 +477,20 @@ compiler digest change (the shared Dockerfile and builder grew). Owner and mirro
 `ac26f3c9463966bb7d6072c6870287c342fd73319de538195ebbd427491dfcea`. Schema SHA-256:
 `51dbee218b5dc258a83ba9428203e569e846367499171f8c40655e415d5cd923`. Rollback publishes a new,
 higher revision without javaBuildAllowance; old revisions remain immutable.
+
+### .NET non-production build allowance (revision 11, issue #533)
+
+Revision 11 adds `dotnetBuildAllowance` to `dotnet-wasi-v1`, decision
+`administrator-2026-12-25`. It has the same beta window (2026-12-23 through 2027-01-31 UTC),
+non-production scope, disabled status, and false `securityQualified` and `sourceBuilds` as the
+other beta build allowances. It is not security qualification or production enablement.
+The compiler identity pins the preview SDK, NativeAOT/Componentize packages, ILLink, WASI SDK,
+wasm-tools, Binaryen and the shared build recipe. The shared Dockerfile changes also recalculate
+the JavaScript, Go and Java recipe digests; their allowances otherwise remain unchanged.
+The component import allowance is the eight host interfaces plus `wasi:random/random@0.2.0`.
+See the [builder README](../../worker/function-builder/README.md) for source restrictions,
+fixed time, unavailable waiting, the generated log sink and the 500,000,000-fuel manifest.
+Rollback is another higher revision, never reuse of an old matrix version.
+
+The builder-only pin keys `ilcompiler_wasi` and `illink` add the WASI NativeAOT runtime
+and ILLink tasks respectively; the historical qualification `toolchainPins` remain unchanged.

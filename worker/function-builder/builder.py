@@ -67,6 +67,14 @@ def run(command, deadline, cwd, capture=False, diagnose=None):
     if remaining <= 0:
         raise Rejected('BUILD_TIMEOUT', 'Build exceeded 300 seconds')
     with tempfile.TemporaryFile(dir='/tmp') as output:
+        def report_failure():
+            # Operator-only qualification switch, never a request setting. Keep raw tool
+            # output out of result.json and normal tenant builds.
+            if os.environ.get('FS_BUILDER_DIAGNOSTICS') == '1':
+                size = output.seek(0, os.SEEK_END)
+                output.seek(max(0, size - 65536))
+                print(output.read().decode('utf-8', errors='replace'), file=sys.stderr, flush=True)
+
         process = subprocess.Popen(command, cwd=cwd, stdin=subprocess.DEVNULL,
                                    stdout=output, stderr=output, start_new_session=True,
                                    env={'PATH': str(ROOT / 'tools') + ':/usr/local/bin:/usr/bin:/bin',
@@ -81,10 +89,13 @@ def run(command, deadline, cwd, capture=False, diagnose=None):
             except ProcessLookupError:
                 pass
             process.wait()
+            report_failure()
             raise Rejected('BUILD_TIMEOUT', 'Build exceeded 300 seconds') from None
         if time.monotonic() >= deadline:
+            report_failure()
             raise Rejected('BUILD_TIMEOUT', 'Build exceeded 300 seconds')
         if process.returncode:
+            report_failure()
             output.seek(0)
             diagnostic = output.read(65536).decode('utf-8', errors='replace')
             if diagnose is not None:
@@ -173,6 +184,9 @@ def build(args):
         elif args.language == 'go':
             import go_builder
             result = go_builder.build(sys.modules[__name__], args, out, deadline)
+        elif args.language == 'dotnet':
+            import dotnet_builder
+            result = dotnet_builder.build(sys.modules[__name__], args, out, deadline)
         elif args.language == 'java':
             import java_builder
             result = java_builder.build(sys.modules[__name__], args, out, deadline)

@@ -12,6 +12,7 @@ import tempfile
 import time
 
 import java_builder
+import go_builder
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,6 +69,58 @@ def java_cases(build, examples, owner, cases):
           'java-large', 'COMPONENT_TOO_LARGE', language='java')
 
 
+def dotnet_cases(build, examples, owner, cases):
+    """One NativeAOT component; negative cases stop at Roslyn before NativeAOT."""
+    result = build((examples / 'json-transform.cs').read_bytes(), 'dotnet-json-transform',
+                   language='dotnet', entrypoint='Main')
+    allowance = owner['profiles']['dotnet']['evidence']['dotnetBuildAllowance']
+    assert result['build']['compiler'] == allowance['compiler']
+    assert result['manifest']['budgets']['fuel'] == 500_000_000
+    assert set(result['manifest']['imports']) <= set(allowance['imports']), result
+    order = {'items': [{'name': 'widget', 'price': 3, 'quantity': 4}, {'name': 'gadget', 'price': 5, 'quantity': 2}]}
+    transformed = dict(expected={'count': 2, 'total': 22, 'names': ['GADGET', 'WIDGET']}, logs=['items 2'])
+    prefix = 'InvalidOperationException: '
+    for params, outcome in [
+            (order, transformed), (order, transformed),
+            ({'mode': 'clock'}, dict(expected='2000-01-01', logs=[])),
+            ({'mode': 'error'}, dict(error='ArgumentException: bad input', logs=['before error'])),
+            ({'mode': 'long-error'}, dict(error=prefix + 'é' * ((2048 - len(prefix)) // 2), logs=[])),
+            ({'mode': 'log-lines'}, dict(expected=1, logs=['y'] * 200 + ['Further log output omitted'])),
+            ({'mode': 'log-bytes'}, dict(expected=2, logs=['é' * 8192, 'Further log output omitted'])),
+            ({'mode': 'prints'}, dict(expected=3, logs=['headtail', 'error stream'])),
+            ({'mode': 'echo', 'value': {'text': 'é', 'empty': None}}, dict(expected={'text': 'é', 'empty': None}, logs=[])),
+            (order, transformed)]:
+        cases.append(dict(language='dotnet', component='dotnet-json-transform.wasm',
+                          fuel=result['manifest']['budgets']['fuel'], input=params, **outcome))
+    start = 'using System;\nusing System.Text.Json.Nodes;\npublic static class Function {\n public static JsonNode? Main(JsonObject p) {\n  '
+    end = '\n  return p;\n }\n}\n'
+    for name, statement, code in [
+            ('syntax', 'int x = ;', 'SYNTAX_ERROR'), ('type', 'int x = "wrong";', 'SYNTAX_ERROR'),
+            ('unsafe', 'unsafe { int* p0 = null; }', 'WASM-NATIVE-LIBRARY'),
+            ('process', 'System.Diagnostics.Process.Start("sh");', 'WASM-PROCESS-SPAWN'),
+            ('net', 'new System.Net.Http.HttpClient();', 'WASM-UNSUPPORTED-API'),
+            ('files', 'System.IO.File.ReadAllText("x");', 'WASM-UNSUPPORTED-API'),
+            ('thread', 'System.Threading.Thread.Sleep(1);', 'WASM-UNSUPPORTED-API'),
+            ('task', 'System.Threading.Tasks.Task.Run(() => 1);', 'WASM-UNSUPPORTED-API'),
+            ('delay', 'System.Threading.Tasks.Task.Delay(1);', 'WASM-UNSUPPORTED-API'),
+            ('semaphore-wait', 'new System.Threading.SemaphoreSlim(0).Wait(5);', 'WASM-UNSUPPORTED-API'),
+            ('cancellation-timeout', 'new System.Threading.CancellationTokenSource(1000);', 'WASM-UNSUPPORTED-API'),
+            ('periodic-timer', 'new System.Threading.PeriodicTimer(TimeSpan.FromSeconds(1));', 'WASM-UNSUPPORTED-API'),
+            ('emit', 'new System.Reflection.Emit.DynamicMethod("x", null, null);', 'WASM-UNSUPPORTED-API')]:
+        result = build((start + statement + end).encode(), 'dotnet-' + name, code, language='dotnet', entrypoint='Main')
+        assert result['line'] == 5, (name, result)
+    result = build(('#if NET\n' + start + 'System.Threading.Thread.Sleep(1);' + end + '#endif\n').encode(),
+                   'dotnet-conditional', 'WASM-UNSUPPORTED-API', language='dotnet', entrypoint='Main')
+    assert result['line'] == 1, result
+    for attribute in ['DllImport', 'LibraryImport']:
+        source = 'using System.Runtime.InteropServices;\npublic static class Function {\n [' + attribute + '("x")]\n public static extern int F();\n}'
+        result = build(source.encode(), 'dotnet-' + attribute, 'WASM-NATIVE-LIBRARY', language='dotnet', entrypoint='Main')
+        assert result['line'] == 3, result
+    result = build(('#r "bad"\n' + start + end).encode(), 'dotnet-reference', 'WASM-PACKAGE-NOT-IN-CATALOGUE',
+                   language='dotnet', entrypoint='Main')
+    assert result['line'] == 1, result
+
+
 def qualify(image, destination, backend="docker"):
     if backend == "cluster":
         import os
@@ -84,7 +137,7 @@ def qualify(image, destination, backend="docker"):
             inputs.mkdir(mode=0o755)
             output.mkdir(mode=0o777)
             output.chmod(0o777)
-            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java'}[language]).write_bytes(source)
+            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java', 'dotnet': 'Function.cs'}[language]).write_bytes(source)
             inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language=language,
                 environment=environment or {}, entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
             if backend == 'cluster':
@@ -96,11 +149,14 @@ def qualify(image, destination, backend="docker"):
                                 '--pids-limit', '128', '--memory', '4g', '--cpus', '2',
                                 '--tmpfs', '/tmp:rw,mode=1777,size=768m',
                                 '--tmpfs', '/work:rw,mode=1777,size=2g',
+                                '-e', 'FS_BUILDER_DIAGNOSTICS=1',
                                 '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', image,
                                 'build', '--language', language, '--in', '/in', '--out', '/out'],
                                check=True, timeout=330)
             result = json.loads(output.joinpath('result.json').read_text())
             destination.joinpath(name + '.json').write_text(json.dumps(result, indent=2) + '\n')
+            if language == 'dotnet':
+                destination.joinpath(name + '.cs').write_bytes(source)
             if expected_code:
                 assert result['status'] == 'failed', (name, result)
                 assert result['code'] == expected_code, (name, result)
@@ -108,6 +164,8 @@ def qualify(image, destination, backend="docker"):
                 return result
             assert result['status'] == 'succeeded', (name, result)
             data = output.joinpath('component.wasm').read_bytes()
+            if language == 'dotnet':
+                assert go_builder.core_memories(data) == 1, (name, 'expected exactly one core memory')
             assert result['artifactDigest'] == 'sha256:' + hashlib.sha256(data).hexdigest()
             assert result['componentSize'] == len(data)
             destination.joinpath(name + '.wasm').write_bytes(data)
@@ -217,6 +275,11 @@ def qualify(image, destination, backend="docker"):
             ('go-type', b'package main\nfunc Main(p int) (int, error) {\n return "wrong", nil\n}\n', 3)]:
         result = build(source, name, 'SYNTAX_ERROR', language='go', entrypoint='Main')
         assert result['line'] == line, result
+    started_dotnet = time.monotonic()
+    dotnet_cases(build, examples, owner, cases)
+    assert go_builder.core_memories(destination.joinpath('dotnet-json-transform.wasm').read_bytes()) == 1
+    destination.joinpath('timing-dotnet.json').write_text(json.dumps(dict(
+        seconds=round(time.monotonic() - started_dotnet, 1))) + '\n')
     started = time.monotonic()
     java_cases(build, examples, owner, cases)
     assert java_builder.core_memories(destination.joinpath('java-json-transform.wasm').read_bytes()) == 1

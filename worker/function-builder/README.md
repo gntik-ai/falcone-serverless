@@ -514,3 +514,88 @@ Matrix revision 10 adds `javaBuildAllowance` (see the
 [matrix contract](../../docs/contracts/language-profile-matrix.md)); Java stays `disabled`, with
 `sourceBuilds` and `securityQualified` false. [evidence/issue-532.json](evidence/issue-532.json)
 records the local checks. The image build and cluster tests were not run here.
+
+## .NET beta (issue #533)
+
+`build --language dotnet --in /in --out /out` reads one UTF-8 `Function.cs` and a
+version-1 `request.json` with `language: "dotnet"`. The entry point is `Main` (the default):
+
+```csharp
+using System.Text.Json.Nodes;
+public static class Function {
+    public static JsonNode? Main(JsonObject p) => new JsonObject { ["hello"] = p["name"]?.DeepClone() };
+}
+```
+
+This is C# only: no user project, extra source files, NuGet packages, F#, VB, Dockerfiles or
+build hooks. Records, LINQ, string interpolation and `System.Text.Json.Nodes` are supported.
+Use JsonNode/JsonObject for results. Serializing your own classes by reflection is unavailable
+under NativeAOT trimming; use JSON nodes instead. Trimming diagnostics are refused with
+`WASM-UNSUPPORTED-API`; not every reflection-dependent operation can be detected at build time.
+
+These are **preview tools**, not a production .NET runtime. `dotnet_versions.toml` pins the SDK,
+Componentize.NET, NativeAOT LLVM packages (including the wasi-wasm runtime), ILLink tasks, WASI SDK
+and wasm-tools by version and SHA-256. `install_dotnet_tools.py` installs them at image build time.
+A source build restores only from that local package folder, with cleared NuGet sources and
+fallback folders and a fresh per-build cache. The pinned project comes from
+`worker/qualification/profiles/dotnet/Example.csproj`; the generated copy removes its duplicate
+ILCompiler reference because Componentize.NET already adds that reference.
+
+The builder uses `dotnet build`, then `wasm-tools component unbundle` with a 100,000-byte
+threshold. Go and .NET share the Binaryen merger and small WASI stand-ins; .NET also supplies
+terminal, exit and poll stand-ins. It then embeds the Function WIT and creates the component.
+There is no wasi-virt or compose step. A component with anything other than one core memory,
+more than 18 MiB, or imports outside the allowance is refused. No worker limits or
+`ALLOWED_IMPORTS` change. Randomness is normalized to `wasi:random/random@0.2.0`.
+
+There is **no real clock**: wall time is fixed at 2000-01-01 UTC and the monotonic counter is
+synthetic. Waiting (`Task.Delay`, `Thread.Sleep`) is unavailable. Files, network, processes,
+threads, reflection emit, unsafe code, `DllImport`, `LibraryImport` and `#r` are refused by
+Roslyn parsing and resolved symbols, with the existing diagnostic code and source line.
+Conditional compilation (`#if`, `#elif`, `#define`, `#undef`) is refused with
+`WASM-UNSUPPORTED-API` and its line. Importing `System.Threading.Tasks` and using task
+types is allowed; thread creation, parallel execution and waiting are unavailable.
+Compiler warnings are refused as well as errors (including unused locals and nullable
+assignment warnings), with the compiler diagnostic ID in the message (also for errors).
+For example, `p["name"].ToString()` produces CS8602: use `p["name"]!.ToString()`
+when the key is guaranteed, or `p["name"]?.ToString()` to handle a missing value.
+Syntax and type errors use `SYNTAX_ERROR` and their line. Namespace declarations are not
+supported; wrapper identifiers beginning `Falcone` are reserved.
+The preview checker conservatively rejects all `stackalloc`, including safe Span usage,
+and System.IO types other than TextWriter, StringWriter, TextReader, StringReader,
+MemoryStream, Stream and SeekOrigin. This includes harmless `IOException` and `Path.Combine`.
+Blocking and timed `SemaphoreSlim.Wait`/`WaitAsync`, `PeriodicTimer`, timed
+`CancellationTokenSource` constructors and `CancelAfter` are refused too. These checks are diagnostics; the component import gate is
+the sandbox boundary.
+
+The generated `HandlerExportsImpl` invokes `Function.Main`, removes reserved `__ow_` input
+keys, and translates exceptions to a WIT failed result containing type name and message,
+cut at a UTF-8 boundary to at most 2 KiB. `Console.Out` and `Console.Error` use a shared writer
+that calls `falcone:host/logging@0.2.0`: 200 lines and 16 KiB per invocation, followed by one
+`Further log output omitted` marker. Partial lines flush on return or exception. Counters reset
+for every call, including calls in the same instance. The manifest provides 500,000,000 fuel
+and 256 MiB memory; the administrator measured about 55 million fuel just for startup.
+
+Matrix revision 11 adds `dotnetBuildAllowance`, decision `administrator-2026-12-25`, using the
+same non-production window as the other beta builders. Status stays `disabled`, and
+`securityQualified` and `sourceBuilds` stay false. Reverting the allowance requires a new,
+higher matrix revision. Deployment remains a separate falcone-charts staging action.
+
+`qualify.py` records the tested C# text and cases for `function_builder_runtime` via
+`FS_BUILDER_CASES`. They cover json-transform twice in one instance, errors, UTF-8 truncation,
+stdout/stderr, both log limits, recovery after failure and every refused construct. The cluster
+harness uses these same cases in restricted pods, gated by `FS_TEST_CLUSTER` with an explicit
+skip message. Local source-checker tests can use `FS_DOTNET_TOOLS` pointing at installed tools.
+See [evidence/issue-533.json](evidence/issue-533.json) for what was actually verified in this run;
+an unrun image or engine test is not runtime qualification.
+
+Qualification opts into `FS_BUILDER_DIAGNOSTICS=1` on the builder container. Failed tools
+print their final 64 KiB of output to stderr, including compiler errors and timeout output;
+the cluster harness retrieves those logs before cleanup. This switch is for repository-owned
+test sources only: diagnostics can include source text and paths. Normal tenant builds keep
+raw diagnostics out of both logs and `result.json`.
+
+The GitHub **Beta function builder** check must prove the complete pinned image build,
+local-only NativeAOT restore, real component imports and memory count, and all engine cases.
+The sandbox's closed Microsoft experimental feed prevents those image/runtime measurements
+locally; the local Roslyn and stand-in tests do not establish them.

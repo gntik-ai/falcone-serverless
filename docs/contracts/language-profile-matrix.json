@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "10",
+  "matrixVersion": "11",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -90,8 +90,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:133528532825cef072e25bd589a6b64d954263118e4e303d0f7b8ee7d02868ac",
-            "digest": "sha256:a9fa3a3b63eab07db1bade44ab75b67dc7a873a1319b328e5bccd02891816cf6"
+            "recipeDigest": "sha256:135b9d3b1cdf5104ee8819e880a1110b37849790f3cc04ff6522b13b488e9433",
+            "digest": "sha256:3615193ef66bfa77c8d6af17c7d72f5f7c27ca888c1bb7c9903607275e745dad"
           }
         }
       }
@@ -240,8 +240,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:0c6a30bd186d787bc00ac8b5ab0fe93a8e60237b82da49e507635247e7ab7eb6",
-            "digest": "sha256:e4a170dff3b30d48c34c936d54839edd6c51813207192d1cdf7148241acef10b"
+            "recipeDigest": "sha256:f852cfaeb7bb9c3c05cbc91322b20bebb908d98ed854d5e4de577c8424e8e82e",
+            "digest": "sha256:5dc159fbb152b1b39186213ea0302b6a5458a995ffbede8b9163c12c2f55524f"
           }
         }
       },
@@ -300,7 +300,83 @@
         "WASM-UNSUPPORTED-API"
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
-      "evidence": {},
+      "evidence": {
+        "dotnetBuildAllowance": {
+          "decision": "administrator-2026-12-25",
+          "scope": "non-production",
+          "windowStart": "2026-12-23",
+          "windowEndExclusive": "2027-02-01",
+          "securityQualified": false,
+          "sourceBuilds": false,
+          "profile": "dotnet-wasi-v1",
+          "languages": [
+            "dotnet"
+          ],
+          "engine": "NativeAOT",
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "imports": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0",
+            "wasi:random/random@0.2.0"
+          ],
+          "readiness": "pinned",
+          "compiler": {
+            "kind": "toolchain",
+            "tools": {
+              "dotnet": {
+                "version": "10.0.403",
+                "sha256": "cd7224fe8e8ba57c15f1601439ff8785a1a72b54ae5c89dd5302a32dcfbddf18"
+              },
+              "componentize": {
+                "version": "0.8.0-preview00011",
+                "sha256": "25271eed912952e253b18b63bc4519f12f1c81639ea4f2e0481ed221553ec004"
+              },
+              "wit_bindgen": {
+                "version": "0.8.0-preview00011",
+                "sha256": "1dc128cefad0e00fe199ba42051780422538b58cf7b6b2325ffb45e19b01383b"
+              },
+              "ilcompiler": {
+                "version": "10.0.0-rc.1.26306.1",
+                "sha256": "bb9ec27f3adfca69c80027537693bb63da1f23fe7b83b740d421b6d35e7274ad"
+              },
+              "ilcompiler_runtime": {
+                "version": "10.0.0-rc.1.26306.1",
+                "sha256": "c5140b04ca00ffb5f15a9e9256426a04edc0f23f670e45fe3e51163163461b3e"
+              },
+              "wasi_sdk": {
+                "version": "29.0",
+                "sha256": "87d1d1a2879d139cdc624b968efad3d4a97b8078cdff95e63ac88ecafd1a0171"
+              },
+              "ilcompiler_wasi": {
+                "version": "10.0.0-rc.1.26306.1",
+                "sha256": "9fe5ee2725fbeb0dca2ded665f90da5a02988f4aa004916d3f85d127423daea6"
+              },
+              "illink": {
+                "version": "10.0.14",
+                "sha256": "e2a71b32b5c135dc2b0c87ea8fba6c9e677332e00bf959fbcdced239b825b75c"
+              },
+              "wasm_tools": {
+                "version": "1.258.3",
+                "sha256": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d"
+              },
+              "binaryen": {
+                "version": "132.0.0",
+                "integrity": "sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg=="
+              }
+            },
+            "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "architecture": "linux/amd64",
+            "recipeDigest": "sha256:3d6e763bcdc771fbcaec09ca4756963f4376e6d71eb5e1d4ed76db80a0db479a",
+            "digest": "sha256:a425c9d2db900c62e320a7284529c63aa617425a590b95f085a02aa1caae739d"
+          }
+        }
+      },
       "toolchainPins": {
         "dotnet": {
           "name": "dotnet-sdk-10.0.403-linux-x64.tar.gz",
@@ -463,8 +539,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:a7b42014c09eacc675090a017135422f2bd18fe887abc84529d23e386f4030eb",
-            "digest": "sha256:b120d565f06fa8f7391881caaa834b165ea5109862a71686c49b66abe6418945"
+            "recipeDigest": "sha256:f525aa13ac37691f3758d53d779aca007faa452279586ab63f581ba769fc9542",
+            "digest": "sha256:b0bbb1ac32213407128526e69ab1962484aea4d1a10a914ac24fab3002a243f6"
           }
         }
       }

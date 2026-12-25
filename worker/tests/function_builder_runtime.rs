@@ -58,6 +58,15 @@ fn builder_components() {
     if !go.is_empty() {
         run_repeated_cases(&directory, &go, "go", "goBuildAllowance");
     }
+    let dotnet: Vec<_> = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["language"] == "dotnet")
+        .collect();
+    if !dotnet.is_empty() {
+        run_repeated_cases(&directory, &dotnet, "dotnet", "dotnetBuildAllowance");
+    }
     let java: Vec<_> = cases
         .as_array()
         .unwrap()
@@ -88,6 +97,16 @@ fn run_case(
 
 fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
     let validated = artifact::validate::validate(bytes, 64 * 1024 * 1024).unwrap();
+    if case["language"] == "dotnet" {
+        let memories: u32 = wasmparser::Parser::new(0)
+            .parse_all(bytes)
+            .map(|payload| match payload.unwrap() {
+                wasmparser::Payload::MemorySection(memories) => memories.count(),
+                _ => 0,
+            })
+            .sum();
+        assert_eq!(memories, 1, ".NET component must define one core memory");
+    }
     let matrix: serde_json::Value = serde_json::from_str(include_str!(
         "../../docs/contracts/language-profile-matrix.json"
     ))
@@ -100,6 +119,7 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
             &matrix["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"]
         }
         Some("go") => &matrix["profiles"]["go"]["evidence"]["goBuildAllowance"],
+        Some("dotnet") => &matrix["profiles"]["dotnet"]["evidence"]["dotnetBuildAllowance"],
         Some("java") => &matrix["profiles"]["java"]["evidence"]["javaBuildAllowance"],
         Some(other) => panic!("unknown case language {other}"),
     };
@@ -158,7 +178,8 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
 fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value) {
     let context = sample_context();
     let go = case["language"] == "go";
-    if !go {
+    let dotnet = case["language"] == "dotnet";
+    if !go && !dotnet {
         assert_eq!(imports.len(), 8);
     }
     for import in imports {
@@ -167,12 +188,16 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
     let bindings = Arc::new(LoggingOnly::default());
     let mut host = Host::new(context, bindings.clone());
     // The Java manifest's budget: its start alone needs more than the others' 100,000,000.
-    host.set_fuel(if case["language"] == "java" {
+    host.set_fuel(if dotnet {
+        let fuel = case["fuel"].as_u64().expect(".NET manifest fuel required");
+        assert_eq!(fuel, 500_000_000);
+        fuel
+    } else if case["language"] == "java" {
         220_000_000
     } else {
         100_000_000
     });
-    host.set_max_host_calls(if go { 1024 } else { 201 });
+    host.set_max_host_calls(if go || dotnet { 1024 } else { 201 });
     host.set_until(Instant::now() + Duration::from_secs(30));
     let input = serde_json::to_vec(&case["input"]).unwrap();
     let outcome = host::execute(loaded, host, &input);
@@ -208,7 +233,7 @@ fn sample_context() -> Context {
     }
 }
 
-// A single Go or Java instance handles every input, including a request after error/panic/log overflow.
+// A single Go, Java or .NET instance handles every input, including after errors/log overflow.
 // This also catches stale ABI result buffers and a log sink that was not reset between calls.
 #[derive(Debug, wasmtime::component::ComponentType, wasmtime::component::Lift)]
 #[component(variant)]

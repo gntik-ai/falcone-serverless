@@ -137,6 +137,21 @@ def core_memories(component):
     return count(component)
 
 
+def merge_core(host, launch, work, module, deadline, stubs=STUBS, stub_directory=None, features=()):
+    """Go and .NET share the one-memory Binaryen merge and the deny-by-default WASI stubs."""
+    stub_directory = stub_directory or TOOLS / "system-stubs"
+    merge = ['--enable-bulk-memory', '--enable-bulk-memory-opt',
+             '--enable-call-indirect-overlong', '--enable-mutable-globals',
+             '--enable-nontrapping-float-to-int', '--enable-sign-ext',
+             '--rename-export-conflicts', *features, str(module), 'main']
+    for interface, stub in stubs:
+        merge.extend([str(stub_directory / (stub + '.wasm')), interface])
+    host.run(launch(work, '/usr/bin/env', 'LD_LIBRARY_PATH=' + str(ROOT / 'js/lib'),
+                     str(ROOT / 'js/node/bin/node'),
+                     str(ROOT / 'js/js-tools/node_modules/binaryen/bin/wasm-merge'),
+                     *merge, '-o', 'merged.wasm'), deadline, work)
+
+
 def build(host, args, out, deadline):
     try:
         request = json.loads(host.read(args.input, 'request.json', host.MAX_RESULT))
@@ -182,16 +197,7 @@ def build(host, args, out, deadline):
         modules = sorted((work / 'modules').glob('*.wasm'))
         if len(modules) != 1:
             raise host.Rejected('BUILD_FAILED', 'Expected one generated Go core module')
-        merge = ['--enable-bulk-memory', '--enable-bulk-memory-opt',
-                 '--enable-call-indirect-overlong', '--enable-mutable-globals',
-                 '--enable-nontrapping-float-to-int', '--enable-sign-ext',
-                 '--rename-export-conflicts', str(modules[0]), 'main']
-        for interface, stub in STUBS:
-            merge.extend([str(TOOLS / 'system-stubs' / (stub + '.wasm')), interface])
-        host.run(command(work, '/usr/bin/env', 'LD_LIBRARY_PATH=' + str(ROOT / 'js/lib'),
-                         str(ROOT / 'js/node/bin/node'),
-                         str(ROOT / 'js/js-tools/node_modules/binaryen/bin/wasm-merge'),
-                         *merge, '-o', 'merged.wasm'), deadline, work)
+        merge_core(host, command, work, modules[0], deadline)
         # Re-embed after merging: the raw component's metadata still describes ambient WASI.
         host.run(command(work, wasm, 'component', 'embed', '--world', 'function', str(wit),
                          'merged.wasm', '-o', 'embedded.wasm'), deadline, work)

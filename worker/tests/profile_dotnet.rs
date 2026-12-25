@@ -68,7 +68,10 @@ fn exact_pins_disabled_profile_and_negative_fixtures() {
         assert_eq!(profile["toolchainVersion"], "0.8.0-preview00011");
         assert_eq!(profile["wasiVersion"], "0.2.0");
         assert_eq!(profile["packageCatalogueVersion"], "2026.11.19");
-        assert_eq!(profile["evidence"], serde_json::json!({}));
+        let allowance = &profile["evidence"]["dotnetBuildAllowance"];
+        assert_eq!(allowance["securityQualified"], false);
+        assert_eq!(allowance["sourceBuilds"], false);
+        assert_eq!(allowance["scope"], "non-production");
         assert!(
             profile["allowedInterfaces"]
                 .as_array()
