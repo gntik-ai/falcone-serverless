@@ -146,7 +146,12 @@ as for Python: `component_metadata.inspect_wit` and an exact comparison with the
 The tools are pinned in `worker/qualification/javascript/versions.toml` (jco 1.41.0,
 componentize-js 0.23.0, wasi-virt at a git revision, Node.js v26.13.0) plus esbuild 0.28.2.
 `install_js_tools.py` checks each downloaded archive against its SHA-256 while the image is
-built; `js-tools/package-lock.json` pins every other npm package by integrity. The Dockerfile
+built; `js-tools/package-lock.json` pins every other npm package by integrity. Node.js needs
+`libatomic.so.1`, which the slim base image lacks: the Dockerfile copies it from the pinned Rust
+image to `js/lib`, its SHA-256 is checked against `versions.toml`, and `LD_LIBRARY_PATH` names
+that directory for Node.js processes only. componentize-js starts `wizer` without `HOME`, so
+jco is given a launcher (`js/wizer`) that sets `HOME=/tmp`; otherwise a numeric UID with no
+home directory cannot build. The Dockerfile
 fetches the source archive of the wasi-virt revision, checks its SHA-256 from `versions.toml`,
 and builds it with `--locked` in a digest-pinned Rust image. A build itself needs no network.
 

@@ -21,6 +21,7 @@ import unittest
 from unittest.mock import patch
 
 import builder
+import install_js_tools
 import js_builder
 import toolchain
 
@@ -96,6 +97,30 @@ class WrapperTests(unittest.TestCase):
                        "legacy handler failed'", 'const value = await main('):
             with self.subTest(anchor=anchor), self.assertRaises(RuntimeError):
                 js_builder.derive_wrapper(original.replace(anchor, anchor.upper(), 1), 'main')
+
+
+class NodeLibraryTests(unittest.TestCase):
+    def test_only_node_is_given_the_library_directory(self):
+        command = js_builder.node_command()
+        self.assertEqual(command, ['/usr/bin/env', 'LD_LIBRARY_PATH=' + str(js_builder.TOOLS / 'lib'),
+                                   str(js_builder.TOOLS / 'node/bin/node')])
+        here = Path(__file__).resolve().parent
+        self.assertNotIn('LD_LIBRARY_PATH', (here / 'builder.py').read_text())
+        self.assertNotIn('ENV LD_LIBRARY_PATH', (here / 'Dockerfile').read_text())
+
+
+class WizerLauncherTests(unittest.TestCase):
+    def test_wizer_gets_a_home_even_from_an_empty_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "a 'quoted' path"
+            root.mkdir()
+            (root / 'wizer').write_text('#!/bin/sh\nprintf "%s|%s|%s" "$HOME" "$1" "$KEPT"\n')
+            (root / 'launcher').write_text(install_js_tools.wizer_launcher(root / 'wizer'))
+            for name in ('wizer', 'launcher'):
+                (root / name).chmod(0o755)
+            done = subprocess.run([root / 'launcher', 'a b'], env={'KEPT': 'yes'}, check=True,
+                                  capture_output=True, text=True)
+        self.assertEqual(done.stdout, '/tmp|a b|yes')
 
 
 class DocumentationTests(unittest.TestCase):
@@ -200,7 +225,7 @@ class ToolchainIdentityTests(unittest.TestCase):
                                                            separators=(',', ':')).encode()))
 
     def test_a_changed_tool_hash_is_refused(self):
-        for table in ('jco', 'componentize_js', 'wasi_virt', 'node', 'esbuild'):
+        for table in ('jco', 'componentize_js', 'wasi_virt', 'node', 'esbuild', 'libatomic'):
             with self.subTest(table=table):
                 versions = copy.deepcopy(self.versions)
                 versions[table]['sha256'] = '0' * 64

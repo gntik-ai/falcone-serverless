@@ -39,7 +39,8 @@ def identity(versions, root):
         ('componentizeJs', 'componentize_js', ('version', 'sha256')),
         ('wasiVirt', 'wasi_virt', ('version', 'rev', 'sha256')),
         ('node', 'node', ('version', 'sha256')),
-        ('esbuild', 'esbuild', ('version', 'sha256')))}
+        ('esbuild', 'esbuild', ('version', 'sha256')),
+        ('libatomic', 'libatomic', ('version', 'sha256')))}
     bases = [line.split()[1] for line in (root / RECIPE[0]).read_text().splitlines() if line.startswith('FROM ')]
     # One line per file, as `sha256sum` prints them.
     recipe = ''.join(hashlib.sha256((root / path).read_bytes()).hexdigest() + '  ' + path + '\n' for path in RECIPE)

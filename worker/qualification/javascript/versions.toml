@@ -42,3 +42,11 @@ version = "0.28.2"
 source = "https://registry.npmjs.org/@esbuild/linux-x64/-/linux-x64-0.28.2.tgz"
 archive = "linux-x64-0.28.2.tgz"
 sha256 = "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"
+
+# Beta function builder, issue #524: Node.js needs libatomic.so.1, which the slim base image does
+# not have. The file is copied from the digest-pinned Rust stage of its Dockerfile (Debian
+# libatomic1) and only the JavaScript tools' processes can load it.
+[libatomic]
+name = "libatomic1"
+version = "14.2.0-19"
+sha256 = "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"

@@ -3,6 +3,9 @@
 # build uses the network; a build of user source never does.
 FROM docker.io/library/rust:1.99.1-slim-trixie@sha256:b8e062b1c3a80183df83d9ba187cadd2b5ab84bc78d453dbfeb2fccd5f982247 AS wasi-virt
 COPY worker/qualification/javascript/versions.toml /versions.toml
+# Kept for the final stage before apt-get runs, so it is the pinned image's own file; its SHA-256
+# is checked against versions.toml by install_js_tools.py.
+RUN cp /usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0 /libatomic.so.1
 # wasi-virt's wasm-opt dependency compiles C++. The binary is linked statically so that it runs
 # on the compiler base's older glibc without extra packages.
 RUN apt-get update && apt-get install -y --no-install-recommends curl g++ \
@@ -27,6 +30,8 @@ RUN python /opt/function-builder/install_tools.py
 COPY worker/qualification/javascript/versions.toml /opt/function-builder/javascript-versions.toml
 COPY worker/function-builder/install_js_tools.py /tmp/js-install/install_js_tools.py
 COPY worker/function-builder/js-tools /tmp/js-install/js-tools
+# Node.js cannot start without it; LD_LIBRARY_PATH names this directory for Node.js only.
+COPY --from=wasi-virt /libatomic.so.1 /opt/function-builder/js/lib/libatomic.so.1
 RUN python /tmp/js-install/install_js_tools.py /opt/function-builder/javascript-versions.toml /opt/function-builder/js \
     && rm -rf /tmp/js-install /root/.npm
 COPY --from=wasi-virt /out/bin/wasi-virt /opt/function-builder/js/wasi-virt

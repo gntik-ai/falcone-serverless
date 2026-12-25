@@ -7,6 +7,7 @@ usage: install_js_tools.py VERSIONS_TOML DESTINATION
 import hashlib
 import json
 from pathlib import Path
+import shlex
 import shutil
 import subprocess
 import sys
@@ -36,14 +37,29 @@ def extract(data, destination, strip):
             archive.extract(member, destination, filter='data')
 
 
+def wizer_launcher(wizer):
+    """componentize-js starts wizer with an environment of its own, without HOME. wizer then asks
+    for the user's home directory, which the builder's numeric UID does not have, and fails."""
+    return '#!/bin/sh\nHOME=/tmp exec %s "$@"\n' % shlex.quote(str(wizer))
+
+
 def main():
     pins = tomllib.loads(Path(sys.argv[1]).read_text())
     destination = Path(sys.argv[2])
-    destination.mkdir(parents=True)
+    # The image build has already put lib/libatomic.so.1 there.
+    library = destination / 'lib' / 'libatomic.so.1'
+    if hashlib.sha256(library.read_bytes()).hexdigest() != pins['libatomic']['sha256']:
+        raise SystemExit('library sha256 mismatch: ' + pins['libatomic']['name'])
     node_root = destination / 'node'
     extract(fetch(pins['node']), node_root, 1)
     node = node_root / 'bin' / 'node'
-    if subprocess.run([node, '--version'], capture_output=True, text=True, check=True).stdout.strip() != pins['node']['version']:
+    # Only Node.js processes see the library, never Python or the image as a whole.
+    environment = {'PATH': str(node_root / 'bin') + ':/usr/bin:/bin', 'HOME': '/tmp',
+                   'LD_LIBRARY_PATH': str(library.parent)}
+    started = subprocess.run([node, '--version'], capture_output=True, text=True, env=environment)
+    if started.returncode:
+        raise SystemExit('Node.js does not start (exit %d): %s' % (started.returncode, started.stderr.strip()))
+    if started.stdout.strip() != pins['node']['version']:
         raise SystemExit('Node.js version mismatch')
     # esbuild: only the native binary of the verified platform package is kept.
     bundle = destination / 'esbuild-package'
@@ -64,11 +80,17 @@ def main():
             raise SystemExit('lock file does not match versions.toml: ' + key)
     npm = node_root / 'lib/node_modules/npm/bin/npm-cli.js'
     subprocess.run([node, npm, 'ci', '--ignore-scripts', '--no-audit', '--no-fund'], cwd=tools, check=True,
-                   env={'PATH': str(node_root / 'bin') + ':/usr/bin:/bin', 'HOME': '/tmp'})
+                   env=environment)
     for key in ('jco', 'componentize_js'):
         package = json.loads((tools / 'node_modules' / pins[key]['name'] / 'package.json').read_text())
         if package['version'] != pins[key]['version']:
             raise SystemExit('installed tool version mismatch: ' + key)
+    wizer = tools / 'node_modules/@bytecodealliance/wizer-linux-x64/wizer'
+    if not wizer.is_file():
+        raise SystemExit('wizer binary is missing')
+    launcher = destination / 'wizer'
+    launcher.write_text(wizer_launcher(wizer))
+    launcher.chmod(0o755)
     # npm was only needed to install; the builder never runs it.
     for leftover in ('lib/node_modules/npm', 'lib/node_modules/corepack', 'include', 'share'):
         shutil.rmtree(node_root / leftover, ignore_errors=True)

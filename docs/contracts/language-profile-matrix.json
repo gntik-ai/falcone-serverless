@@ -82,12 +82,16 @@
               "esbuild": {
                 "version": "0.28.2",
                 "sha256": "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"
+              },
+              "libatomic": {
+                "version": "14.2.0-19",
+                "sha256": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"
               }
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:450d9e03094fbe09a4d0a205d91a92bb2fbb217f9e1a4f6dd7c53dcc21606e51",
-            "digest": "sha256:f7d5f95a13b328e23dc4c918834d7ddacb662312ae01cc6d547ad0c057d35020"
+            "recipeDigest": "sha256:f5eb54fc69eb39d228d0f0e2d5ab3647c8525816c6aa5171f5d55737b80fb63a",
+            "digest": "sha256:f62a8066ad8f1ee6cc9536f9be79367de71da87d3933f917e18ece7aa548f8aa"
           }
         }
       }

@@ -392,7 +392,9 @@ criterion**. The builder image's own digest is pinned and recorded by Falcone, n
   `componentizeJs`, `node` and `esbuild` each with `version` and `sha256`, and `wasiVirt`
   with `version`, `rev` and the `sha256` of that revision's source archive (built with
   `--locked`). esbuild only removes TypeScript types: **it does not type-check**, so a type
-  error is not a build failure.
+  error is not a build failure. `libatomic` has the `version` and `sha256` of the one shared
+  library Node.js needs and the base image lacks; it is copied from the digest-pinned Rust
+  stage, and only Node.js processes load it.
 - `baseImage`: the digest-pinned base of the builder image, and `architecture` `linux/amd64`.
 - `recipeDigest`: SHA-256 of the `sha256sum` listing (one `<hex>  <path>` line per file) of
   the files in `RECIPE` of `worker/function-builder/toolchain.py`: the Dockerfile, the two
@@ -413,9 +415,9 @@ or the charts uses the allowance yet. Rollback is a revert of this revision and 
 previous builder image digest.
 
 Owner and byte-identical mirror SHA-256:
-`89683187a2f844b3606a693831a25c699a3562b1a01d5724a659688028764a2c`.
+`5c82b8de2a3fd294a4b201ce827f8ba5104cdeaad4c5f023e71c08387f417b6e`.
 Schema SHA-256:
-`3b77f4ad28d5a38c428b67e36c3f6dc19de1626632a604c8f51a745204eb67c1`.
+`f4ffdd4e1edd3b47f548e3448860f8515cb8b5a9ce68657e38bc2dbe1efdb31e`.
 Readers of the matrix revision were updated together: `deploy/alpha/render.py` and its pin,
 `worker/tests/language_profile_matrix.rs`, `worker/tests/profile_javascript.rs`, the
 JavaScript qualification manifest and `worker/qualification/python/test_sample.py`, which

@@ -949,7 +949,8 @@
             "componentizeJs",
             "wasiVirt",
             "node",
-            "esbuild"
+            "esbuild",
+            "libatomic"
           ],
           "properties": {
             "jco": {
@@ -1033,6 +1034,22 @@
                 },
                 "sha256": {
                   "const": "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"
+                }
+              }
+            },
+            "libatomic": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "14.2.0-19"
+                },
+                "sha256": {
+                  "const": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"
                 }
               }
             }

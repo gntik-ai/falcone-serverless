@@ -141,6 +141,11 @@ def check_encoding(host, language, source):
                             source.count(b'\n', 0, error.start) + 1) from None
 
 
+def node_command():
+    """Node.js, alone among the tools, is given the directory of the library the base lacks."""
+    return ['/usr/bin/env', 'LD_LIBRARY_PATH=' + str(TOOLS / 'lib'), str(TOOLS / 'node/bin/node')]
+
+
 def analyze(host, language, source, entrypoint, work, deadline):
     """Parse, strip types and statically check one user module; return the export to call."""
     Rejected = host.Rejected
@@ -157,7 +162,7 @@ def analyze(host, language, source, entrypoint, work, deadline):
     # 1. Parse; for TypeScript this removes types only (no type checking).
     host.run([esbuild, suffix, '--outfile=user.mjs'] + COMMON, deadline, work, diagnose=syntax)
     # 2. Syntax-tree checks of the user module: unsupported APIs, imports, exports.
-    found = json.loads(host.run([str(TOOLS / 'node/bin/node'), str(ROOT / 'check_source.mjs'),
+    found = json.loads(host.run(node_command() + [str(ROOT / 'check_source.mjs'),
                                  str(TOOLS / 'js-tools/node_modules/acorn/dist/acorn.mjs'), 'user.mjs', entrypoint],
                                 deadline, work, capture=True))
     if 'denied' in found:
@@ -206,10 +211,10 @@ def build(host, args, out, deadline):
         host.run([esbuild, 'entry.mjs', '--bundle', '--platform=neutral', '--external:falcone:host/*',
                   '--outfile=bundle.mjs'] + COMMON, deadline, work)
         # 4. Componentize against the fixed world; no WASI import may remain.
-        node, tools = str(TOOLS / 'node/bin/node'), TOOLS / 'js-tools/node_modules'
-        host.run([node, str(tools / '@bytecodealliance/jco/dist/jco.js'), 'componentize', 'bundle.mjs',
+        tools = TOOLS / 'js-tools/node_modules'
+        host.run(node_command() + [str(tools / '@bytecodealliance/jco/dist/jco.js'), 'componentize', 'bundle.mjs',
                   '--wit', str(ROOT / 'host.wit'), '--world-name', 'function', '--disable', 'all',
-                  '-o', 'raw.wasm'], deadline, work)
+                  '--wizer-bin', str(TOOLS / 'wizer'), '-o', 'raw.wasm'], deadline, work)
         # componentize-js is asked for no WASI feature (--disable all), so the raw component normally
         # imports none. Should any WASI import remain, wasi-virt encapsulates all of it (its default,
         # the pinned revision has no --deny-all flag), and the exact import check below still decides.

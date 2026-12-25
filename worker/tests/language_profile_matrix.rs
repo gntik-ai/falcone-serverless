@@ -873,6 +873,7 @@ fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
         ("wasiVirt", "wasi_virt", &["version", "rev", "sha256"]),
         ("node", "node", &["version", "sha256"]),
         ("esbuild", "esbuild", &["version", "sha256"]),
+        ("libatomic", "libatomic", &["version", "sha256"]),
     ] {
         for field in fields {
             assert_eq!(
@@ -915,7 +916,14 @@ fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
         invalid["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"][field] = bad;
         assert!(validate(&schema, &invalid).is_err(), "{field}");
     }
-    for tool in ["jco", "componentizeJs", "wasiVirt", "node", "esbuild"] {
+    for tool in [
+        "jco",
+        "componentizeJs",
+        "wasiVirt",
+        "node",
+        "esbuild",
+        "libatomic",
+    ] {
         let mut changed = matrix.clone();
         changed["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"]["compiler"]["tools"]
             [tool]["sha256"] = serde_json::json!("0".repeat(64));
