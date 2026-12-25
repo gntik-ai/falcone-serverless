@@ -175,6 +175,49 @@ def analyze(host, language, source, entrypoint, work, deadline):
     return found['export']
 
 
+def bundle(host, work, export, deadline, allowance):
+    """Steps after a user module exists as work/user.mjs; shared with the Java profile.
+
+    Returns the checked component, the generated wrapper text and the component's imports.
+    """
+    Rejected = host.Rejected
+    esbuild = str(TOOLS / 'esbuild')
+    # 3. Generated wrapper + user module -> one self-contained module.
+    template = (ROOT / 'wrapper.mjs').read_text()
+    console = console_module(template)
+    generated = derive_wrapper(template, export)
+    (work / 'falcone-console.mjs').write_text(console)
+    (work / 'entry.mjs').write_text(generated)
+    host.run([esbuild, 'entry.mjs', '--bundle', '--platform=neutral', '--external:falcone:host/*',
+              '--outfile=bundle.mjs'] + COMMON, deadline, work)
+    # 4. Componentize against the fixed world; no WASI import may remain.
+    tools = TOOLS / 'js-tools/node_modules'
+    host.run(node_command() + [str(tools / '@bytecodealliance/jco/dist/jco.js'), 'componentize', 'bundle.mjs',
+              '--wit', str(ROOT / 'host.wit'), '--world-name', 'function', '--disable', 'all',
+              '--wizer-bin', str(TOOLS / 'wizer'), '-o', 'raw.wasm'], deadline, work)
+    # componentize-js is asked for no WASI feature (--disable all), so the raw component normally
+    # imports none. Should any WASI import remain, wasi-virt encapsulates all of it (its default,
+    # the pinned revision has no --deny-all flag), and the exact import check below still decides.
+    raw_wit = host.run(['wasm-tools', 'component', 'wit', 'raw.wasm'], deadline, work, capture=True)
+    if re.search(r'(?m)^  import wasi:', raw_wit):
+        host.run([str(TOOLS / 'wasi-virt'), 'raw.wasm', '-o', 'component.wasm'], deadline, work)
+    else:
+        shutil.copyfile(work / 'raw.wasm', work / 'component.wasm')
+    # Size is checked here, not by regular(): an oversized component is a user result.
+    with host.regular(work, 'component.wasm', sys.maxsize) as component_file:
+        if os.fstat(component_file.fileno()).st_size > host.MAX_COMPONENT:
+            raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
+        component = component_file.read(host.MAX_COMPONENT + 1)
+    if len(component) > host.MAX_COMPONENT:
+        raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
+    wit = host.run(['wasm-tools', 'component', 'wit', 'component.wasm'], deadline, work, capture=True)
+    from component_metadata import inspect_wit
+    inspection = inspect_wit(wit, allowance)
+    if not inspection['compatible'] or sorted(inspection['imports']) != sorted(allowance['imports']):
+        raise Rejected('UNSUPPORTED_IMPORTS', 'Component imports or exports are not allowed')
+    return component, console + generated, inspection['imports']
+
+
 def build(host, args, out, deadline):
     Rejected, digest = host.Rejected, host.digest
     suffix = LANGUAGES[args.language]
@@ -201,50 +244,17 @@ def build(host, args, out, deadline):
     with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
         work = Path(directory)
         export = analyze(host, args.language, source, entrypoint, work, deadline)
-        esbuild = str(TOOLS / 'esbuild')
-        # 3. Generated wrapper + user module -> one self-contained module.
-        template = (ROOT / 'wrapper.mjs').read_text()
-        console = console_module(template)
-        generated = derive_wrapper(template, export)
-        (work / 'falcone-console.mjs').write_text(console)
-        (work / 'entry.mjs').write_text(generated)
-        host.run([esbuild, 'entry.mjs', '--bundle', '--platform=neutral', '--external:falcone:host/*',
-                  '--outfile=bundle.mjs'] + COMMON, deadline, work)
-        # 4. Componentize against the fixed world; no WASI import may remain.
-        tools = TOOLS / 'js-tools/node_modules'
-        host.run(node_command() + [str(tools / '@bytecodealliance/jco/dist/jco.js'), 'componentize', 'bundle.mjs',
-                  '--wit', str(ROOT / 'host.wit'), '--world-name', 'function', '--disable', 'all',
-                  '--wizer-bin', str(TOOLS / 'wizer'), '-o', 'raw.wasm'], deadline, work)
-        # componentize-js is asked for no WASI feature (--disable all), so the raw component normally
-        # imports none. Should any WASI import remain, wasi-virt encapsulates all of it (its default,
-        # the pinned revision has no --deny-all flag), and the exact import check below still decides.
-        raw_wit = host.run(['wasm-tools', 'component', 'wit', 'raw.wasm'], deadline, work, capture=True)
-        if re.search(r'(?m)^  import wasi:', raw_wit):
-            host.run([str(TOOLS / 'wasi-virt'), 'raw.wasm', '-o', 'component.wasm'], deadline, work)
-        else:
-            shutil.copyfile(work / 'raw.wasm', work / 'component.wasm')
-        # Size is checked here, not by regular(): an oversized component is a user result.
-        with host.regular(work, 'component.wasm', sys.maxsize) as component_file:
-            if os.fstat(component_file.fileno()).st_size > host.MAX_COMPONENT:
-                raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
-            component = component_file.read(host.MAX_COMPONENT + 1)
-        if len(component) > host.MAX_COMPONENT:
-            raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
-        wit = host.run(['wasm-tools', 'component', 'wit', 'component.wasm'], deadline, work, capture=True)
-    from component_metadata import inspect_wit
-    inspection = inspect_wit(wit, allowance)
-    if not inspection['compatible'] or sorted(inspection['imports']) != sorted(allowance['imports']):
-        raise Rejected('UNSUPPORTED_IMPORTS', 'Component imports or exports are not allowed')
+        component, wrapper, imports = bundle(host, work, export, deadline, allowance)
     artifact_digest = digest(component)
     build_record = dict(profile=profile['id'], language=args.language, engine=allowance['engine'],
                         compiler=allowance['compiler'], wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
                         typeChecked=False,
-                        wrapper=dict(originalEntryPoint=entrypoint, digest=digest((console + generated).encode())),
+                        wrapper=dict(originalEntryPoint=entrypoint, digest=digest(wrapper.encode())),
                         wasmTools='1.240.0')
     manifest = dict(manifestVersion='1', artifactDigest=artifact_digest,
                     languageProfile=dict(name='javascript', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
-                    interfaceVersion='0.2.0', imports=inspection['imports'],
+                    interfaceVersion='0.2.0', imports=imports,
                     budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=201),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build',

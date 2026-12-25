@@ -1,0 +1,27 @@
+{
+  "issue": 532,
+  "date": "2026-12-25",
+  "scope": "non-production",
+  "securityQualified": false,
+  "sourceBuilds": false,
+  "matrixVersion": "10",
+  "component": {
+    "example": "examples/json-transform.java",
+    "bytes": 16293321,
+    "limitBytes": 18874368,
+    "coreMemories": 1
+  },
+  "fuel": {
+    "startFailsAt": 100000000,
+    "jsonTransformPassesAt": 110000000,
+    "manifest": 220000000
+  },
+  "localChecks": {
+    "javaBuildAndRefusals": "PASS: qualify.java_cases with host tool paths (Node v22.23.5, not the image's v26.13.0)",
+    "workerEngine": "PASS: Wasmtime 49.0.5, all Java cases through compile_declared/execute and in one reused instance",
+    "oversizeSource": "PASS: COMPONENT_TOO_LARGE from a real source",
+    "reviewFixes": "PASS: qualify.java_cases rebuilt with the same host tools; saved System.out/System.err across calls fails with the previous bridge and passes now; the real component defines one core memory"
+  },
+  "imageTest": "SKIPPED: no Docker here; the GitHub workflow builds and qualifies the image",
+  "clusterTest": "SKIPPED: not run, as directed by the administrator"
+}

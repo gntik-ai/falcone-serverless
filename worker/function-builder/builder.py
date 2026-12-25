@@ -173,6 +173,9 @@ def build(args):
         elif args.language == 'go':
             import go_builder
             result = go_builder.build(sys.modules[__name__], args, out, deadline)
+        elif args.language == 'java':
+            import java_builder
+            result = java_builder.build(sys.modules[__name__], args, out, deadline)
         else:
             raise Rejected('BUILD_FAILED', 'Language is not supported')
     except Rejected as error:

@@ -11,7 +11,61 @@ import subprocess
 import tempfile
 import time
 
+import java_builder
+
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def java_cases(build, examples, owner, cases):
+    """Java (issue #532): one component with many inputs, then the refusals (no TeaVM run)."""
+    source = (examples / 'json-transform.java').read_bytes()
+    java = build(source, 'java-json-transform', language='java')
+    assert java['build']['compiler'] == owner['profiles']['java']['evidence']['javaBuildAllowance']['compiler']
+    assert java['build']['javascriptProfile'] == 'javascript-wasi-v1'
+    assert java['componentSize'] <= 18 * 1024 * 1024
+    order = {'items': [{'name': 'widget', 'price': 3, 'quantity': 4}, {'name': 'gadget', 'price': 5, 'quantity': 2}]}
+    transformed = dict(expected={'count': 2, 'total': 22, 'names': ['GADGET', 'WIDGET']}, logs=['items 2'])
+    echoed = {'text': 'é "quoted" \\ \n', 'list': [1, 2.5, -3, True, False, None], 'empty': {}}
+    prefix = 'java.lang.IllegalStateException: '
+    for params, outcome in [
+            (order, transformed),
+            (order, transformed),
+            ({'mode': 'echo', 'value': echoed}, dict(expected=echoed, logs=[])),
+            ({'mode': 'error'}, dict(error='java.lang.IllegalArgumentException: bad input', logs=['before error'])),
+            ({'mode': 'long-error'}, dict(error=prefix + 'é' * ((2048 - len(prefix)) // 2), logs=[])),
+            ({'mode': 'log-lines'}, dict(expected=1, logs=['y'] * 200 + ['Further log output omitted'])),
+            ({'mode': 'log-bytes'}, dict(expected=2, logs=['é' * 8192, 'Further log output omitted'])),
+            ({'mode': 'prints'}, dict(expected=3, logs=['headtail', 'error stream', '3 end'])),
+            ({'mode': 'saved'}, dict(expected=4, logs=['saved out', 'saved err'])),
+            ({'mode': 'saved'}, dict(expected=4, logs=['saved out', 'saved err'])),
+            (order, transformed)]:
+        cases.append(dict(language='java', component='java-json-transform.wasm', input=params, **outcome))
+    start = 'import java.util.Map;\npublic class Function {\n public static Object main(Map<String, Object> p) {\n  '
+    end = '\n  return 1;\n }\n}\n'
+    for name, statement, code, named in [
+            ('java-syntax', 'int x = ;', 'SYNTAX_ERROR', ''),
+            ('java-type', 'int x = "wrong";', 'SYNTAX_ERROR', ''),
+            ('java-missing', 'new java.util.StringJoiner(",");', 'IMPORT_NOT_AVAILABLE', 'java.util.StringJoiner'),
+            ('java-library', 'org.teavm.jso.JSBody x = null;', 'IMPORT_NOT_AVAILABLE', ''),
+            ('java-thread', 'new Thread(() -> {}).start();', 'WASM-UNSUPPORTED-API', 'java.lang.Thread'),
+            ('java-file', 'new java.io.File("/etc/passwd").exists();', 'WASM-UNSUPPORTED-API', 'java.io.File'),
+            ('java-socket', 'java.net.Socket s = null;', 'WASM-UNSUPPORTED-API', 'java.net.Socket'),
+            ('java-reflection', 'p.getClass().getMethods();', 'WASM-UNSUPPORTED-API', 'Reflection'),
+            ('java-process', 'new ProcessBuilder("sh");', 'WASM-PROCESS-SPAWN', 'ProcessBuilder'),
+            ('java-load', 'System.loadLibrary("x");', 'WASM-NATIVE-LIBRARY', 'loadLibrary')]:
+        result = build((start + statement + end).encode(), name, code, language='java')
+        assert result['line'] == 4 and named in result['message'], (name, result)
+    result = build(b'public class Function {\n static native int f();\n}\n', 'java-native', 'WASM-NATIVE-LIBRARY',
+                   language='java')
+    assert result['line'] == 2, result
+    build(b'public class Function {}\n', 'java-entrypoint', 'ENTRYPOINT_NOT_FOUND', language='java')
+    # A real oversize component: String.format's locale data plus about 1 MiB of distinct literals.
+    literals = ''.join(' static String s%d() { return "%05d%s"; }\n' % (i, i, 'é' * 30000) for i in range(17))
+    calls = ', '.join('s%d()' % i for i in range(17))
+    build(('import java.util.Map;\npublic class Function {\n' + literals
+           + ' public static Object main(Map<String, Object> p) {\n  System.out.println(String.format("%.2f", 1.5));\n'
+           + '  return java.util.List.of(' + calls + ');\n }\n}\n').encode(),
+          'java-large', 'COMPONENT_TOO_LARGE', language='java')
 
 
 def qualify(image, destination, backend="docker"):
@@ -30,7 +84,7 @@ def qualify(image, destination, backend="docker"):
             inputs.mkdir(mode=0o755)
             output.mkdir(mode=0o777)
             output.chmod(0o777)
-            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go'}[language]).write_bytes(source)
+            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java'}[language]).write_bytes(source)
             inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language=language,
                 environment=environment or {}, entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
             if backend == 'cluster':
@@ -163,6 +217,11 @@ def qualify(image, destination, backend="docker"):
             ('go-type', b'package main\nfunc Main(p int) (int, error) {\n return "wrong", nil\n}\n', 3)]:
         result = build(source, name, 'SYNTAX_ERROR', language='go', entrypoint='Main')
         assert result['line'] == line, result
+    started = time.monotonic()
+    java_cases(build, examples, owner, cases)
+    assert java_builder.core_memories(destination.joinpath('java-json-transform.wasm').read_bytes()) == 1
+    destination.joinpath('timing-java.json').write_text(json.dumps(dict(
+        seconds=round(time.monotonic() - started, 1))) + '\n')
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')

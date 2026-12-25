@@ -52,6 +52,10 @@ RUN mkdir /opt/function-builder/go/system-stubs \
          /opt/function-builder/go/wasm_tools/wasm-tools parse "$stub" -o "/opt/function-builder/go/system-stubs/$(basename "$stub" .wat).wasm" || exit 1; \
        done
 COPY worker/function-builder/go_builder.py worker/function-builder/wrapper.go.in /opt/function-builder/
+# Java: a digest-pinned JDK and TeaVM; TeaVM's module then takes the JavaScript profile's steps.
+COPY worker/function-builder/java_versions.toml /opt/function-builder/java_versions.toml
+COPY worker/function-builder/install_java_tools.py worker/function-builder/FalconeJavaTool.java worker/function-builder/FalconeBridge.java worker/function-builder/java_builder.py /opt/function-builder/
+RUN python /opt/function-builder/install_java_tools.py /opt/function-builder/java_versions.toml /opt/function-builder/java /opt/function-builder/FalconeJavaTool.java
 COPY worker/src/adapters/javascript/wrapper.mjs /opt/function-builder/wrapper.mjs
 COPY worker/function-builder/builder.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs worker/function-builder/wrapper.py.in /opt/function-builder/
 COPY worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac worker/qualification/python/requirements.lock /opt/function-builder/
@@ -75,6 +79,15 @@ COPY worker/wit/host.wit /tmp/go-recipe/worker/wit/
 COPY worker/qualification/python/component_metadata.py /tmp/go-recipe/worker/qualification/python/
 RUN python -I -B /opt/function-builder/go_builder.py /opt/function-builder/matrix.json /opt/function-builder/go-versions.toml /tmp/go-recipe \
     && rm -rf /tmp/go-recipe
+# Java's recipe includes the JavaScript profile's steps it runs.
+COPY worker/function-builder/Dockerfile worker/function-builder/builder.py worker/function-builder/java_builder.py worker/function-builder/FalconeBridge.java worker/function-builder/FalconeJavaTool.java worker/function-builder/install_java_tools.py worker/function-builder/install_js_tools.py worker/function-builder/install_tools.py worker/function-builder/java_versions.toml worker/function-builder/js_builder.py /tmp/java-recipe/worker/function-builder/
+COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/java-recipe/worker/function-builder/js-tools/
+COPY worker/qualification/javascript/versions.toml /tmp/java-recipe/worker/qualification/javascript/
+COPY worker/qualification/python/component_metadata.py /tmp/java-recipe/worker/qualification/python/
+COPY worker/src/adapters/javascript/wrapper.mjs /tmp/java-recipe/worker/src/adapters/javascript/
+COPY worker/wit/host.wit /tmp/java-recipe/worker/wit/
+RUN python -I -B -c 'import sys; sys.path.insert(0, "/opt/function-builder"); import java_builder; java_builder.main()' /opt/function-builder/matrix.json /opt/function-builder/java_versions.toml /opt/function-builder/javascript-versions.toml /tmp/java-recipe \
+    && rm -rf /tmp/java-recipe
 RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["javascript"]; allowance=profile["evidence"]["javascriptBuildAllowance"]; assert profile["status"] == "disabled" and allowance["sourceBuilds"] is False and allowance["securityQualified"] is False and allowance["scope"] == "non-production"; p.joinpath("owner-javascript.json").write_text(json.dumps(profile))'
 RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["python"]; allowance=profile["evidence"]["januaryAlphaAllowance"]; assert allowance["compiler"]["image"] == "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4"; assert allowance["sourceBuilds"] is False and allowance["securityQualified"] is False; p.joinpath("owner.json").write_text(json.dumps(profile)); p.joinpath("matrix.json").unlink()'
 ENV PYTHONDONTWRITEBYTECODE=1

@@ -262,6 +262,7 @@ fn language_profile_matrix_documentation_contract() {
     matrix["profiles"]["python"]["evidence"] = serde_json::json!({});
     matrix["profiles"]["javascript"]["evidence"] = serde_json::json!({});
     matrix["profiles"]["go"]["evidence"] = serde_json::json!({});
+    matrix["profiles"]["java"]["evidence"] = serde_json::json!({});
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contracts");
     validate_document(&matrix, &fixtures.join("language-profile-matrix-valid.md")).unwrap();
     for (category, items) in [
@@ -307,7 +308,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "9", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "10", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -343,6 +344,11 @@ fn language_profile_matrix_json_contract() {
         } else if *language == "go" {
             assert_eq!(
                 profile["evidence"]["goBuildAllowance"]["securityQualified"],
+                false
+            );
+        } else if *language == "java" {
+            assert_eq!(
+                profile["evidence"]["javaBuildAllowance"]["securityQualified"],
                 false
             );
         } else {
@@ -564,7 +570,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "9" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "10" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -1027,5 +1033,55 @@ fn go_build_allowance_is_disabled_scoped_and_exactly_pinned() {
     }
     let mut invalid = matrix;
     invalid["profiles"]["go"]["status"] = serde_json::json!("enabled");
+    assert!(validate(&schema(), &invalid).is_err());
+}
+
+#[test]
+fn java_build_allowance_is_disabled_scoped_and_runs_on_the_javascript_profile() {
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let profile = &matrix["profiles"]["java"];
+    let allowance = &profile["evidence"]["javaBuildAllowance"];
+    let javascript = &matrix["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"];
+    assert_eq!(profile["status"], "disabled");
+    assert_eq!(allowance["decision"], "administrator-2026-12-25");
+    assert_eq!(allowance["javascriptProfile"], "javascript-wasi-v1");
+    for key in [
+        "scope",
+        "windowStart",
+        "windowEndExclusive",
+        "sourceBuilds",
+        "securityQualified",
+        "entryPoint",
+        "imports",
+    ] {
+        assert_eq!(allowance[key], javascript[key], "{key}");
+    }
+    let pins: toml::Value = toml::from_str(
+        &fs::read_to_string(contracts().join("../../worker/function-builder/java_versions.toml"))
+            .unwrap(),
+    )
+    .unwrap();
+    for (tool, pin) in pins.as_table().unwrap() {
+        for field in ["version", "sha256"] {
+            assert_eq!(
+                allowance["compiler"]["tools"][tool][field],
+                pin[field].as_str().unwrap()
+            );
+        }
+    }
+    for (field, bad) in [
+        ("scope", serde_json::json!("production")),
+        ("windowEndExclusive", serde_json::json!("2027-03-01")),
+        ("securityQualified", serde_json::json!(true)),
+        ("sourceBuilds", serde_json::json!(true)),
+        ("javascriptProfile", serde_json::json!("other")),
+        ("compiler", Value::Null),
+    ] {
+        let mut invalid = matrix.clone();
+        invalid["profiles"]["java"]["evidence"]["javaBuildAllowance"][field] = bad;
+        assert!(validate(&schema(), &invalid).is_err(), "{field}");
+    }
+    let mut invalid = matrix;
+    invalid["profiles"]["java"]["status"] = serde_json::json!("enabled");
     assert!(validate(&schema(), &invalid).is_err());
 }

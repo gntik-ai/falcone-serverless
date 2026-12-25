@@ -176,8 +176,8 @@ fn interfaces_ok(list: &[String], wit: &BTreeSet<String>) -> Result<(), String> 
 fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
-    // Revision 9 adds Go; the JavaScript qualification profile still describes revision 8.
-    assert_eq!(matrix["matrixVersion"], "9");
+    // Revisions 9 and 10 add Go and Java; the JavaScript qualification profile describes revision 8.
+    assert_eq!(matrix["matrixVersion"], "10");
     assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("8"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),

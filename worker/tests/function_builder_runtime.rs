@@ -56,7 +56,16 @@ fn builder_components() {
         .filter(|case| case["language"] == "go")
         .collect();
     if !go.is_empty() {
-        run_go_cases(&directory, &go);
+        run_repeated_cases(&directory, &go, "go", "goBuildAllowance");
+    }
+    let java: Vec<_> = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["language"] == "java")
+        .collect();
+    if !java.is_empty() {
+        run_repeated_cases(&directory, &java, "java", "javaBuildAllowance");
     }
 }
 
@@ -91,6 +100,7 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
             &matrix["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"]
         }
         Some("go") => &matrix["profiles"]["go"]["evidence"]["goBuildAllowance"],
+        Some("java") => &matrix["profiles"]["java"]["evidence"]["javaBuildAllowance"],
         Some(other) => panic!("unknown case language {other}"),
     };
     for import in &validated.imports {
@@ -119,10 +129,11 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
             .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_artifact-compile-child"))),
     )
     .unwrap();
-    // JavaScript components embed a SpiderMonkey engine and need a larger operator-test budget.
+    // JavaScript and Java components embed a SpiderMonkey engine and need a larger
+    // operator-test budget.
     let javascript = matches!(
         case.get("language").and_then(|value| value.as_str()),
-        Some("javascript" | "typescript")
+        Some("javascript" | "typescript" | "java")
     );
     let loaded = compiler
         .compile_declared(
@@ -145,17 +156,7 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
 }
 
 fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value) {
-    // The function world declares all eight interfaces even for a pure handler.
-    // These sample-only scopes admit those imports; bindings allow only captured log calls.
-    let context = Context {
-        grants: host::Grants {
-            prefixes: vec!["python-510/sample".into()],
-            hosts: vec!["python-510.invalid".into()],
-            topics: vec!["python-510-sample".into()],
-            targets: vec!["python-510-sample".into()],
-        },
-        ..Context::default()
-    };
+    let context = sample_context();
     let go = case["language"] == "go";
     if !go {
         assert_eq!(imports.len(), 8);
@@ -165,7 +166,12 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
     }
     let bindings = Arc::new(LoggingOnly::default());
     let mut host = Host::new(context, bindings.clone());
-    host.set_fuel(100_000_000);
+    // The Java manifest's budget: its start alone needs more than the others' 100,000,000.
+    host.set_fuel(if case["language"] == "java" {
+        220_000_000
+    } else {
+        100_000_000
+    });
     host.set_max_host_calls(if go { 1024 } else { 201 });
     host.set_until(Instant::now() + Duration::from_secs(30));
     let input = serde_json::to_vec(&case["input"]).unwrap();
@@ -188,26 +194,45 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
     );
 }
 
-// A single Go instance handles every input, including a request after error/panic/log overflow.
+// The function world declares all eight interfaces even for a pure handler.
+// These sample-only scopes admit those imports; bindings allow only captured log calls.
+fn sample_context() -> Context {
+    Context {
+        grants: host::Grants {
+            prefixes: vec!["python-510/sample".into()],
+            hosts: vec!["python-510.invalid".into()],
+            topics: vec!["python-510-sample".into()],
+            targets: vec!["python-510-sample".into()],
+        },
+        ..Context::default()
+    }
+}
+
+// A single Go or Java instance handles every input, including a request after error/panic/log overflow.
 // This also catches stale ABI result buffers and a log sink that was not reset between calls.
 #[derive(Debug, wasmtime::component::ComponentType, wasmtime::component::Lift)]
 #[component(variant)]
-enum GoHandlerError {
+enum HandlerError {
     #[component(name = "invalid-input")]
     InvalidInput(String),
     #[component(name = "failed")]
     Failed(String),
 }
 
-fn run_go_cases(directory: &std::path::Path, cases: &[&serde_json::Value]) {
+fn run_repeated_cases(
+    directory: &std::path::Path,
+    cases: &[&serde_json::Value],
+    language: &str,
+    allowance: &str,
+) {
     let bytes = fs::read(directory.join(cases[0]["component"].as_str().unwrap())).unwrap();
-    assert!(bytes.len() < 18 * 1024 * 1024);
+    assert!(bytes.len() <= 18 * 1024 * 1024);
     let validated = artifact::validate::validate(&bytes, bytes.len()).unwrap();
     let matrix: serde_json::Value = serde_json::from_str(include_str!(
         "../../docs/contracts/language-profile-matrix.json"
     ))
     .unwrap();
-    let allowance = &matrix["profiles"]["go"]["evidence"]["goBuildAllowance"];
+    let allowance = &matrix["profiles"][language]["evidence"][allowance];
     for import in validated.imports {
         assert!(
             allowance["imports"]
@@ -222,7 +247,7 @@ fn run_go_cases(directory: &std::path::Path, cases: &[&serde_json::Value]) {
     // All cases also run through compile_declared/execute with the manifest budgets.
     let engine = wasmtime::Engine::default();
     let logs = Arc::new(LoggingOnly::default());
-    let mut host = Host::new(Context::default(), logs.clone());
+    let mut host = Host::new(sample_context(), logs.clone());
     host.set_max_host_calls(1024);
     host.set_until(Instant::now() + Duration::from_secs(30));
     let (mut store, instance) = host::instantiate(&engine, bytes, host).unwrap();
@@ -233,7 +258,7 @@ fn run_go_cases(directory: &std::path::Path, cases: &[&serde_json::Value]) {
         .get_export(&mut store, Some(&interface), "handle")
         .unwrap();
     let call = instance
-        .get_typed_func::<(&[u8],), (Result<Vec<u8>, GoHandlerError>,)>(&mut store, handle)
+        .get_typed_func::<(&[u8],), (Result<Vec<u8>, HandlerError>,)>(&mut store, handle)
         .unwrap();
     for case in cases {
         logs.0.lock().unwrap().clear();
@@ -241,8 +266,8 @@ fn run_go_cases(directory: &std::path::Path, cases: &[&serde_json::Value]) {
         let (output,) = call.call(&mut store, (&input,)).unwrap();
         if let Some(expected) = case.get("error") {
             match output.unwrap_err() {
-                GoHandlerError::Failed(message) => assert_eq!(message, expected.as_str().unwrap()),
-                GoHandlerError::InvalidInput(message) => {
+                HandlerError::Failed(message) => assert_eq!(message, expected.as_str().unwrap()),
+                HandlerError::InvalidInput(message) => {
                     panic!("expected failed, got invalid-input: {message}")
                 }
             }

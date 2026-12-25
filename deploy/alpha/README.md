@@ -136,7 +136,7 @@ signature verification). This last code is the existing behavior, rather than
 
 ## Allowance and sizing evidence
 
-`allowance-pin.json` records administrator allowance **58165de8**, revision **9**,
+`allowance-pin.json` records administrator allowance **58165de8**, revision **10**,
 and the SHA-256 of the repository's exact owner matrix bytes. Rendering refuses
 missing pins, changed matrix bytes, absent allowance, any profile other than
 `python-wasi-v1`, missing/unknown/production installation scope, or alpha opt-out.

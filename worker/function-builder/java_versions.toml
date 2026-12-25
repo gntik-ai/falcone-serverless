@@ -1,0 +1,48 @@
+# Java beta tools (issue #532). Installed at image build and checked by SHA-256 before use.
+[jdk]
+name = "Temurin JDK"
+version = "21.0.13.1+2"
+source = "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz"
+sha256 = "bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e"
+
+[teavm_cli]
+name = "teavm-cli"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-cli/0.14.1/teavm-cli-0.14.1-all.jar"
+sha256 = "7677bf653e59a8b515dddaad760bc18c51b3ecc78bec3f98cf2e3314259c2e26"
+
+[teavm_classlib]
+name = "teavm-classlib"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-classlib/0.14.1/teavm-classlib-0.14.1.jar"
+sha256 = "e64a8688d379731ab3af2faea18baf2a42ffa83b2ec8a8dc9d99c9bdb1d03b37"
+
+[teavm_interop]
+name = "teavm-interop"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-interop/0.14.1/teavm-interop-0.14.1.jar"
+sha256 = "ba95d80349e3ba842f6f9cfc834184b0253dfc37f5cae110b7e48d73d2fa8892"
+
+[teavm_jso]
+name = "teavm-jso"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-jso/0.14.1/teavm-jso-0.14.1.jar"
+sha256 = "421b848c79d161c34e9f178d3d37b35e8efaadada487056c3fd3d4d3de1c172c"
+
+[teavm_jso_apis]
+name = "teavm-jso-apis"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-jso-apis/0.14.1/teavm-jso-apis-0.14.1.jar"
+sha256 = "171abaff01d9c029218df911470184ed8e30e6b511be6bb03381a924ec4a8c3c"
+
+[teavm_jso_impl]
+name = "teavm-jso-impl"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-jso-impl/0.14.1/teavm-jso-impl-0.14.1.jar"
+sha256 = "3cf0fabf3c1fbc1362c24d69c7016c31d5a24793e62ea1ffc8eaa3e8fd0d97b3"
+
+[teavm_platform]
+name = "teavm-platform"
+version = "0.14.1"
+source = "https://repo1.maven.org/maven2/org/teavm/teavm-platform/0.14.1/teavm-platform-0.14.1.jar"
+sha256 = "f03d22d0e144980e3d9e98b03ca171aeede260c4de4f1991cae27fa81a846c9e"
