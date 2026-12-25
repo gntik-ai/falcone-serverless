@@ -1,0 +1,21 @@
+;; No descriptors exist: every operation traps, with no host or memory access.
+;; Core ABI signatures from the pinned TinyGo WASI bindings.
+(module
+  (func (export "[method]descriptor.create-directory-at") (param i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.link-at") (param i32 i32 i32 i32 i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.open-at") (param i32 i32 i32 i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.read") (param i32 i64 i64 i32) unreachable)
+  (func (export "[method]descriptor.read-directory") (param i32 i32) unreachable)
+  (func (export "[method]descriptor.readlink-at") (param i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.remove-directory-at") (param i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.rename-at") (param i32 i32 i32 i32 i32 i32 i32) unreachable)
+  (func (export "[resource-drop]descriptor") (param i32) unreachable)
+  (func (export "[method]descriptor.stat") (param i32 i32) unreachable)
+  (func (export "[method]descriptor.stat-at") (param i32 i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.symlink-at") (param i32 i32 i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.sync-data") (param i32 i32) unreachable)
+  (func (export "[method]descriptor.unlink-file-at") (param i32 i32 i32 i32) unreachable)
+  (func (export "[method]descriptor.write") (param i32 i32 i32 i64 i32) unreachable)
+  (func (export "[method]directory-entry-stream.read-directory-entry") (param i32 i32) unreachable)
+  (func (export "[resource-drop]directory-entry-stream") (param i32) unreachable)
+)

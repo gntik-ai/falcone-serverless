@@ -37,7 +37,7 @@ def build(image, inputs, output, language='python'):
             kind=kind, metadata=metadata, **body)).encode())
     try:
         create('ConfigMap', {'binaryData': {name: base64.b64encode((inputs / name).read_bytes()).decode()
-                                          for name in ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts'}[language], 'request.json')}})
+                                          for name in ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go'}[language], 'request.json')}})
         create('NetworkPolicy', {'spec': {'podSelector': {'matchLabels': labels},
                                          'policyTypes': ['Ingress', 'Egress'], 'ingress': [], 'egress': []}})
         mounts = [{'name': name, 'mountPath': path, **({'readOnly': True} if name == 'input' else {})}

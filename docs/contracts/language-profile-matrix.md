@@ -423,3 +423,34 @@ Readers of the matrix revision were updated together: `deploy/alpha/render.py` a
 JavaScript qualification manifest and `worker/qualification/python/test_sample.py`, which
 now proves that removing the JavaScript allowance and restoring the revision gives exactly
 the revision 7 bytes.
+
+### Go non-production build allowance (revision 9, issue #531)
+
+`goBuildAllowance` records `decision` `administrator-2026-12-25`, `scope` non-production,
+`windowStart` 2026-12-23 and `windowEndExclusive` 2027-02-01. `profile` is go-wasi-v1,
+`languages` is [go], `engine` is TinyGo, `readiness` is pinned, and `entryPoint` is
+falcone:host/handler@0.2.0#handle. `sourceBuilds` and `securityQualified` remain false;
+Go's `status` remains disabled. This is build compatibility permission, not qualification.
+`imports` permits the eight explicit Falcone interfaces plus wasi:random/random@0.2.0.
+The Go qualification profile's allowedInterfaces and other qualification fields are unchanged.
+
+The `compiler` is a `kind` toolchain record: `tools` has `tinygo`, `go`, `wasm_tools`
+with `version` and `sha256` exactly from worker/src/qualification/go_versions.toml, plus
+`binaryen` with version 132.0.0 and `integrity` from the existing JavaScript npm lock file.
+`baseImage`, `architecture`, `recipeDigest` and `digest` follow the JavaScript compiler identity convention.
+Go's image-build check validates exactly these pins and recipe bytes, including the trusted
+TinyGo logging hooks, the separately digest-checked proxy archive transport and its
+byte-for-byte comparison with the qualification archive's bin/go, and the reusable
+synthetic system-interface stand-ins merged into Go's core module. The approved recipe
+uses neither compose nor wasi-virt and the builder refuses output unless exactly one core
+memory is defined. All eleven Go engine cases pass with the unchanged worker; see
+worker/function-builder/evidence/issue-531.json. `readiness: pinned` asserts identity only,
+not security qualification. It claims no measured image digest. Dates are unusable in this beta: there is no real
+clock. Builds are offline, standard-library only, with the existing compat_go refusal codes.
+
+Against immutable revision 8, only matrixVersion, Go's new allowance, JavaScript compiler
+recipeDigest and its enclosing digest change. Python's entry is unchanged. The revision test
+restores exactly those fields and compares the revision-8 hash. The shared Dockerfile is why
+JavaScript needs those two new digest values; its tools, window, limits and status do not change.
+Rollback publishes a new, higher owner revision without goBuildAllowance; old revisions remain
+immutable. Deployment remains separately pinned in falcone-charts.

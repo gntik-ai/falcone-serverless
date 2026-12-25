@@ -1,0 +1,7 @@
+# Image-install transport for the exact qualification Go version, not a module dependency.
+# install_go_tools also verifies the qualification archive and compares bin/go byte for byte.
+name = "Go toolchain proxy archive"
+version = "1.26.11"
+source = "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go1.26.11.linux-amd64.zip"
+sha256 = "e1edb778de0aa08c8e827f5a873b35a46afe680fb241482c531725b2355e470d"
+prefix = "golang.org/toolchain@v0.0.1-go1.26.11.linux-amd64/"

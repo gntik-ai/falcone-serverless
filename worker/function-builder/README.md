@@ -354,3 +354,104 @@ publication workflow; prototype staging runs do not establish that evidence.
 
 [Issue #525 staging evidence](evidence/issue-525.json) records the six corrected
 prototype builds and their passing restricted-pod worker runtime checks.
+
+## Go beta (issue #531, staging only)
+
+`build --language go --in /in --out /out` reads `source.go` and the same version-1
+`request.json`, with `language: "go"` and `entrypoint: "Main"` (also the default).
+The single source must be `package main` with `func Main(p T) (R, error)`.
+T and R can be any JSON type, including structs, lists, scalars and `any`.
+The generated generic wrapper removes top-level `__ow_` keys from JSON objects, decodes T,
+calls Main and encodes R. Nested keys are retained. Errors, invalid JSON,
+non-JSON results and recovered panics produce WIT `failed`, with a UTF-8 message of at
+most 2 KiB. Syntax and type errors use `SYNTAX_ERROR` and the source line; a missing or
+incompatible Main uses `ENTRYPOINT_NOT_FOUND`. Plain environment settings are unsupported.
+
+Only the standard library from the pinned Go installation is eligible. The builder's
+checker compiles the existing `compat_go` rules directly, with that standard-library
+catalogue instead of the qualification fixture's smaller catalogue. It keeps the same
+codes and source lines for cgo, process APIs, compiler directives, modules and reflection.
+It refuses cgo, unsafe, syscall, os/exec, net (including subpackages), plugin,
+go:generate and go:linkname, including import aliases. Escaped imports and other compiler
+directives (including `//export` aliases hidden after another comment) and bodyless functions are refused conservatively. No go.mod from a tenant is accepted, no generator
+runs, and no module is fetched. Compiler diagnostics returned to users are fixed messages
+and line numbers; arbitrary compiler output is never returned.
+The trusted parser reserves identifiers starting with `falcone` and refuses package-level
+shadowing of Go builtins, so tenant code cannot alter the generated adapter or its limits.
+Local builtin shadowing inside user functions is allowed.
+
+Tools come from `worker/src/qualification/go_versions.toml`: TinyGo 0.44.0, Go 1.26.11,
+wasm-tools 1.258.3. Archives are verified by SHA-256 before extraction at image build time.
+The Go installation comes from the proxy.golang.org toolchain ZIP, whose own SHA-256
+is pinned in `go-proxy.toml` and included in the recipe digest. At image installation,
+the installer also verifies the unchanged qualification go.dev archive and requires its
+`bin/go` to match the proxy's byte for byte. Both downloads must succeed; there is no
+unverified download fallback. The proxy ZIP hash measured in this sandbox is
+`e1edb778de0aa08c8e827f5a873b35a46afe680fb241482c531725b2355e470d`.
+The comparison with the go.dev archive has not run here: the sandbox's outbound proxy
+returns HTTP 407 for go.dev and dl.google.com. The locally provisioned pinned Go
+executable matches the proxy executable (SHA-256
+`95499375c24b610cdc9e3684cec920174ec4c4f3f66d35b4332107f0f7d3d27d`). Each source build sets GOTOOLCHAIN=local, GOPROXY=off,
+GOSUMDB=off, GOWORK=off, CGO_ENABLED=0, pinned tool paths and private scratch/cache paths.
+Its container has no network. No tenant native program is executed.
+
+The trusted TinyGo source has two anchored log hooks, installed by `install_go_tools.py`:
+its WASIp2 stream writer and builtin putchar call the generated wrapper's guest-local sink.
+These hooks capture fmt, log, os.Stdout, os.Stderr, print and println, including references
+captured during initialization. Initialization output is discarded. Every invocation resets
+the sink: 200 lines and 16 KiB, then one `Further log output omitted` marker; a final partial
+line is flushed. Only WIT `falcone:host/logging` leaves the guest. The wrapper and exact hook
+recipe are covered by the compiler identity. The pinned source anchors fail closed on drift.
+
+System startup uses the reusable core modules in `system-stubs/`. The raw world includes
+falcone:host/function and wasi:cli/imports@0.2.0. After TinyGo builds it, pinned wasm-tools
+unbundles the Go core module; Binaryen 132 (already integrity-pinned by the jco lock file)
+merges the stand-ins into that module. Environment, clocks, streams and preopens share
+Go's memory rather than allocating another memory. Empty environment/argument lists,
+no initial directory and no preopened directories keep ambient data inaccessible. Input
+streams are closed, and filesystem operations trap because no file handles can exist.
+Trusted compiler hooks route printed text through the bounded Function log sink.
+The clocks supply fixed wall time and synthetic monotonic progress only.
+**There is no real clock in a Go Function; dates are not usable in this beta.**
+
+The builder re-embeds the world and componentizes the merged module; Go does not use
+`compose` or wasi-virt. A binary-section guard rejects output unless exactly one core
+memory is defined. The final metadata gate accepts only allowance imports and the handler
+export; worker validation, runtime limits and ALLOWED_IMPORTS are unchanged. The allowance
+adds only WASI random to the eight Falcone interfaces; actual components need not import
+every allowed interface. Any unresolved system-interface import is refused.
+
+Revision 9 adds `goBuildAllowance`, decision `administrator-2026-12-25`, non-production
+only, the same window through 2027-02-01 exclusive. `sourceBuilds` and `securityQualified`
+remain false and Go stays disabled. Its compiler record is a toolchain identity, verified
+against the Go pins, integrity-pinned Binaryen, base, architecture and recipe during image
+build, then copied
+into each result. It makes no claim of a measured image digest or security qualification.
+Python is byte-for-byte unchanged; only JavaScript's recipeDigest and compiler digest change
+because the shared Dockerfile grows. Rollback publishes a higher owner revision without Go.
+Staging separately pins and deploys a merged builder image through falcone-charts.
+
+The image regression builds one Go component (json-transform.go) to keep within the existing
+time limit. The real-engine test runs every Go case through the supervised compiler, cache
+and `host::execute` with 100,000,000 fuel and 1,024 host calls. Its separate one-instance test
+invokes it twice, then tests errors, panics,
+UTF-8 message bounds, stdout/stderr/builtin prints, both log ceilings, and another successful
+request after those failures. Unit tests cover every static refusal and source-line diagnostics.
+The repeated-instance qualification helper does not set store fuel before initialization;
+its host-call limit is 1,024 across the entire sequence. Per-attempt fuel is enforced by
+the separate production execution path above, as approved by the administrator.
+The cluster backend uses the same cases under FS_TEST_CLUSTER=1 and the restricted shared
+namespace harness; the default run does not claim cluster qualification.
+
+The approved single-memory recipe passes all eleven Go runtime cases on Wasmtime 49.0.5,
+both through supervised compilation/cache/`host::execute` with the manifest budgets and in
+one reused instance. This includes json-transform twice, errors, panics (including nil),
+2 KiB UTF-8 failure messages, stdout/stderr/builtin printing, both log ceilings, and a
+successful request after failures and log overflow. The measured component is 573,162 bytes,
+with one core memory, and imports only falcone:host/cancellation@0.2.0,
+falcone:host/logging@0.2.0 and wasi:random/random@0.2.0.
+
+[evidence/issue-531.json](evidence/issue-531.json) records the local measurements and checks.
+Docker/image and cluster tests were not run in this review step, as directed by the
+administrator; the existing workflow runs the image and engine regression. These local
+results establish beta compatibility only, not production readiness or security qualification.

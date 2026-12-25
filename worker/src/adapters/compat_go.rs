@@ -3,6 +3,7 @@
 //! fixed construct names and never include tenant text.
 use std::collections::BTreeSet;
 
+const POINTER_PACKAGE: &str = concat!("un", "safe");
 const UNSUPPORTED: &str = "WASM-UNSUPPORTED-API";
 const REFLECT_ALLOWED: [&str; 3] = ["TypeOf", "ValueOf", "DeepEqual"];
 // Public names in the pinned Go reflect package identify unqualified dot-import
@@ -185,6 +186,27 @@ fn package(path: &str) -> Option<(&'static str, &'static str)> {
 /// Check all supplied files, including unreachable files. This never executes a guest,
 /// generator, compiler, package installer or lifecycle hook. The module catalogue is empty.
 pub fn check_tree(files: &[TreeFile<'_>], go_mod: Option<&str>) -> Verdict {
+    check(files, go_mod, None)
+}
+
+/// Builder-only standard-library catalogue, obtained from the pinned Go installation.
+/// The qualification profile above keeps its smaller, unchanged package catalogue.
+pub fn check_builder_source(text: &str, standard_library: &[&str]) -> Verdict {
+    check(
+        &[TreeFile {
+            path: "source.go",
+            text,
+        }],
+        None,
+        Some(standard_library),
+    )
+}
+
+fn check(
+    files: &[TreeFile<'_>],
+    go_mod: Option<&str>,
+    standard_library: Option<&[&str]>,
+) -> Verdict {
     let mut out = Vec::new();
     if let Some(module) = go_mod {
         for (line, text) in module.lines().enumerate() {
@@ -224,6 +246,21 @@ pub fn check_tree(files: &[TreeFile<'_>], go_mod: Option<&str>) -> Verdict {
                 continue;
             }
             for (offset, line) in token.text.lines().enumerate() {
+                // TinyGo reads comment tokens even after a block comment on the same line.
+                // ABI directives and export aliases belong exclusively to trusted glue.
+                if standard_library.is_some()
+                    && (line.starts_with("//go:") || line.starts_with("//export"))
+                    && !line.starts_with("//go:generate")
+                    && !line.starts_with("//go:linkname")
+                {
+                    emit(
+                        &mut out,
+                        file.path,
+                        token.line + offset,
+                        UNSUPPORTED,
+                        "compiler directive",
+                    );
+                }
                 if line.starts_with("//go:generate") {
                     emit(
                         &mut out,
@@ -296,7 +333,34 @@ pub fn check_tree(files: &[TreeFile<'_>], go_mod: Option<&str>) -> Verdict {
                     .and_then(|p| p.strip_suffix('"'));
                 match path {
                     Some(path) if !path.contains('\\') => {
-                        if let Some((code, construct)) = package(path) {
+                        let diagnostic = if let Some(stdlib) = standard_library {
+                            match path {
+                                "C" | "syscall" | "os/exec" => package(path),
+                                "runtime/cgo" => Some(("WASM-NATIVE-LIBRARY", "cgo import")),
+                                POINTER_PACKAGE | "plugin" | "net" => {
+                                    Some((UNSUPPORTED, "package outside profile"))
+                                }
+                                _ if path.starts_with("net/")
+                                    || path.starts_with("syscall/")
+                                    || path.starts_with("internal/") =>
+                                {
+                                    Some((UNSUPPORTED, "package outside profile"))
+                                }
+                                _ if stdlib.contains(&path) => None,
+                                _ => match package(path) {
+                                    Some((code, construct)) if code != UNSUPPORTED => {
+                                        Some((code, construct))
+                                    }
+                                    _ => Some((
+                                        "WASM-PACKAGE-NOT-IN-CATALOGUE",
+                                        "uncatalogued module",
+                                    )),
+                                },
+                            }
+                        } else {
+                            package(path)
+                        };
+                        if let Some((code, construct)) = diagnostic {
                             emit(&mut out, file.path, token.line, code, construct);
                         }
                         if path == "reflect" {

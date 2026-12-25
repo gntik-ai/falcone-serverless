@@ -20,6 +20,11 @@ RUN field() { sed -n "/^\[wasi_virt\]/,/^\[/s|^$1 = \"\(.*\)\"$|\1|p" /versions.
     && RUSTFLAGS='-C target-feature=+crt-static -C link-arg=-static-libstdc++ -C link-arg=-static-libgcc' \
        cargo install --locked --target x86_64-unknown-linux-gnu --path /src --root /out
 
+# The source checker reuses compat_go verbatim and has no crate dependencies.
+COPY worker/function-builder/check_go.rs /checker/function-builder/check_go.rs
+COPY worker/src/adapters/compat_go.rs /checker/src/adapters/compat_go.rs
+RUN rustc --edition=2024 -D warnings -O -C target-feature=+crt-static /checker/function-builder/check_go.rs -o /check-go
+
 FROM ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4
 LABEL org.opencontainers.image.title="falcone-function-builder (non-production beta)"
 USER 0:0
@@ -35,6 +40,18 @@ COPY --from=wasi-virt /libatomic.so.1 /opt/function-builder/js/lib/libatomic.so.
 RUN python /tmp/js-install/install_js_tools.py /opt/function-builder/javascript-versions.toml /opt/function-builder/js \
     && rm -rf /tmp/js-install /root/.npm
 COPY --from=wasi-virt /out/bin/wasi-virt /opt/function-builder/js/wasi-virt
+# Go pins are exactly the qualification pins, verified before extraction.
+COPY worker/src/qualification/go_versions.toml /opt/function-builder/go-versions.toml
+COPY worker/function-builder/install_go_tools.py worker/function-builder/go-proxy.toml /opt/function-builder/
+COPY worker/function-builder/install_js_tools.py /opt/function-builder/install_js_tools.py
+RUN python /opt/function-builder/install_go_tools.py /opt/function-builder/go-versions.toml /opt/function-builder/go
+COPY --from=wasi-virt /check-go /opt/function-builder/go/check-go
+COPY worker/function-builder/system-stubs /opt/function-builder/system-stubs
+RUN mkdir /opt/function-builder/go/system-stubs \
+    && for stub in /opt/function-builder/system-stubs/*.wat; do \
+         /opt/function-builder/go/wasm_tools/wasm-tools parse "$stub" -o "/opt/function-builder/go/system-stubs/$(basename "$stub" .wat).wasm" || exit 1; \
+       done
+COPY worker/function-builder/go_builder.py worker/function-builder/wrapper.go.in /opt/function-builder/
 COPY worker/src/adapters/javascript/wrapper.mjs /opt/function-builder/wrapper.mjs
 COPY worker/function-builder/builder.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs worker/function-builder/wrapper.py.in /opt/function-builder/
 COPY worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac worker/qualification/python/requirements.lock /opt/function-builder/
@@ -47,6 +64,17 @@ COPY worker/src/adapters/javascript/wrapper.mjs /tmp/recipe/worker/src/adapters/
 COPY worker/wit/host.wit /tmp/recipe/worker/wit/
 RUN python -I -B /tmp/recipe/worker/function-builder/toolchain.py /opt/function-builder/matrix.json /opt/function-builder/javascript-versions.toml /tmp/recipe \
     && rm -rf /tmp/recipe
+# Go's recipe includes its source checker, wrapper, stubs and metadata gate.
+COPY worker/function-builder/builder.py worker/function-builder/check_go.rs worker/function-builder/go_builder.py worker/function-builder/install_go_tools.py worker/function-builder/wrapper.go.in /tmp/go-recipe/worker/function-builder/
+COPY worker/function-builder/Dockerfile worker/function-builder/install_js_tools.py worker/function-builder/go-proxy.toml /tmp/go-recipe/worker/function-builder/
+COPY worker/function-builder/system-stubs/environment.wat worker/function-builder/system-stubs/filesystem.wat worker/function-builder/system-stubs/monotonic-clock.wat worker/function-builder/system-stubs/preopens.wat worker/function-builder/system-stubs/stderr.wat worker/function-builder/system-stubs/stdin.wat worker/function-builder/system-stubs/stdout.wat worker/function-builder/system-stubs/streams.wat worker/function-builder/system-stubs/wall-clock.wat /tmp/go-recipe/worker/function-builder/system-stubs/
+COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/go-recipe/worker/function-builder/js-tools/
+COPY worker/qualification/javascript/versions.toml /tmp/go-recipe/worker/qualification/javascript/
+COPY worker/src/adapters/compat_go.rs /tmp/go-recipe/worker/src/adapters/
+COPY worker/wit/host.wit /tmp/go-recipe/worker/wit/
+COPY worker/qualification/python/component_metadata.py /tmp/go-recipe/worker/qualification/python/
+RUN python -I -B /opt/function-builder/go_builder.py /opt/function-builder/matrix.json /opt/function-builder/go-versions.toml /tmp/go-recipe \
+    && rm -rf /tmp/go-recipe
 RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["javascript"]; allowance=profile["evidence"]["javascriptBuildAllowance"]; assert profile["status"] == "disabled" and allowance["sourceBuilds"] is False and allowance["securityQualified"] is False and allowance["scope"] == "non-production"; p.joinpath("owner-javascript.json").write_text(json.dumps(profile))'
 RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["python"]; allowance=profile["evidence"]["januaryAlphaAllowance"]; assert allowance["compiler"]["image"] == "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4"; assert allowance["sourceBuilds"] is False and allowance["securityQualified"] is False; p.joinpath("owner.json").write_text(json.dumps(profile)); p.joinpath("matrix.json").unlink()'
 ENV PYTHONDONTWRITEBYTECODE=1

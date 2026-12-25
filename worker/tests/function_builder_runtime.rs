@@ -49,6 +49,15 @@ fn builder_components() {
     for case in cases.as_array().unwrap() {
         run_case(&directory, case, &mut compiled);
     }
+    let go: Vec<_> = cases
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|case| case["language"] == "go")
+        .collect();
+    if !go.is_empty() {
+        run_go_cases(&directory, &go);
+    }
 }
 
 type Compiled = (Vec<String>, cache::Loaded, Scratch);
@@ -81,6 +90,7 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
         Some("javascript" | "typescript") => {
             &matrix["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"]
         }
+        Some("go") => &matrix["profiles"]["go"]["evidence"]["goBuildAllowance"],
         Some(other) => panic!("unknown case language {other}"),
     };
     for import in &validated.imports {
@@ -146,14 +156,17 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
         },
         ..Context::default()
     };
-    assert_eq!(imports.len(), 8);
+    let go = case["language"] == "go";
+    if !go {
+        assert_eq!(imports.len(), 8);
+    }
     for import in imports {
         assert!(host::import_allowed(import, &context.grants));
     }
     let bindings = Arc::new(LoggingOnly::default());
     let mut host = Host::new(context, bindings.clone());
     host.set_fuel(100_000_000);
-    host.set_max_host_calls(201);
+    host.set_max_host_calls(if go { 1024 } else { 201 });
     host.set_until(Instant::now() + Duration::from_secs(30));
     let input = serde_json::to_vec(&case["input"]).unwrap();
     let outcome = host::execute(loaded, host, &input);
@@ -173,4 +186,75 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
         serde_json::to_value(&*logs).unwrap(),
         case.get("logs").cloned().unwrap_or(serde_json::json!([]))
     );
+}
+
+// A single Go instance handles every input, including a request after error/panic/log overflow.
+// This also catches stale ABI result buffers and a log sink that was not reset between calls.
+#[derive(Debug, wasmtime::component::ComponentType, wasmtime::component::Lift)]
+#[component(variant)]
+enum GoHandlerError {
+    #[component(name = "invalid-input")]
+    InvalidInput(String),
+    #[component(name = "failed")]
+    Failed(String),
+}
+
+fn run_go_cases(directory: &std::path::Path, cases: &[&serde_json::Value]) {
+    let bytes = fs::read(directory.join(cases[0]["component"].as_str().unwrap())).unwrap();
+    assert!(bytes.len() < 18 * 1024 * 1024);
+    let validated = artifact::validate::validate(&bytes, bytes.len()).unwrap();
+    let matrix: serde_json::Value = serde_json::from_str(include_str!(
+        "../../docs/contracts/language-profile-matrix.json"
+    ))
+    .unwrap();
+    let allowance = &matrix["profiles"]["go"]["evidence"]["goBuildAllowance"];
+    for import in validated.imports {
+        assert!(
+            allowance["imports"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|name| name == &import)
+        );
+    }
+    // Trusted test fixture only, compiled from validated raw component bytes, never native input.
+    // No fuel limit here: the qualification API cannot seed store fuel before initialization.
+    // All cases also run through compile_declared/execute with the manifest budgets.
+    let engine = wasmtime::Engine::default();
+    let logs = Arc::new(LoggingOnly::default());
+    let mut host = Host::new(Context::default(), logs.clone());
+    host.set_max_host_calls(1024);
+    host.set_until(Instant::now() + Duration::from_secs(30));
+    let (mut store, instance) = host::instantiate(&engine, bytes, host).unwrap();
+    let (_, interface) = instance
+        .get_export(&mut store, None, artifact::validate::HANDLER_EXPORT)
+        .unwrap();
+    let (_, handle) = instance
+        .get_export(&mut store, Some(&interface), "handle")
+        .unwrap();
+    let call = instance
+        .get_typed_func::<(&[u8],), (Result<Vec<u8>, GoHandlerError>,)>(&mut store, handle)
+        .unwrap();
+    for case in cases {
+        logs.0.lock().unwrap().clear();
+        let input = serde_json::to_vec(&case["input"]).unwrap();
+        let (output,) = call.call(&mut store, (&input,)).unwrap();
+        if let Some(expected) = case.get("error") {
+            match output.unwrap_err() {
+                GoHandlerError::Failed(message) => assert_eq!(message, expected.as_str().unwrap()),
+                GoHandlerError::InvalidInput(message) => {
+                    panic!("expected failed, got invalid-input: {message}")
+                }
+            }
+        } else {
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&output.unwrap()).unwrap(),
+                case["expected"]
+            );
+        }
+        assert_eq!(
+            serde_json::to_value(&*logs.0.lock().unwrap()).unwrap(),
+            case["logs"]
+        );
+    }
 }

@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:falcone:contracts:language-profile-matrix:8",
-  "title": "ctr-language-profile-matrix v8",
+  "$id": "urn:falcone:contracts:language-profile-matrix:9",
+  "title": "ctr-language-profile-matrix v9",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -204,6 +204,9 @@
             },
             "javascriptBuildAllowance": {
               "$ref": "#/$defs/javascriptBuildAllowance"
+            },
+            "goBuildAllowance": {
+              "$ref": "#/$defs/goBuildAllowance"
             }
           }
         },
@@ -653,6 +656,49 @@
               }
             }
           }
+        },
+        {
+          "description": "go-only-build-allowance",
+          "if": {
+            "properties": {
+              "evidence": {
+                "required": [
+                  "goBuildAllowance"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "id": {
+                "const": "go-wasi-v1"
+              },
+              "status": {
+                "const": "disabled"
+              },
+              "toolchainVersion": {
+                "const": "0.44.0"
+              },
+              "wasiVersion": {
+                "const": "0.2.0"
+              },
+              "allowedInterfaces": {
+                "const": [
+                  "falcone:host/storage@0.2.0",
+                  "falcone:host/http@0.2.0",
+                  "falcone:host/events@0.2.0",
+                  "falcone:host/workflows@0.2.0",
+                  "falcone:host/logging@0.2.0",
+                  "falcone:host/cancellation@0.2.0",
+                  "falcone:host/progress@0.2.0",
+                  "falcone:host/invocation-context@0.2.0"
+                ]
+              },
+              "wasmtimeVersion": {
+                "const": "49.0.5"
+              }
+            }
+          }
         }
       ]
     },
@@ -1050,6 +1096,185 @@
                 },
                 "sha256": {
                   "const": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"
+                }
+              }
+            }
+          }
+        },
+        "baseImage": {
+          "const": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4"
+        },
+        "architecture": {
+          "const": "linux/amd64"
+        },
+        "recipeDigest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        }
+      }
+    },
+    "goBuildAllowance": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "decision",
+        "scope",
+        "windowStart",
+        "windowEndExclusive",
+        "securityQualified",
+        "sourceBuilds",
+        "readiness",
+        "profile",
+        "languages",
+        "engine",
+        "entryPoint",
+        "imports",
+        "compiler"
+      ],
+      "properties": {
+        "decision": {
+          "const": "administrator-2026-12-25"
+        },
+        "scope": {
+          "const": "non-production"
+        },
+        "windowStart": {
+          "const": "2026-12-23"
+        },
+        "windowEndExclusive": {
+          "const": "2027-02-01"
+        },
+        "securityQualified": {
+          "const": false
+        },
+        "sourceBuilds": {
+          "const": false
+        },
+        "profile": {
+          "const": "go-wasi-v1"
+        },
+        "languages": {
+          "const": [
+            "go"
+          ]
+        },
+        "engine": {
+          "const": "TinyGo"
+        },
+        "entryPoint": {
+          "const": "falcone:host/handler@0.2.0#handle"
+        },
+        "imports": {
+          "const": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0",
+            "wasi:random/random@0.2.0"
+          ]
+        },
+        "readiness": {
+          "const": "pinned"
+        },
+        "compiler": {
+          "$ref": "#/$defs/goToolchainIdentity"
+        }
+      }
+    },
+    "goToolchainIdentity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "tools",
+        "baseImage",
+        "architecture",
+        "recipeDigest",
+        "digest"
+      ],
+      "properties": {
+        "kind": {
+          "const": "toolchain"
+        },
+        "tools": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "tinygo",
+            "go",
+            "wasm_tools",
+            "binaryen"
+          ],
+          "properties": {
+            "tinygo": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "0.44.0"
+                },
+                "sha256": {
+                  "const": "ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9"
+                }
+              }
+            },
+            "go": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "1.26.11"
+                },
+                "sha256": {
+                  "const": "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec"
+                }
+              }
+            },
+            "wasm_tools": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "sha256"
+              ],
+              "properties": {
+                "version": {
+                  "const": "1.258.3"
+                },
+                "sha256": {
+                  "const": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d"
+                }
+              }
+            },
+            "binaryen": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "version",
+                "integrity"
+              ],
+              "properties": {
+                "version": {
+                  "const": "132.0.0"
+                },
+                "integrity": {
+                  "const": "sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg=="
                 }
               }
             }
