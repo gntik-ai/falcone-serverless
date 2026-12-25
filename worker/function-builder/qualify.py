@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -21,7 +22,7 @@ def qualify(image, destination, backend="docker"):
             return
     destination.mkdir(parents=True, exist_ok=True)
     cases = []
-    def build(source, name, expected_code=None, entrypoint='main', digest_override=None, environment=None):
+    def build(source, name, expected_code=None, entrypoint='main', digest_override=None, environment=None, language='python'):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             root.chmod(0o755)
@@ -29,12 +30,12 @@ def qualify(image, destination, backend="docker"):
             inputs.mkdir(mode=0o755)
             output.mkdir(mode=0o777)
             output.chmod(0o777)
-            inputs.joinpath('source.py').write_bytes(source)
-            inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language='python',
+            inputs.joinpath({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts'}[language]).write_bytes(source)
+            inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language=language,
                 environment=environment or {}, entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
             if backend == 'cluster':
                 import cluster_backend
-                cluster_backend.build(image, inputs, output)
+                cluster_backend.build(image, inputs, output, language)
             else:
                 subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
                                 '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
@@ -42,7 +43,7 @@ def qualify(image, destination, backend="docker"):
                                 '--tmpfs', '/tmp:rw,mode=1777,size=768m',
                                 '--tmpfs', '/work:rw,mode=1777,size=2g',
                                 '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', image,
-                                'build', '--language', 'python', '--in', '/in', '--out', '/out'],
+                                'build', '--language', language, '--in', '/in', '--out', '/out'],
                                check=True, timeout=330)
             result = json.loads(output.joinpath('result.json').read_text())
             destination.joinpath(name + '.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -89,6 +90,54 @@ def qualify(image, destination, backend="docker"):
         if name != 'log-success':
             expected_logs.append('Further log output omitted')
         cases.append(dict(component=name + '.wasm', input={}, expected=42, logs=expected_logs))
+    # JavaScript and TypeScript (issue #524): same image, request and result protocol.
+    examples = ROOT / 'worker/function-builder/examples'
+    order = {'items': [{'name': 'widget', 'price': 3, 'quantity': 4}, {'name': 'gadget', 'price': 5, 'quantity': 2}]}
+    transformed = {'count': 2, 'total': 22, 'names': ['GADGET', 'WIDGET']}
+    started = time.monotonic()
+    first = build((examples / 'json-transform.js').read_bytes(), 'js-json-transform', language='javascript')
+    cold = time.monotonic() - started
+    started = time.monotonic()
+    second = build((examples / 'json-transform.js').read_bytes(), 'js-json-transform-repeat', language='javascript')
+    warm = time.monotonic() - started
+    # The image's build record carries the owner matrix's toolchain identity.
+    owner = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
+    allowance = owner['profiles']['javascript']['evidence']['javascriptBuildAllowance']
+    assert first['build']['compiler'] == allowance['compiler']
+    destination.joinpath('repeatability-javascript.json').write_text(json.dumps(dict(
+        first=first['artifactDigest'], second=second['artifactDigest'],
+        identical=first['artifactDigest'] == second['artifactDigest'])) + '\n')
+    destination.joinpath('timing-javascript.json').write_text(json.dumps(dict(
+        componentSize=first['componentSize'], coldSeconds=round(cold, 1), warmSeconds=round(warm, 1),
+        note='whole container run (start, build, result); cold = first build of the process, warm = same source again')) + '\n')
+    cases.append(dict(language='javascript', component='js-json-transform.wasm', input=order, expected=transformed,
+                      logs=['items 2']))
+    build((examples / 'json-transform.ts').read_bytes(), 'ts-json-transform', language='typescript')
+    cases.append(dict(language='typescript', component='ts-json-transform.wasm', input=order, expected=transformed,
+                      logs=['items 2']))
+    js_plain = (b'export async function main(params) {\n console.log("invoking");\n console.info("info", {a: 1});\n'
+             b' console.warn("warn");\n console.error("error", undefined);\n await null;\n'
+             b' return {value: params.value + 1, params};\n}\n')
+    build(js_plain, 'js-main', language='javascript')
+    cases.append(dict(language='javascript', component='js-main.wasm',
+                      input={'value': 2, '__ow_path': '/', '__ow_body': 'ignore'},
+                      expected={'value': 3, 'params': {'value': 2}},
+                      logs=['invoking', 'info {"a":1}', 'warn', 'error undefined']))
+    # Console methods captured while the module initializes still write the invocation's lines.
+    build((examples / 'captured-console.js').read_bytes(), 'js-captured-console', language='javascript')
+    cases.append(dict(language='javascript', component='js-captured-console.wasm', input={}, expected=1,
+                      logs=['log', 'info', 'warn', 'error', 'debug', 'global']))
+    build((examples / 'behaviors.ts').read_bytes(), 'ts-behaviors', language='typescript')
+    for params, outcome in [
+            ({'mode': 'echo', 'n': 1}, dict(expected={'mode': 'echo', 'n': 1}, logs=[])),
+            ({'mode': 'error'}, dict(error='RangeError: bad input', logs=['before error'])),
+            ({'mode': 'long-error'}, dict(error='Error: ' + '\u00e9' * 1020, logs=[])),
+            ({'mode': 'object-error'}, dict(error='Custom: thrown object', logs=[])),
+            ({'mode': 'text-error'}, dict(error='plain text', logs=[])),
+            ({'mode': 'no-result'}, dict(error='Error: invalid handler result', logs=[])),
+            ({'mode': 'log-lines'}, dict(expected=1, logs=['y'] * 200 + ['Further log output omitted'])),
+            ({'mode': 'log-bytes'}, dict(expected=2, logs=['\u00e9' * 8192, 'Further log output omitted']))]:
+        cases.append(dict(language='typescript', component='ts-behaviors.wasm', input=params, **outcome))
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')
@@ -104,6 +153,38 @@ def qualify(image, destination, backend="docker"):
             ('write', 'open("/out/component.wasm","wb").write(b"forged")'),
             ('source-write', 'open("/0/source.py","w").write("def main(p): return 42")')]:
         build((prefix + '\ndef main(p): return p\n').encode(), name, 'BUILD_FAILED')
+    # JavaScript and TypeScript mistakes a user can really make.
+    js = 'javascript'
+    build(b'export function main(p) { return p; }', 'js-digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64,
+          language=js)
+    result = build(b'export function main(p) {\n  return (;\n}\n', 'js-syntax', 'SYNTAX_ERROR', language=js)
+    assert result['line'] == 2
+    result = build(b'export function main(p: number): number {\n  const x: = 1;\n  return x;\n}\n', 'ts-syntax',
+                   'SYNTAX_ERROR', language='typescript')
+    assert result['line'] == 2
+    build(b'export function other(p) { return p; }', 'js-entrypoint', 'ENTRYPOINT_NOT_FOUND', language=js)
+    build(b'export function other(p) { return p; }', 'js-entrypoint-name', 'ENTRYPOINT_NOT_FOUND', entrypoint='run', language=js)
+    for name, source, module in [
+            ('js-import-node', b'import { readFileSync } from "node:fs";\nexport function main(p) { return readFileSync; }', 'node:fs'),
+            ('js-import-package', b'import _ from "lodash";\nexport function main(p) { return _; }', 'lodash'),
+            ('js-import-dynamic', b'export async function main(p) { return await import("node:os"); }', 'node:os')]:
+        result = build(source, name, 'IMPORT_NOT_AVAILABLE', language=js)
+        assert module in result['message'], (name, result)
+    result = build(b'import _ from "lodash";\nexport function main(p: number) { return p; }', 'ts-import-package',
+                   'IMPORT_NOT_AVAILABLE', language='typescript')
+    assert 'lodash' in result['message']
+    for name, body in [('js-eval', 'return eval("1 + 1");'), ('js-new-function', 'return new Function("return 1")();'),
+                       ('js-require', 'return require("fs");'),
+                       ('js-template-function', 'return `${new Function("return 1")()}`;'),
+                       ('js-global-eval', 'return globalThis.eval(p.code);')]:
+        build(('export function main(p) { ' + body + ' }').encode(), name, 'WASM-UNSUPPORTED-API', language=js)
+    build(b'export async function main(p) { return await import(p.module); }', 'js-import-computed',
+          'IMPORT_NOT_AVAILABLE', language=js)
+    # 8 MiB created while the module initializes is part of the component's snapshot.
+    large = b'const blob = new Uint8Array(8 * 1024 * 1024).map((_, i) => i * 31);\nexport function main() { return blob[1]; }\n'
+    build(large, 'js-large', 'COMPONENT_TOO_LARGE', language=js)
+    build(large, 'ts-large', 'COMPONENT_TOO_LARGE', language='typescript')
+    build(b'throw new Error("import-time failure");\nexport function main(p) { return p; }', 'js-failed', 'BUILD_FAILED', language=js)
     build(b'while True: pass\ndef main(p): return p', 'timeout', 'BUILD_TIMEOUT')
 
 

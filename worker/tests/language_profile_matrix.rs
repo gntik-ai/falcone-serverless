@@ -1,5 +1,6 @@
 //! Published contract only: no runtime loader, qualification or enablement.
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeSet,
     fs,
@@ -259,6 +260,7 @@ fn language_profile_matrix_documentation_contract() {
             .remove("toolchainPins");
     }
     matrix["profiles"]["python"]["evidence"] = serde_json::json!({});
+    matrix["profiles"]["javascript"]["evidence"] = serde_json::json!({});
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contracts");
     validate_document(&matrix, &fixtures.join("language-profile-matrix-valid.md")).unwrap();
     for (category, items) in [
@@ -304,7 +306,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "7", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "8", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -329,6 +331,14 @@ fn language_profile_matrix_json_contract() {
                 profile["testedExamples"],
                 serde_json::json!(["json-transform"])
             );
+        } else if *language == "javascript" {
+            let evidence = profile["evidence"].as_object().unwrap();
+            assert_eq!(evidence.len(), 1, "allowance is not qualification");
+            let allowance = &evidence["javascriptBuildAllowance"];
+            // The matrix is built into the builder image, so the compiler identity is the
+            // toolchain, not that image's digest.
+            assert_eq!(allowance["readiness"], "pinned");
+            assert_eq!(allowance["compiler"]["kind"], "toolchain");
         } else {
             assert_eq!(
                 profile["evidence"],
@@ -548,7 +558,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "7" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "8" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -777,4 +787,161 @@ fn january_compiler_record_requires_every_measured_pin() {
         invalid[field] = bad;
         assert!(!validator.is_valid(&invalid), "{field}");
     }
+}
+
+/// The recipe digest and the digest over the whole list, computed as `toolchain.py` does. The
+/// image build runs that script; this keeps the record honest in changes that build no image.
+fn assert_toolchain_identity(compiler: &Value) {
+    let repository = contracts().join("../..");
+    let sha = |bytes: &[u8]| format!("{:x}", Sha256::digest(bytes));
+    let read = |path: &str| fs::read(repository.join(path)).unwrap();
+    let dockerfile = String::from_utf8(read("worker/function-builder/Dockerfile")).unwrap();
+    let base = dockerfile
+        .lines()
+        .filter_map(|line| line.strip_prefix("FROM "))
+        .next_back()
+        .unwrap();
+    assert_eq!(compiler["baseImage"], base);
+    assert_eq!(compiler["architecture"], "linux/amd64");
+    let recipe: String = [
+        "worker/function-builder/Dockerfile",
+        "worker/function-builder/check_source.mjs",
+        "worker/function-builder/install_js_tools.py",
+        "worker/function-builder/install_tools.py",
+        "worker/function-builder/js-tools/package-lock.json",
+        "worker/function-builder/js-tools/package.json",
+        "worker/function-builder/js_builder.py",
+        "worker/function-builder/toolchain.py",
+        "worker/src/adapters/javascript/wrapper.mjs",
+        "worker/wit/host.wit",
+    ]
+    .iter()
+    .map(|path| format!("{}  {path}\n", sha(&read(path))))
+    .collect();
+    assert_eq!(
+        compiler["recipeDigest"],
+        format!("sha256:{}", sha(recipe.as_bytes())),
+        "stale recipeDigest: publish a new matrix revision (worker/function-builder/README.md)"
+    );
+    let mut list: std::collections::BTreeMap<&str, Value> = compiler
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.clone()))
+        .collect();
+    let digest = list.remove("digest").unwrap();
+    let canonical = serde_json::to_string(&list).unwrap();
+    assert_eq!(digest, format!("sha256:{}", sha(canonical.as_bytes())));
+}
+
+#[test]
+fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let javascript = &matrix["profiles"]["javascript"];
+    let allowance = &javascript["evidence"]["javascriptBuildAllowance"];
+    // Same kind as Python's: non-production, the same window, the same imports and entry point.
+    let python = &matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"];
+    for field in [
+        "scope",
+        "windowStart",
+        "windowEndExclusive",
+        "entryPoint",
+        "imports",
+    ] {
+        assert_eq!(allowance[field], python[field], "{field}");
+    }
+    assert_eq!(allowance["sourceBuilds"], false);
+    assert_eq!(allowance["securityQualified"], false);
+    assert_eq!(javascript["status"], "disabled", "disabled for production");
+    assert_eq!(
+        allowance["languages"],
+        serde_json::json!(["javascript", "typescript"])
+    );
+    assert_eq!(allowance["imports"], javascript["allowedInterfaces"]);
+    // The tool pins are copied exactly from versions.toml.
+    let compiler = &allowance["compiler"];
+    let versions: toml::Value = toml::from_str(
+        &fs::read_to_string(
+            contracts().join("../../worker/qualification/javascript/versions.toml"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    for (key, table, fields) in [
+        ("jco", "jco", &["version", "sha256"][..]),
+        ("componentizeJs", "componentize_js", &["version", "sha256"]),
+        ("wasiVirt", "wasi_virt", &["version", "rev", "sha256"]),
+        ("node", "node", &["version", "sha256"]),
+        ("esbuild", "esbuild", &["version", "sha256"]),
+        ("libatomic", "libatomic", &["version", "sha256"]),
+    ] {
+        for field in fields {
+            assert_eq!(
+                compiler["tools"][key][field],
+                versions[table][field].as_str().unwrap(),
+                "{key} {field}"
+            );
+        }
+    }
+    assert_toolchain_identity(compiler);
+    // Both copies are byte-identical.
+    assert_eq!(
+        fs::read(contracts().join("language-profile-matrix.json")).unwrap(),
+        fs::read(contracts().join("../../worker/src/adapters/language-profile-matrix.json"))
+            .unwrap()
+    );
+    let schema = schema();
+    let mut production = matrix.clone();
+    production["profiles"]["javascript"]["status"] = serde_json::json!("enabled");
+    assert!(
+        validate(&schema, &production).is_err(),
+        "enabled needs qualification evidence"
+    );
+    for (field, bad) in [
+        ("scope", serde_json::json!("production")),
+        ("sourceBuilds", serde_json::json!(true)),
+        ("securityQualified", serde_json::json!(true)),
+        ("windowStart", serde_json::json!("2026-12-22")),
+        ("windowEndExclusive", serde_json::json!("2027-03-01")),
+        ("readiness", serde_json::json!("pending-publication")),
+        ("compiler", Value::Null),
+        ("languages", serde_json::json!(["javascript"])),
+        (
+            "entryPoint",
+            serde_json::json!("falcone:host/other@0.2.0#handle"),
+        ),
+        ("imports", serde_json::json!(["wasi:cli/environment@0.2.0"])),
+    ] {
+        let mut invalid = matrix.clone();
+        invalid["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"][field] = bad;
+        assert!(validate(&schema, &invalid).is_err(), "{field}");
+    }
+    for tool in [
+        "jco",
+        "componentizeJs",
+        "wasiVirt",
+        "node",
+        "esbuild",
+        "libatomic",
+    ] {
+        let mut changed = matrix.clone();
+        changed["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"]["compiler"]["tools"]
+            [tool]["sha256"] = serde_json::json!("0".repeat(64));
+        assert!(validate(&schema, &changed).is_err(), "unpinned {tool}");
+    }
+    // An image digest, the builder's own included, is not this identity.
+    let mut image = matrix.clone();
+    image["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"]["compiler"] = serde_json::json!({
+        "image": format!("ghcr.io/gntik-ai/falcone-function-builder@sha256:{}", "a".repeat(64)),
+        "architecture": "linux/amd64", "recipeCommit": "d".repeat(40),
+        "evidenceKind": "non-production-compatibility-only"
+    });
+    assert!(validate(&schema, &image).is_err());
+    // Python's allowance is unchanged by the JavaScript one.
+    assert!(
+        matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["compiler"]["componentDigest"]
+            .as_str()
+            .unwrap()
+            .starts_with("sha256:f63d6873")
+    );
 }

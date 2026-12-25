@@ -355,3 +355,71 @@ verify these three hashes on main before the administrator requests the separate
 Falcone revision 7 import. This checkout does not claim post-merge verification.
 Rollback publishes revision 8 with the administrator's chosen start, or disables
 the alpha switch; no revision number is reused.
+
+### Revision 8: JavaScript and TypeScript build allowance (#524, R3)
+
+The administrator's 24 December 2026 decision approves a beta, non-production only,
+for falcone-staging, finished by 31 December: the builder image `falcone-function-builder`
+also builds JavaScript and TypeScript Functions. General source builds and production
+stay off. Against revision 7 at `2b760b3`, the only owner changes are `matrixVersion` and a
+new `javascriptBuildAllowance` under JavaScript `evidence`; Python's allowance, every
+qualification field and the JavaScript `status` (`disabled`) are unchanged. The schema
+advances its `$id` and title and adds the `javascriptBuildAllowance` definition and a rule
+that fixes the profile identity, status and interfaces whenever it is present.
+
+`javascriptBuildAllowance` is of the same kind as Python's `januaryAlphaAllowance` and is
+likewise not one of the four qualification records. `decision` is
+`administrator-2026-12-24-issue-524`, `scope` is `non-production`, and the window is the
+Python window (`windowStart` 2026-12-23, `windowEndExclusive` 2027-02-01).
+`securityQualified` and `sourceBuilds` are false. `profile` is `javascript-wasi-v1`;
+`languages` are `javascript` and `typescript`; `engine` is `StarlingMonkey`.
+`entryPoint` is `falcone:host/handler@0.2.0#handle` and `imports` equal the published
+`allowedInterfaces`: no WASI import is approved. The builder runs `jco componentize` with
+`--disable all`. Only if that raw component still declares a `wasi:` import does it then run
+`wasi-virt` with its default encapsulation and no `--allow-*` option; the pinned revision has
+no `--deny-all` flag. In both cases the final component must then pass the same check as for
+Python: its imports are exactly this list and its only export is the handler.
+
+The matrix is built into the builder image, so it cannot hold that image's own digest. By
+the administrator's correction of issue #524's acceptance criterion 5, the JavaScript
+compiler identity is the **toolchain**, and it **replaces the compiler image digest of that
+criterion**. The builder image's own digest is pinned and recorded by Falcone, not here.
+
+`readiness` is `pinned` and `compiler` is a record with:
+
+- `kind`: `toolchain`.
+- `tools`: exactly the pins of `worker/qualification/javascript/versions.toml`: `jco`,
+  `componentizeJs`, `node` and `esbuild` each with `version` and `sha256`, and `wasiVirt`
+  with `version`, `rev` and the `sha256` of that revision's source archive (built with
+  `--locked`). esbuild only removes TypeScript types: **it does not type-check**, so a type
+  error is not a build failure. `libatomic` has the `version` and `sha256` of the one shared
+  library Node.js needs and the base image lacks; it is copied from the digest-pinned Rust
+  stage, and only Node.js processes load it.
+- `baseImage`: the digest-pinned base of the builder image, and `architecture` `linux/amd64`.
+- `recipeDigest`: SHA-256 of the `sha256sum` listing (one `<hex>  <path>` line per file) of
+  the files in `RECIPE` of `worker/function-builder/toolchain.py`: the Dockerfile, the two
+  tool installers, that script, the JavaScript builder and source check, the npm manifest and
+  lock file, the adapter wrapper and `host.wit`. The shared `builder.py` and
+  `component_metadata.py` are not in the list.
+- `digest`: SHA-256 of the canonical JSON (sorted keys, no whitespace) of the record without
+  `digest`.
+
+The image build runs `toolchain.py`, which fails if any field differs from `versions.toml`,
+the Dockerfile or the recipe files; `worker/tests/language_profile_matrix.rs` checks the same.
+The build record of every JavaScript or TypeScript build carries this record as `compiler`.
+A change to a pinned tool, the base image or a recipe file needs a new owner revision.
+
+Both owner copies (`docs/contracts/language-profile-matrix.json` and
+`worker/src/adapters/language-profile-matrix.json`) are byte-identical. Nothing in Falcone
+or the charts uses the allowance yet. Rollback is a revert of this revision and use of the
+previous builder image digest.
+
+Owner and byte-identical mirror SHA-256:
+`5c82b8de2a3fd294a4b201ce827f8ba5104cdeaad4c5f023e71c08387f417b6e`.
+Schema SHA-256:
+`f4ffdd4e1edd3b47f548e3448860f8515cb8b5a9ce68657e38bc2dbe1efdb31e`.
+Readers of the matrix revision were updated together: `deploy/alpha/render.py` and its pin,
+`worker/tests/language_profile_matrix.rs`, `worker/tests/profile_javascript.rs`, the
+JavaScript qualification manifest and `worker/qualification/python/test_sample.py`, which
+now proves that removing the JavaScript allowance and restoring the revision gives exactly
+the revision 7 bytes.

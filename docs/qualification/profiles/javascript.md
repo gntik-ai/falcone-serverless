@@ -20,7 +20,7 @@ A static test keeps this page, the manifest and both matrix copies consistent.
 | Wasmtime | `49.0.5` |
 | `@bytecodealliance/jco` | `1.41.0` |
 | `@bytecodealliance/componentize-js` | `0.23.0` |
-| `wasi-virt` | git revision `bca61c27499d2c290b5431cfcff013737b3ba01d`, built with `--locked` in the trusted image |
+| `wasi-virt` | git revision `bca61c27499d2c290b5431cfcff013737b3ba01d` (source archive checked by SHA-256), built with `--locked` in the trusted image |
 | Node.js (runs jco in the trusted image) | `v26.13.0` |
 | WASI | `none` |
 | WIT package | `falcone:host@0.2.0`, world `function` |
@@ -156,8 +156,9 @@ The cluster suite creates a fresh `fs-test-*` namespace, runs a restricted pod (
 restricted, seccomp `RuntimeDefault`, read-only root filesystem, arbitrary non-root UID),
 deletes the namespace and touches no other. No artifact ID or sha256 is recorded yet.
 
-FR-WAS-06 fuzz, leakage and crash-recovery evidence is out of scope, so the matrix evidence
-stays empty and the profile stays `disabled`.
+FR-WAS-06 fuzz, leakage and crash-recovery evidence is out of scope, so the four qualification
+records stay absent and the profile stays `disabled`. Revision 8 adds only the non-production
+`javascriptBuildAllowance` for the beta function builder (issue #524); it is not qualification.
 
-The qualification manifest references owner matrix revision 7. This revision
-changes only the Python allowance start; JavaScript qualification is unchanged.
+The qualification manifest references owner matrix revision 8. This revision
+adds the JavaScript build allowance and nothing else; JavaScript qualification is unchanged.

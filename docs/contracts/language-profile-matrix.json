@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "7",
+  "matrixVersion": "8",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -33,7 +33,68 @@
         "WASM-UNSUPPORTED-API"
       ],
       "eolPolicy": "Unqualified; no support window. Publish an EOL date and migration window before enablement.",
-      "evidence": {}
+      "evidence": {
+        "javascriptBuildAllowance": {
+          "decision": "administrator-2026-12-24-issue-524",
+          "scope": "non-production",
+          "windowStart": "2026-12-23",
+          "windowEndExclusive": "2027-02-01",
+          "securityQualified": false,
+          "sourceBuilds": false,
+          "readiness": "pinned",
+          "profile": "javascript-wasi-v1",
+          "languages": [
+            "javascript",
+            "typescript"
+          ],
+          "engine": "StarlingMonkey",
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "imports": [
+            "falcone:host/storage@0.2.0",
+            "falcone:host/http@0.2.0",
+            "falcone:host/events@0.2.0",
+            "falcone:host/workflows@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/progress@0.2.0",
+            "falcone:host/invocation-context@0.2.0"
+          ],
+          "compiler": {
+            "kind": "toolchain",
+            "tools": {
+              "jco": {
+                "version": "1.41.0",
+                "sha256": "abe7ab13d0fb1b6ecc6f7d3fffd6ff27862d158936a11d6f48bcb0ada00af4c6"
+              },
+              "componentizeJs": {
+                "version": "0.23.0",
+                "sha256": "b2e4b6fdee055805370950f127c21d7c549dcc7a1e907f20c5ee769ebba7ad10"
+              },
+              "wasiVirt": {
+                "version": "0.2.0",
+                "rev": "bca61c27499d2c290b5431cfcff013737b3ba01d",
+                "sha256": "a2e76ba6fb9fc3a3374fb548f96909f09c198ac79aba5a4877b15234c3576e4d"
+              },
+              "node": {
+                "version": "v26.13.0",
+                "sha256": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997"
+              },
+              "esbuild": {
+                "version": "0.28.2",
+                "sha256": "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6"
+              },
+              "libatomic": {
+                "version": "14.2.0-19",
+                "sha256": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"
+              }
+            },
+            "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "architecture": "linux/amd64",
+            "recipeDigest": "sha256:f5eb54fc69eb39d228d0f0e2d5ab3647c8525816c6aa5171f5d55737b80fb63a",
+            "digest": "sha256:f62a8066ad8f1ee6cc9536f9be79367de71da87d3933f917e18ece7aa548f8aa"
+          }
+        }
+      }
     },
     "python": {
       "id": "python-wasi-v1",

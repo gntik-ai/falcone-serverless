@@ -28,8 +28,8 @@ must be strings without NUL. The canonical UTF-8 JSON object (sorted names,
 no whitespace) must fit in 4096 bytes. Names containing SECRET, PASSWORD,
 TOKEN, KEY or CREDENTIAL are refused with `SETTING_NOT_ALLOWED` (failed result,
 exit 0). Build evidence records only sorted names and the SHA-256 digest of
-that canonical object, never values. The JavaScript/TypeScript builder is not
-present in this checkout; its frozen `env` object is left to that builder.
+that canonical object, never values. JavaScript and TypeScript builds accept no
+settings (see below): a non-empty `environment` is refused with `SETTING_NOT_ALLOWED`.
 
 `entrypoint` defaults to `main`. Define `def main(params): return <JSON value>`
 or a different named function. A `class Handler` with `handle(self, params:
@@ -73,6 +73,132 @@ Codes are `SOURCE_DIGEST_MISMATCH`, `SYNTAX_ERROR`, `ENTRYPOINT_NOT_FOUND`,
 and `BUILD_FAILED`, plus `SETTING_NOT_ALLOWED` for invalid settings. Unexpected infrastructure errors exit nonzero. Diagnostics
 never forward raw compiler stderr, paths, or environment contents. An old
 component is removed before every build and after a rejected build.
+
+## JavaScript and TypeScript (beta, issue #524)
+
+The same image, request, `result.json`, codes and confinement also build JavaScript and
+TypeScript. The language selects the source file name:
+
+```
+build --language javascript --in /in --out /out    # /in/source.js
+build --language typescript --in /in --out /out    # /in/source.ts
+```
+
+`request.json` is the same (`"language":"javascript"` or `"typescript"`, `entrypoint`,
+`sourceDigest`). The source is **one ES module** of at most 1 MiB with `export function
+main(params)` or `export default`, synchronous or `async`, returning a JSON value. The
+default entry point is `main`; with the default name and no `main` export the default
+export is used. A different `entrypoint` must be a named export of that name. `params` is
+the invocation's JSON value (top-level `__ow_*` fields removed, as for Python). Only
+standard JavaScript built into the pinned engine (StarlingMonkey) exists: there is no
+`process`, `fetch`, file system, timer or environment, and no packages.
+
+**TypeScript is not type-checked.** esbuild only removes the types; a program with type
+errors builds, and the types give no guarantee at run time. Imports are kept exactly as
+written (`verbatimModuleSyntax`), so an import that only names a type must be removed.
+
+`console.log`, `console.info`, `console.warn`, `console.error` and `console.debug` write one
+line each to the invocation's log lines through `falcone:host/logging` (levels info, info,
+warn, error, debug). Non-string values are written as JSON. This also holds for a console
+method saved in a variable while the module initializes; output written during initialization
+itself (at build time) is discarded. The limits are the Python
+ones: 200 lines and 16 KiB of UTF-8 per call, then one `Further log output omitted` line.
+An exception, a rejected promise or a non-JSON result becomes WIT `handler-error.failed`
+with `Name: message` (the thrown value's text if it is not an error), at most 2048 UTF-8
+bytes. The same failure is returned for an entry point that is not a function.
+
+Extra result codes, all with fixed text that never contains tool output:
+
+| Code | Cause |
+|---|---|
+| `SYNTAX_ERROR` | the module does not parse; `line` is the first offending line (invalid UTF-8 is line of the first bad byte) |
+| `ENTRYPOINT_NOT_FOUND` | no export with the entry-point name (or default export for `main`), or an invalid name |
+| `IMPORT_NOT_AVAILABLE` | any `import`, `export ... from` or `import()`; the message names the module (`node:fs`, `lodash`, `./other.js`), or says `computed import()` when the name is not a literal |
+| `WASM-UNSUPPORTED-API` | `eval`, `new Function` / `Function(...)` or `require`, also through `globalThis`/`self`: the profile's unsupported-API diagnostic |
+| `SETTING_NOT_ALLOWED` | a non-empty `environment` |
+
+The checks read the syntax tree, so text in strings, comments and regular expressions does not
+count and a module's own binding named `require` or `Function` is allowed. They are best effort
+(an alias such as `const F = Function` is not followed); the engine itself is the boundary. A module whose
+top-level code throws fails the build with `BUILD_FAILED`.
+
+How it is built (`js_builder.py`): the pinned esbuild parses the module and, for
+TypeScript, removes the types. `check_source.mjs` then parses the result with acorn 8.17.0 (pinned
+by integrity in the lock file; it reads the module, never runs it) and checks unsupported APIs,
+imports and exports. **The wrapper is generated from the
+adapter's existing `worker/src/adapters/javascript/wrapper.mjs`, not from a second copy**:
+the image carries that file and `derive_wrapper` applies anchored rewrites to it (raw
+params in, a full `console`, name and message of an exception, no storage or context
+capability). A rewrite whose anchor moved fails the build; a unit test covers every anchor.
+The log-only console is a module of its own, imported before the user module so that no user
+code sees the engine's console. esbuild then bundles these with the wrapper into one module; `jco componentize` (with
+`--disable all`) builds it against the `function` world of `worker/wit/host.wit`.
+
+**Finding on the recorded recipe:** `worker/qualification/javascript/build-profile.sh` runs
+`wasi-virt --deny-all`, but the pinned wasi-virt revision `bca61c2` has no such flag:
+encapsulation of every WASI interface is its default, and it refuses (`no matching
+imports`) a component that imports no WASI. With `--disable all` the raw component imports
+none, so the builder runs `wasi-virt` (default encapsulation, no `--allow-*`) only if the
+raw component still declares a `wasi:` import. The result is checked in both cases exactly
+as for Python: `component_metadata.inspect_wit` and an exact comparison with the eight
+`falcone:host/*@0.2.0` imports of the allowance and the single handler export.
+
+The tools are pinned in `worker/qualification/javascript/versions.toml` (jco 1.41.0,
+componentize-js 0.23.0, wasi-virt at a git revision, Node.js v26.13.0) plus esbuild 0.28.2.
+`install_js_tools.py` checks each downloaded archive against its SHA-256 while the image is
+built; `js-tools/package-lock.json` pins every other npm package by integrity. Node.js needs
+`libatomic.so.1`, which the slim base image lacks: the Dockerfile copies it from the pinned Rust
+image to `js/lib`, its SHA-256 is checked against `versions.toml`, and `LD_LIBRARY_PATH` names
+that directory for Node.js processes only. componentize-js starts `wizer` without `HOME`, so
+jco is given a launcher (`js/wizer`) that sets `HOME=/tmp`; otherwise a numeric UID with no
+home directory cannot build. The Dockerfile
+fetches the source archive of the wasi-virt revision, checks its SHA-256 from `versions.toml`,
+and builds it with `--locked` in a digest-pinned Rust image. A build itself needs no network.
+
+**Compiler identity.** The owner matrix is built into this image, so it cannot hold the
+image's own digest. For JavaScript and TypeScript the recorded compiler is the toolchain
+(`kind: toolchain`: tools by version and SHA-256, base image, architecture, recipe digest and
+one digest over that list). It replaces the compiler image digest of issue #524's criterion 5;
+**Falcone pins and records the builder image's own digest**, not this repository.
+`build.compiler` in `result.json` carries the record, and the image build fails
+(`toolchain.py`) if it does not describe what is being built. After changing a pin, the base
+image or a file in `toolchain.RECIPE`, publish a new matrix revision: the failure prints the
+expected record. See the [matrix contract](../../docs/contracts/language-profile-matrix.md).
+
+**Reproducibility.** JavaScript components are **not** byte-reproducible with these tools:
+building the same source twice gives different digests (observed 23 bytes apart in size and
+millions of differing bytes: componentize-js snapshots an initialized SpiderMonkey heap whose
+state is not deterministic). `qualify.py` builds the same source twice and records both in
+`repeatability-javascript.json`; never treat equal or different digests as meaningful.
+Source digests always hash the exact input bytes, and the build record carries the digest of
+the generated wrapper, which is deterministic.
+
+Size and time of one component are in `timing-javascript.json` (cold = first build, warm =
+the same source again; whole container run). [evidence/issue-524.json](evidence/issue-524.json)
+records a sandbox measurement (about 12.1 MB, roughly 13 s cold and 10 s warm) and says what
+it is not: the CI run of the real image is the authoritative record.
+
+### Admitting the JavaScript profile in a pool
+
+Nothing here admits it. The worker's `interactive_profiles` setting (version 2/3 worker
+configuration) lists the profiles an interactive pool runs, compared exactly with
+`name@version` of the request's `language_profile`. The builder's manifest says
+`{"name": "javascript", "version": "1.41.0"}` for both JavaScript and TypeScript, so a
+dispatcher that passes the manifest's `languageProfile` through unchanged needs this from the
+chart for the pool that runs these components:
+
+```toml
+interactive_profiles = ["python@1", "javascript@1.41.0"]
+```
+
+The alpha chart renders `interactive_profiles = ["python@1"]` and that default stays.
+**For gntik-ai/falcone to confirm:** this repository cannot see which identifier the
+dispatcher sends. For Python the alpha execution identifier is `python@1`, although the
+builder's manifest says `python@<compiler version>`. If Falcone maps JavaScript in a similar
+way, the entry must be the mapped `name@version` instead; no such mapping is defined here.
+The owner matrix keeps JavaScript `disabled` for production, and the allowance is
+non-production only with `sourceBuilds` and `securityQualified` false. Neither Falcone nor
+the charts changed here.
 
 ## Separate upload container
 

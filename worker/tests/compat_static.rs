@@ -463,7 +463,13 @@ fn toolchain_pins_record_the_operator_decision_and_keep_javascript_disabled() {
     assert_eq!(versions["wasi_virt"]["version"].as_str(), Some("0.2.0"));
     assert_eq!(
         versions["wasi_virt"]["source"].as_str(),
-        Some("https://github.com/bytecodealliance/WASI-Virt")
+        Some(
+            "https://github.com/bytecodealliance/WASI-Virt/archive/bca61c27499d2c290b5431cfcff013737b3ba01d.tar.gz"
+        )
+    );
+    assert_eq!(
+        versions["wasi_virt"]["sha256"].as_str(),
+        Some("a2e76ba6fb9fc3a3374fb548f96909f09c198ac79aba5a4877b15234c3576e4d")
     );
     assert_eq!(
         versions["wasi_virt"]["rev"].as_str(),

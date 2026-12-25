@@ -12,7 +12,7 @@ def command(*args, data=None, check=True):
                           timeout=45)
 
 
-def build(image, inputs, output):
+def build(image, inputs, output, language='python'):
     if os.environ.get('FS_TEST_CLUSTER') != '1':
         raise ValueError('SKIP: FS_TEST_CLUSTER=1 is required for cluster qualification')
     mode = os.environ.get('FS_TEST_NAMESPACE_MODE', 'create')
@@ -37,7 +37,7 @@ def build(image, inputs, output):
             kind=kind, metadata=metadata, **body)).encode())
     try:
         create('ConfigMap', {'binaryData': {name: base64.b64encode((inputs / name).read_bytes()).decode()
-                                          for name in ('source.py', 'request.json')}})
+                                          for name in ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts'}[language], 'request.json')}})
         create('NetworkPolicy', {'spec': {'podSelector': {'matchLabels': labels},
                                          'policyTypes': ['Ingress', 'Egress'], 'ingress': [], 'egress': []}})
         mounts = [{'name': name, 'mountPath': path, **({'readOnly': True} if name == 'input' else {})}
@@ -47,7 +47,7 @@ def build(image, inputs, output):
             securityContext=dict(runAsNonRoot=True, runAsUser=65532, runAsGroup=65532, fsGroup=65532,
                                  seccompProfile={'type': 'RuntimeDefault'}),
             containers=[dict(name='build', image=image,
-                command=['/bin/sh', '-c', 'python -I -B /opt/function-builder/builder.py build --language python --in /in --out /out; status=$?; echo "$status" > /work/exit; sleep 550'],
+                command=['/bin/sh', '-c', 'python -I -B /opt/function-builder/builder.py build --language ' + language + ' --in /in --out /out; status=$?; echo "$status" > /work/exit; sleep 550'],
                 securityContext=dict(readOnlyRootFilesystem=True, allowPrivilegeEscalation=False,
                                      capabilities={'drop': ['ALL']}),
                 resources={'requests': {'cpu': '1', 'memory': '1Gi'}, 'limits': {'cpu': '2', 'memory': '4Gi'}},

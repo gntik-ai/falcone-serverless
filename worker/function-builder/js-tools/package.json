@@ -1,0 +1,11 @@
+{
+  "name": "falcone-function-builder-js-tools",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pinned JavaScript build tools; the lock file carries the integrity of every package.",
+  "dependencies": {
+    "@bytecodealliance/componentize-js": "0.23.0",
+    "@bytecodealliance/jco": "1.41.0",
+    "acorn": "8.17.0"
+  }
+}

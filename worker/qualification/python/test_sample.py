@@ -15,20 +15,21 @@ class SampleTests(unittest.TestCase):
         self.matrix = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
         self.allowance = self.matrix['profiles']['python']['evidence']['januaryAlphaAllowance']
 
-    def test_revision_7_changes_only_revision_and_window_start(self):
+    def test_revision_8_adds_only_the_javascript_allowance_to_revision_7(self):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '7')
+        self.assertEqual(self.matrix['matrixVersion'], '8')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
-        # Restore just the two permitted fields. The immutable revision 6 hash
-        # proves every other field (and its serialized bytes) stayed unchanged.
-        previous = owner.replace(b'"matrixVersion": "7"', b'"matrixVersion": "6"')
-        previous = previous.replace(b'"windowStart": "2026-12-23"',
-                                    b'"windowStart": "2026-12-28"')
-        self.assertEqual(hashlib.sha256(previous).hexdigest(),
-                         'd5a9aeff5f7107458bd81316f17b226223bdd2aa2501b0cedd014330d7984c95')
+        # Remove just the revision and the JavaScript allowance. The immutable revision 7
+        # hash proves every Python field (and its serialized bytes) stayed unchanged.
+        previous = json.loads(owner)
+        previous['matrixVersion'] = '7'
+        self.assertEqual(list(previous['profiles']['javascript']['evidence']), ['javascriptBuildAllowance'])
+        previous['profiles']['javascript']['evidence'] = {}
+        self.assertEqual(hashlib.sha256((json.dumps(previous, indent=2) + '\n').encode()).hexdigest(),
+                         '3a622e359be6587199ade28738c67b5aa62ee930073513f24b743348fb536ed6')
 
     def test_measured_component_is_rejected_without_widening_allowance(self):
         result = inspect_wit((HERE / 'evidence/sample.wit').read_text(), self.allowance)
@@ -41,7 +42,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '7')
+        self.assertEqual(self.matrix['matrixVersion'], '8')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)

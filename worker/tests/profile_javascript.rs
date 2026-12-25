@@ -176,9 +176,9 @@ fn interfaces_ok(list: &[String], wit: &BTreeSet<String>) -> Result<(), String> 
 fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
-    // Revision 7 changes only Python; JavaScript qualification fields remain unchanged.
-    assert_eq!(matrix["matrixVersion"], "7");
-    assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("7"));
+    // Revision 8 adds only the JavaScript build allowance; qualification fields are unchanged.
+    assert_eq!(matrix["matrixVersion"], "8");
+    assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("8"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),
         fs::read(worker().join("../docs/contracts/language-profile-matrix.json")).unwrap(),
@@ -186,7 +186,17 @@ fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     );
     let javascript = &matrix["profiles"]["javascript"];
     assert_eq!(javascript["status"], "disabled");
-    assert_eq!(javascript["evidence"], json!({}));
+    // The only evidence is the non-production build allowance, which is not qualification.
+    let evidence = javascript["evidence"].as_object().unwrap();
+    assert_eq!(
+        evidence.keys().collect::<Vec<_>>(),
+        ["javascriptBuildAllowance"]
+    );
+    assert_eq!(evidence["javascriptBuildAllowance"]["sourceBuilds"], false);
+    assert_eq!(
+        evidence["javascriptBuildAllowance"]["securityQualified"],
+        false
+    );
     assert_eq!(manifest["profile"]["status"].as_str(), Some("disabled"));
     assert_eq!(
         javascript["id"],
