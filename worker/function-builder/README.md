@@ -537,7 +537,9 @@ These are **preview tools**, not a production .NET runtime. `dotnet_versions.tom
 Componentize.NET, NativeAOT LLVM packages (including the wasi-wasm runtime), ILLink tasks, WASI SDK
 and wasm-tools by version and SHA-256. `install_dotnet_tools.py` installs them at image build time.
 A source build restores only from that local package folder, with cleared NuGet sources and
-fallback folders and a fresh per-build cache. The pinned project comes from
+fallback folders and a fresh per-build cache. The .NET builder requires an executable
+`/work` mount because NuGet package tools run from that cache; Docker tmpfs mounts must
+include `exec` (as in `qualify.py`). The pinned project comes from
 `worker/qualification/profiles/dotnet/Example.csproj`; the generated copy removes its duplicate
 ILCompiler reference because Componentize.NET already adds that reference.
 

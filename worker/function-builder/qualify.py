@@ -148,7 +148,7 @@ def qualify(image, destination, backend="docker"):
                                 '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
                                 '--pids-limit', '128', '--memory', '4g', '--cpus', '2',
                                 '--tmpfs', '/tmp:rw,mode=1777,size=768m',
-                                '--tmpfs', '/work:rw,mode=1777,size=2g',
+                                '--tmpfs', '/work:rw,exec,mode=1777,size=2g',
                                 '-e', 'FS_BUILDER_DIAGNOSTICS=1',
                                 '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', image,
                                 'build', '--language', language, '--in', '/in', '--out', '/out'],

@@ -17,6 +17,11 @@ class QualificationTests(unittest.TestCase):
         data = embedded(1)
 
         def runner(command, **kwargs):
+            work_mounts = [command[index + 1] for index, arg in enumerate(command)
+                           if arg == '--tmpfs' and command[index + 1].startswith('/work:')]
+            self.assertEqual(len(work_mounts), 1)
+            self.assertIn('exec', work_mounts[0].split(':', 1)[1].split(','))
+            self.assertNotIn('noexec', work_mounts[0].split(':', 1)[1].split(','))
             # The mocked container writes the normal build protocol to its mounted output.
             output = Path(command[command.index('-v') + 3].removesuffix(':/out'))
             frame = inspect.currentframe().f_back
