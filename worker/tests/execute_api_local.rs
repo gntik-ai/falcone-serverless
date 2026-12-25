@@ -324,7 +324,13 @@ impl Harness {
     /// Runs the artifact once to completion of its compile so later timings measure the guest.
     /// The guest is cancelled as soon as it starts.
     fn warm(self: &Arc<Self>, spec: &Spec) {
-        let handle = self.spawn(spec);
+        let mut spec = spec.clone();
+        // Warm-up needs its own time and host-call budgets so the caller's limits cannot
+        // end it before cancellation, including while the cancel client is delayed.
+        spec.max_host_calls = 1 << 50;
+        spec.timeout_ms = 120_000;
+        spec.deadline_secs = 120;
+        let handle = self.spawn(&spec);
         {
             let receive = self.acted.lock().unwrap();
             // The request ends first only when it failed before the guest acted.
@@ -345,6 +351,35 @@ impl Harness {
 }
 
 // --- tests: the contract ------------------------------------------------------------------
+
+#[test]
+fn warm_survives_the_callers_limits_until_cancel() {
+    let harness = Arc::new(Harness::new(1));
+    let digest = harness.world.add(&guest(
+        &["progress"],
+        64,
+        &[],
+        &format!("(loop $again {ANNOUNCE} (br $again)) (unreachable)"),
+    ));
+    let spec = Spec::new(&digest).with(|s| {
+        s.imports = vec!["progress"];
+        s.timeout_ms = 1;
+        s.deadline_secs = 0;
+        s.max_host_calls = 1;
+    });
+    // Hold warm's first-action receiver to delay its cancel until the guest has
+    // demonstrably exceeded the caller's host-call budget.
+    let receive = harness.acted.lock().unwrap();
+    let warmer = harness.clone();
+    let warm = std::thread::spawn(move || warmer.warm(&spec));
+    for _ in 0..100 {
+        receive
+            .recv_timeout(LONG)
+            .expect("warm guest keeps calling");
+    }
+    drop(receive);
+    warm.join().unwrap();
+}
 
 #[test]
 fn a_wasm_execute_returns_the_legacy_envelope_with_the_runtime_identity() {
