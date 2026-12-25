@@ -263,6 +263,7 @@ fn language_profile_matrix_documentation_contract() {
     matrix["profiles"]["javascript"]["evidence"] = serde_json::json!({});
     matrix["profiles"]["go"]["evidence"] = serde_json::json!({});
     matrix["profiles"]["java"]["evidence"] = serde_json::json!({});
+    matrix["profiles"]["dotnet"]["evidence"] = serde_json::json!({});
     let fixtures = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/contracts");
     validate_document(&matrix, &fixtures.join("language-profile-matrix-valid.md")).unwrap();
     for (category, items) in [
@@ -308,7 +309,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "10", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "11", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -344,6 +345,11 @@ fn language_profile_matrix_json_contract() {
         } else if *language == "go" {
             assert_eq!(
                 profile["evidence"]["goBuildAllowance"]["securityQualified"],
+                false
+            );
+        } else if *language == "dotnet" {
+            assert_eq!(
+                profile["evidence"]["dotnetBuildAllowance"]["securityQualified"],
                 false
             );
         } else if *language == "java" {
@@ -570,7 +576,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "10" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "11" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -1083,5 +1089,45 @@ fn java_build_allowance_is_disabled_scoped_and_runs_on_the_javascript_profile() 
     }
     let mut invalid = matrix;
     invalid["profiles"]["java"]["status"] = serde_json::json!("enabled");
+    assert!(validate(&schema(), &invalid).is_err());
+}
+
+#[test]
+fn dotnet_build_allowance_is_disabled_scoped_and_exactly_pinned() {
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let profile = &matrix["profiles"]["dotnet"];
+    let allowance = &profile["evidence"]["dotnetBuildAllowance"];
+    assert_eq!(profile["status"], "disabled");
+    assert_eq!(allowance["decision"], "administrator-2026-12-25");
+    let pins: toml::Value = toml::from_str(
+        &fs::read_to_string(contracts().join("../../worker/function-builder/dotnet_versions.toml"))
+            .unwrap(),
+    )
+    .unwrap();
+    for (tool, pin) in pins.as_table().unwrap() {
+        for field in ["version", "sha256"] {
+            assert_eq!(
+                allowance["compiler"]["tools"][tool][field],
+                pin[field].as_str().unwrap()
+            );
+        }
+        let mut bad = matrix.clone();
+        bad["profiles"]["dotnet"]["evidence"]["dotnetBuildAllowance"]["compiler"]["tools"][tool]
+            ["sha256"] = serde_json::json!("0".repeat(64));
+        assert!(validate(&schema(), &bad).is_err(), "{tool}");
+    }
+    for (field, bad) in [
+        ("scope", serde_json::json!("production")),
+        ("windowEndExclusive", serde_json::json!("2027-03-01")),
+        ("securityQualified", serde_json::json!(true)),
+        ("sourceBuilds", serde_json::json!(true)),
+        ("compiler", Value::Null),
+    ] {
+        let mut invalid = matrix.clone();
+        invalid["profiles"]["dotnet"]["evidence"]["dotnetBuildAllowance"][field] = bad;
+        assert!(validate(&schema(), &invalid).is_err(), "{field}");
+    }
+    let mut invalid = matrix;
+    invalid["profiles"]["dotnet"]["status"] = serde_json::json!("enabled");
     assert!(validate(&schema(), &invalid).is_err());
 }

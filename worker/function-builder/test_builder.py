@@ -78,6 +78,18 @@ class BuilderTests(unittest.TestCase):
             self.assertEqual(error.exception.result['code'], 'BUILD_TIMEOUT')
             process.assert_not_called()
 
+    def test_qualification_diagnostics_are_opt_in_and_never_in_result(self):
+        import time
+        tool = [sys.executable, '-c', 'import sys; print("x" * 70000 + "tool error CS0001", file=sys.stderr); sys.exit(1)']
+        for enabled in ('', '1'):
+            output = io.StringIO()
+            with patch.dict(os.environ, {'FS_BUILDER_DIAGNOSTICS': enabled}), contextlib.redirect_stderr(output):
+                with self.assertRaises(builder.Rejected) as error:
+                    builder.run(tool, time.monotonic() + 10, Path('.'))
+            self.assertEqual('tool error CS0001' in output.getvalue(), enabled == '1')
+            self.assertLessEqual(len(output.getvalue().encode()), 65537)
+            self.assertNotIn('CS0001', json.dumps(error.exception.result))
+
     def test_timeout_wins_when_the_child_exits_during_cleanup(self):
         from unittest.mock import Mock
         process = Mock(pid=12345)
@@ -318,6 +330,39 @@ class UploadTests(unittest.TestCase):
 
 
 class ClusterHarnessTests(unittest.TestCase):
+    def test_dotnet_cluster_input_diagnostics_and_labelled_cleanup(self):
+        import cluster_backend
+        from subprocess import CompletedProcess
+        created, deleted = [], []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'Function.cs').write_text('public static class Function {}')
+            (root / 'request.json').write_text('{}')
+            def command(*args, data=None, **kwargs):
+                if args[0] == 'create':
+                    created.append(json.loads(data))
+                elif args[0] == 'exec':
+                    return CompletedProcess([], 0, stdout=b'0')
+                elif args[0] == 'cp':
+                    (root / 'result.json').write_text('{"status":"failed","code":"BUILD_FAILED"}')
+                elif args[0] == 'logs':
+                    return CompletedProcess([], 0, stdout=b'NativeAOT tool error')
+                elif args[0] == 'get':
+                    return CompletedProcess([], 0, stdout=json.dumps({'metadata': created[0]['metadata']}).encode())
+                elif args[0] == 'delete':
+                    deleted.append(args[1])
+                return CompletedProcess([], 0, stdout=b'')
+            diagnostics = io.StringIO()
+            with patch.dict(os.environ, {'FS_TEST_CLUSTER': '1', 'FS_TEST_NAMESPACE_MODE': 'shared',
+                                         'FS_TEST_NAMESPACE': 'in-falcone-staging'}, clear=True), patch.object(
+                    cluster_backend, 'command', command), contextlib.redirect_stderr(diagnostics):
+                cluster_backend.build('example', root, root, 'dotnet')
+        self.assertIn('Function.cs', created[0]['binaryData'])
+        self.assertEqual(created[2]['spec']['containers'][0]['env'],
+                         [{'name': 'FS_BUILDER_DIAGNOSTICS', 'value': '1'}])
+        self.assertIn('NativeAOT tool error', diagnostics.getvalue())
+        self.assertEqual(deleted, ['pod', 'networkpolicy', 'configmap'])
+
     def test_gate_and_namespace_checks_precede_all_mutation(self):
         import cluster_backend
         for env, expected in [({}, 'FS_TEST_CLUSTER'),

@@ -46,6 +46,11 @@ COPY worker/function-builder/install_go_tools.py worker/function-builder/go-prox
 COPY worker/function-builder/install_js_tools.py /opt/function-builder/install_js_tools.py
 RUN python /opt/function-builder/install_go_tools.py /opt/function-builder/go-versions.toml /opt/function-builder/go
 COPY --from=wasi-virt /check-go /opt/function-builder/go/check-go
+# Preview .NET tools: SDK, NativeAOT packages and WASI SDK are verified during image build.
+COPY worker/function-builder/dotnet_versions.toml worker/function-builder/install_dotnet_tools.py worker/function-builder/FalconeDotnetCheck.cs /opt/function-builder/
+COPY worker/qualification/profiles/dotnet/Example.csproj /opt/function-builder/dotnet-profile.csproj
+RUN python /opt/function-builder/install_dotnet_tools.py /opt/function-builder/dotnet_versions.toml /opt/function-builder/dotnet /opt/function-builder/FalconeDotnetCheck.cs /opt/function-builder/dotnet-profile.csproj
+COPY worker/function-builder/dotnet_builder.py worker/function-builder/wrapper.cs.in /opt/function-builder/
 COPY worker/function-builder/system-stubs /opt/function-builder/system-stubs
 RUN mkdir /opt/function-builder/go/system-stubs \
     && for stub in /opt/function-builder/system-stubs/*.wat; do \
@@ -78,7 +83,14 @@ COPY worker/src/adapters/compat_go.rs /tmp/go-recipe/worker/src/adapters/
 COPY worker/wit/host.wit /tmp/go-recipe/worker/wit/
 COPY worker/qualification/python/component_metadata.py /tmp/go-recipe/worker/qualification/python/
 RUN python -I -B /opt/function-builder/go_builder.py /opt/function-builder/matrix.json /opt/function-builder/go-versions.toml /tmp/go-recipe \
+    && cp -a /tmp/go-recipe /tmp/dotnet-recipe \
     && rm -rf /tmp/go-recipe
+# .NET shares Go's merger, stubs and metadata gate, with its preview compiler and handler.
+COPY worker/function-builder/dotnet_builder.py worker/function-builder/dotnet_versions.toml worker/function-builder/install_dotnet_tools.py worker/function-builder/FalconeDotnetCheck.cs worker/function-builder/wrapper.cs.in /tmp/dotnet-recipe/worker/function-builder/
+COPY worker/qualification/profiles/dotnet/Example.csproj /tmp/dotnet-recipe/worker/qualification/profiles/dotnet/
+COPY worker/function-builder/system-stubs/error.wat worker/function-builder/system-stubs/poll.wat worker/function-builder/system-stubs/exit.wat worker/function-builder/system-stubs/terminal-input.wat worker/function-builder/system-stubs/terminal-output.wat worker/function-builder/system-stubs/terminal-stdin.wat worker/function-builder/system-stubs/terminal-stdout.wat worker/function-builder/system-stubs/terminal-stderr.wat /tmp/dotnet-recipe/worker/function-builder/system-stubs/
+RUN python -I -B -c 'import sys; sys.path.insert(0, "/opt/function-builder"); import dotnet_builder; dotnet_builder.main()' /opt/function-builder/matrix.json /opt/function-builder/dotnet_versions.toml /tmp/dotnet-recipe \
+    && rm -rf /tmp/dotnet-recipe
 # Java's recipe includes the JavaScript profile's steps it runs.
 COPY worker/function-builder/Dockerfile worker/function-builder/builder.py worker/function-builder/java_builder.py worker/function-builder/FalconeBridge.java worker/function-builder/FalconeJavaTool.java worker/function-builder/install_java_tools.py worker/function-builder/install_js_tools.py worker/function-builder/install_tools.py worker/function-builder/java_versions.toml worker/function-builder/js_builder.py /tmp/java-recipe/worker/function-builder/
 COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/java-recipe/worker/function-builder/js-tools/

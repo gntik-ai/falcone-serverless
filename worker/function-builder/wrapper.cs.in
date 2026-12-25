@@ -1,0 +1,73 @@
+// Trusted generated handler; only this glue calls the versioned WIT logging capability.
+using System;
+using System.IO;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Collections.Generic;
+using System.Linq;
+using FunctionWorld;
+using FunctionWorld.wit.Imports.falcone.host.v0_2_0;
+namespace FunctionWorld.wit.Exports.falcone.host.v0_2_0;
+
+public sealed class HandlerExportsImpl : IHandlerExports {
+    static readonly FalconeLog Sink = new();
+    public static byte[] Handle(byte[] parameters) {
+        Sink.Reset();
+        global::System.Console.SetOut(Sink);
+        global::System.Console.SetError(Sink);
+        try {
+            var input = global::System.Text.Json.Nodes.JsonNode.Parse(parameters)?.AsObject() ?? throw new global::System.ArgumentException("input must be a JSON object");
+            // Match the other Function wrappers: reserved platform fields are not parameters.
+            var keys = new global::System.Collections.Generic.List<string>(global::System.Linq.Enumerable.Select(input, p => p.Key));
+            foreach (var key in keys) if (key.StartsWith("__ow_", global::System.StringComparison.Ordinal)) input.Remove(key);
+            var result = global::Function.Main(input);
+            return global::System.Text.Encoding.UTF8.GetBytes(result?.ToJsonString() ?? "null");
+        } catch (global::System.Exception error) {
+            throw new global::FunctionWorld.WitException<IHandlerExports.HandlerError>(IHandlerExports.HandlerError.Failed(
+                FalconeCut(error.GetType().Name + ": " + error.Message, 2048)), 0);
+        } finally { Sink.Finish(); }
+    }
+    static string FalconeCut(string text, int limit) {
+        int bytes = 0, end = 0;
+        foreach (var rune in text.EnumerateRunes()) {
+            if (bytes + rune.Utf8SequenceLength > limit) break;
+            bytes += rune.Utf8SequenceLength; end += rune.Utf16SequenceLength;
+        }
+        return text[..end];
+    }
+    sealed class FalconeLog : global::System.IO.TextWriter {
+        public override global::System.Text.Encoding Encoding => global::System.Text.Encoding.UTF8;
+        readonly global::System.Text.StringBuilder pending = new();
+        int lines, bytes;
+        bool omitted, active;
+        char? high;
+        public void Reset() { pending.Clear(); lines = bytes = 0; high = null; omitted = false; active = true; }
+        static void Emit(string text) => global::FunctionWorld.wit.Imports.falcone.host.v0_2_0.ILoggingImports.Log(global::FunctionWorld.wit.Imports.falcone.host.v0_2_0.ILoggingImports.Level.INFO, text, new());
+        void FlushLine(bool empty = false) {
+            if (pending.Length == 0 && !empty) return;
+            Emit(pending.ToString()); pending.Clear(); lines++;
+        }
+        void Rune(string text) {
+            if (!active || omitted) return;
+            var count = global::System.Text.Encoding.UTF8.GetByteCount(text);
+            if (lines >= 200 || bytes + count > 16384) {
+                FlushLine(); Emit("Further log output omitted"); omitted = true; return;
+            }
+            bytes += count;
+            if (text == "\n") FlushLine(true); else pending.Append(text);
+        }
+        public override void Write(char value) {
+            if (!active || omitted) return;
+            if (high is char previous) {
+                high = null;
+                if (char.IsLowSurrogate(value)) { Rune(new string(new[] { previous, value })); return; }
+                Rune("\ufffd");
+            }
+            if (char.IsHighSurrogate(value)) high = value;
+            else Rune(char.IsLowSurrogate(value) ? "\ufffd" : value.ToString());
+        }
+        public override void Write(string? value) { if (value != null) foreach (var c in value) Write(c); }
+        public override void Flush() { FlushLine(); }
+        public void Finish() { if (high != null) { high = null; Rune("\ufffd"); } FlushLine(); active = false; }
+    }
+}

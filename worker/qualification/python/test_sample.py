@@ -15,33 +15,34 @@ class SampleTests(unittest.TestCase):
         self.matrix = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
         self.allowance = self.matrix['profiles']['python']['evidence']['januaryAlphaAllowance']
 
-    def test_revision_10_adds_only_java_and_refreshes_the_shared_recipes(self):
+    def test_revision_11_adds_only_dotnet_and_refreshes_the_shared_recipes(self):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '10')
+        self.assertEqual(self.matrix['matrixVersion'], '11')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
-        # Restore revision 9: Java's seed entry and the JavaScript and Go digest fields. This
-        # proves every other field, tool, limit, window and status stayed.
+        # Reconstruct revision 10: only .NET's allowance and shared compiler digests change.
         previous = json.loads(owner)
-        previous['matrixVersion'] = '9'
-        java = previous['profiles']['java']
-        self.assertEqual(list(java['evidence']), ['javaBuildAllowance'])
-        java.update(toolchainVersion='unqualified', wasiVersion='unqualified',
-                    allowedInterfaces=[], testedExamples=[], evidence={})
+        previous['matrixVersion'] = '10'
+        self.assertEqual(list(previous['profiles']['dotnet']['evidence']), ['dotnetBuildAllowance'])
+        previous['profiles']['dotnet']['evidence'] = {}
         for language, key, recipe, digest in (
                 ('javascript', 'javascriptBuildAllowance',
-                 'sha256:5229ee6f7a6e08bf290e6188525dd9401f361d1dda9ec6288cdc12e9e76c21d7',
-                 'sha256:d3b320b27c16781ac9e26e93a14a189d0926311134654afb6c6a6d63ab51de21'),
+                 'sha256:133528532825cef072e25bd589a6b64d954263118e4e303d0f7b8ee7d02868ac',
+                 'sha256:a9fa3a3b63eab07db1bade44ab75b67dc7a873a1319b328e5bccd02891816cf6'),
                 ('go', 'goBuildAllowance',
-                 'sha256:0a8303863dadf95611b51b3a0512a0a4b905a566d74b02ac6bf262fc238a63d9',
-                 'sha256:37f5146015ccff3dda0856c73844a99b1e9d955ed8a1a1b20c1deb0c37adcb41')):
+                 'sha256:0c6a30bd186d787bc00ac8b5ab0fe93a8e60237b82da49e507635247e7ab7eb6',
+                 'sha256:e4a170dff3b30d48c34c936d54839edd6c51813207192d1cdf7148241acef10b'),
+                ('java', 'javaBuildAllowance',
+                 'sha256:a7b42014c09eacc675090a017135422f2bd18fe887abc84529d23e386f4030eb',
+                 'sha256:b120d565f06fa8f7391881caaa834b165ea5109862a71686c49b66abe6418945'),
+        ):
             compiler = previous['profiles'][language]['evidence'][key]['compiler']
             compiler['recipeDigest'] = recipe
             compiler['digest'] = digest
         self.assertEqual(hashlib.sha256((json.dumps(previous, indent=2) + '\n').encode()).hexdigest(),
-                         '4196758505967f18a7873fc7ca15052e0438f0913a6a36ff63aa980943d646da')
+                         '4405bb639485e4ed0e65f9423bcd947398c0cd3072661bcdc635d4f40de7b561')
 
     def test_measured_component_is_rejected_without_widening_allowance(self):
         result = inspect_wit((HERE / 'evidence/sample.wit').read_text(), self.allowance)
@@ -54,7 +55,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '10')
+        self.assertEqual(self.matrix['matrixVersion'], '11')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)

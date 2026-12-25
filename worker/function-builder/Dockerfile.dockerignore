@@ -23,3 +23,7 @@
 !worker/src/qualification/go_versions.toml
 worker/function-builder/**/__pycache__/
 worker/function-builder/**/*.pyc
+
+!worker/qualification/profiles/
+!worker/qualification/profiles/dotnet/
+!worker/qualification/profiles/dotnet/Example.csproj
