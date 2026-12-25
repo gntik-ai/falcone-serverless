@@ -22,17 +22,48 @@ use std::time::{Duration, Instant};
 pub mod support;
 use support::*;
 
-/// A guest that announces itself, then calls the host's invocation context for ever.
+/// A guest that announces itself, then calls the host's invocation context for ever. Each
+/// call returns a string, so its allocator hands out one buffer every time: with the shared
+/// fixtures' bump allocator a fast host exhausts the memory before the deadline.
 fn calling() -> Vec<u8> {
-    guest(
-        &["context", "progress"],
-        64,
-        &[],
-        &format!(
-            "{ANNOUNCE} (loop $l (call $key (i32.const 3000)) (br $l)) {}",
-            ret(0)
-        ),
-    )
+    let wat = format!(
+        r#"(component
+      (import "falcone:host/progress@0.2.0" (instance $progress
+        (type $error-type (variant (case "denied") (case "limit-exceeded") (case "timeout") (case "cancelled")))
+        (export "host-error" (type $error (eq $error-type)))
+        (export "report" (func (param "completed" u64) (param "total" u64) (param "message" string) (result (result (error $error)))))))
+      (import "falcone:host/invocation-context@0.2.0" (instance $context
+        (export "invocation-key" (func (result string)))))
+      (type $bytes (list u8))
+      (type $herror (variant (case "invalid-input" string) (case "failed" string)))
+      (type $result (result $bytes (error $herror)))
+      (type $handle (func (param "params" $bytes) (result $result)))
+      (core module $libc
+        (memory (export "memory") 64)
+        (func (export "realloc") (param i32 i32 i32 i32) (result i32)
+          (i32.const 65536)))
+      (core instance $libc (instantiate $libc))
+      (alias core export $libc "memory" (core memory $memory))
+      (alias core export $libc "realloc" (core func $realloc))
+      (alias export $progress "report" (func $report))
+      (core func $report (canon lower (func $report) (memory $memory)))
+      (alias export $context "invocation-key" (func $key))
+      (core func $key (canon lower (func $key) (memory $memory) (realloc (func $realloc))))
+      (core module $guest
+        (import "host" "report" (func $report (param i64 i64 i32 i32 i32)))
+        (import "host" "key" (func $key (param i32)))
+        (func (export "handle") (param i32 i32) (result i32)
+          {ANNOUNCE}
+          (loop $l (call $key (i32.const 3000)) (br $l))
+          (unreachable)))
+      (core instance $host (export "report" (func $report)) (export "key" (func $key)))
+      (core instance $guest (instantiate $guest (with "host" (instance $host))))
+      (func $handle (type $handle) (canon lift (core func $guest "handle")
+        (memory $memory) (realloc (func $realloc)) string-encoding=utf8))
+      (instance $handler (export "handler-error" (type $herror)) (export "handle" (func $handle)))
+      (export "falcone:host/handler@0.2.0" (instance $handler)))"#
+    );
+    wat::parse_str(&wat).unwrap_or_else(|error| panic!("{error}\n{wat}"))
 }
 
 // --- platform -----------------------------------------------------------------------------

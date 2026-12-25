@@ -280,6 +280,7 @@ python3 -m unittest discover -s worker/function-builder -p 'test_*.py' -v
 python3 worker/function-builder/qualify.py --image falcone-function-builder:test --out target/function-builder
 FS_BUILDER_CASES="$PWD/target/function-builder" cargo test --locked -p falcone-serverless-worker --test function_builder_runtime -- --ignored --nocapture
 ```
+The root `Cargo.toml` builds dependencies (not workspace crates) with `opt-level = 2` in the dev profile, so the engine test compiles components with an optimized Cranelift.
 
 The image regression suite uses `--network none`, read-only roots and one
 container per source. It covers the reviewed JSON transform, plain functions,
