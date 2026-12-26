@@ -94,8 +94,10 @@ pub mod hooks {
     #[derive(Clone, Copy, Debug, Eq, PartialEq)]
     pub enum Stage {
         Validate,
+        InvocationValidate,
         Read,
         Compile,
+        ChildSpawned,
         Publish,
     }
 
@@ -104,8 +106,10 @@ pub mod hooks {
     #[derive(Default)]
     pub struct Hooks {
         callback: Mutex<Option<Callback>>,
-        /// How many times an artifact was validated.
+        /// Invocation/cache API validations; preparation is observed through `Stage::Validate`.
         pub validations: AtomicUsize,
+        /// PID of the last trusted compiler child, for lifecycle qualification.
+        pub child_pid: AtomicUsize,
         /// Native loads after all authentication checks.
         pub deserializations: AtomicUsize,
     }
@@ -118,7 +122,7 @@ pub mod hooks {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(callback));
         }
 
-        pub(super) fn reach(&self, stage: Stage) {
+        pub(crate) fn reach(&self, stage: Stage) {
             let callback = self
                 .callback
                 .lock()
@@ -232,11 +236,65 @@ impl Cache {
         if contract_version != CONTRACT_VERSION {
             return Err(error("unsupported_feature"));
         }
-        stage!(self, Validate);
         #[cfg(any(test, feature = "qualification-hooks"))]
         self.hooks
             .validations
             .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        self.compile_inner(bytes, limits, cancelled, declared)
+    }
+
+    /// Whether trusted cache reads and publication are enabled.
+    pub fn enabled(&self) -> bool {
+        self.enabled
+    }
+
+    /// Load an owner-authenticated entry for a digest validated by the caller.
+    /// A warm function remains callable while another digest is compiling.
+    pub fn lookup(&self, digest: [u8; 32]) -> Option<Loaded> {
+        if !self.enabled {
+            return None;
+        }
+        let key = CacheKey::new(
+            digest,
+            ENGINE_VERSION,
+            std::env::consts::ARCH,
+            ENGINE_CONFIG,
+            INTERFACE_VERSION,
+        )
+        .ok()?;
+        let expected = Provenance {
+            producer: "falcone-artifact-compile-child".to_owned(),
+            engine_version: ENGINE_VERSION.to_owned(),
+            config_hash: Sha256::digest(ENGINE_CONFIG.as_bytes()).into(),
+            module_hash: digest,
+        };
+        let path = self.directory.join(format!("{}.cache", key.as_str()));
+        // Missing entries belong to worker preparation, including its read step.
+        // This is only an optimization; load::cached still authenticates the file.
+        if !path.exists() {
+            return None;
+        }
+        load::cached(self, &path, &key, &expected)
+    }
+
+    /// Worker preparation validates independently of per-invocation import checks.
+    pub fn prepare(
+        &mut self,
+        bytes: &[u8],
+        limits: CompileLimits,
+        cancelled: &AtomicBool,
+    ) -> Result<Loaded, Error> {
+        self.compile_inner(bytes, limits, cancelled, None)
+    }
+
+    fn compile_inner(
+        &mut self,
+        bytes: &[u8],
+        limits: CompileLimits,
+        cancelled: &AtomicBool,
+        declared: Option<&[String]>,
+    ) -> Result<Loaded, Error> {
+        stage!(self, Validate);
         let validated = validate(bytes, limits.input_bytes)?;
         if let Some(declared) = declared
             && let Some(import) = validated
@@ -272,6 +330,16 @@ impl Cache {
         }
         stage!(self, Compile);
         active(limits, cancelled)?;
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        {
+            let hooks = self.hooks.clone();
+            self.supervisor.on_spawn = Some(std::sync::Arc::new(move |pid| {
+                hooks
+                    .child_pid
+                    .store(pid as usize, std::sync::atomic::Ordering::Release);
+                hooks.reach(hooks::Stage::ChildSpawned);
+            }));
+        }
         let (compiled_key, output) = self
             .supervisor
             .compile_validated(&validated, limits, cancelled)?;

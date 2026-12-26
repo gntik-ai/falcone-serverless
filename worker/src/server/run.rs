@@ -3,8 +3,8 @@
 //! The absolute deadline `until` is computed once, at admission, from the shortest of the
 //! request's own deadline, the projection's `timeout_ms` and the worker's wall-clock limit
 //! for HTTP executions. Jobs instead use their configured profile max_runtime.
-//! Nothing after admission derives a deadline from a duration: the supervised steps, the guest's
-//! epoch deadline and every host call take `until` itself.
+//! Invocation steps, the guest's epoch deadline and every host call take `until` itself.
+//! Compilation has a separate worker budget so an expired caller cannot discard its result.
 //!
 //! Every outcome is chosen with `until` and the cancel flag first. A step that ends after
 //! `until` is a timeout, and one that ends after a cancel is a cancellation, whatever it
@@ -15,17 +15,10 @@ use super::redact::{Logs, Redactor};
 use super::supervise::{self, Left};
 use super::{Permit, Shared};
 use crate::api::{self, Code, ExecutionLimits, Reason, Refusal};
-use crate::artifact::supervisor::CompileLimits;
-use crate::cache::Loaded;
 use crate::host::{self, outcome::InvocationOutcome};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-
-/// Why a supervised compile step did not produce a component.
-enum Compiled {
-    Cache(&'static str),
-}
 
 /// Runs one execute request body and returns the HTTP status and the response body. The
 /// execution slot is released before the response is written.
@@ -171,33 +164,77 @@ fn run(
         }
     })
     .map_err(left)??;
-    // 2. Digest, validation (once), declared imports and the cache operation, supervised.
-    let mut cache = shared.cache();
-    let expected = plan.artifact_digest.clone();
-    let imports = plan.imports.clone();
-    let compile = CompileLimits {
-        input_bytes: 64 * 1024 * 1024,
-        cpu_seconds: 120,
-        memory_bytes: 4 * 1024 * 1024 * 1024,
-        wall_clock_deadline: until,
-    };
+    // 2. Join worker-owned compilation without retaining a supervised-step unit.
     let load_started = Instant::now();
-    let loaded = supervise::step(&shared.abandoned, until, cancel, move |abandoned| {
-        crate::loader::load(
-            &mut cache, &expected, &bytes, None, &imports, compile, &abandoned,
-        )
-        .map_err(|error| Compiled::Cache(error.code))
-    });
+    let load_result = (|| {
+        // Declarations are revision-specific, even when compilation is shared by digest.
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        shared
+            .cache()
+            .hooks()
+            .validations
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        let input = bytes.clone();
+        let expected = plan.artifact_digest.clone();
+        let imports = plan.imports.clone();
+        let cache = shared.cache();
+        let cached = supervise::step(&shared.abandoned, until, cancel, move |_| {
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            cache
+                .hooks()
+                .reach(crate::cache::hooks::Stage::InvocationValidate);
+            let validated =
+                crate::artifact::validate::validate(&input, 64 * 1024 * 1024).map_err(|error| {
+                    if error.code == "undeclared_import" {
+                        Refusal::new(Code::UndeclaredImport, Reason::ImportNotDeclared)
+                    } else {
+                        failed(Reason::ArtifactRejected)
+                    }
+                })?;
+            use sha2::{Digest, Sha256};
+            if format!("sha256:{:x}", Sha256::digest(&input)) != expected {
+                return Err(failed(Reason::ArtifactRejected));
+            }
+            if validated
+                .imports
+                .iter()
+                .any(|import| !imports.contains(import))
+            {
+                return Err(Refusal::new(
+                    Code::UndeclaredImport,
+                    Reason::ImportNotDeclared,
+                ));
+            }
+            Ok(cache.lookup(validated.artifact_digest))
+        })
+        .map_err(left)??;
+        let loaded = if let Some(loaded) = cached {
+            Ok(Ok(loaded))
+        } else {
+            let ticket = shared
+                .compilations
+                .enqueue(plan.artifact_digest.clone(), bytes)
+                .map_err(|code| {
+                    if let Some(expired) = supervise::expired(until, cancel) {
+                        left(expired)
+                    } else if code == "compile_cancelled" {
+                        failed(Reason::InternalError)
+                    } else {
+                        left(Left::Busy)
+                    }
+                })?;
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            shared
+                .hooks
+                .compilation_waits
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            ticket.wait(until, cancel)
+        };
+        loaded.map_err(left)
+    })();
     timing.load_duration_ns = Some(load_started.elapsed().as_nanos());
-    let loaded: Loaded = loaded.map_err(left)?.map_err(|error| match error {
-        Compiled::Cache("undeclared_import") => {
-            Refusal::new(Code::UndeclaredImport, Reason::ImportNotDeclared)
-        }
-        Compiled::Cache("compile_deadline_exceeded") => left(Left::Timeout),
-        Compiled::Cache("compile_cancelled") => left(Left::Cancelled),
-        Compiled::Cache("trusted_cache_unavailable") => failed(Reason::InternalError),
-        Compiled::Cache(_) => failed(Reason::ArtifactRejected),
-    })?;
+    let loaded = load_result?;
+    let loaded = loaded.map_err(|code| failed(compilation_reason(code)))?;
     timing.cold_start = Some(!loaded.cache_hit);
     // 3. Setup: binding the credential, under the same deadline and cancel flag.
     let platform = shared.platform.clone();
@@ -286,5 +323,37 @@ fn outcome(
                 _ => Reason::InternalError,
             }))
         }
+    }
+}
+
+fn compilation_reason(code: &str) -> Reason {
+    match code {
+        "trusted_cache_unavailable"
+        | "compile_cancelled"
+        | "compile_deadline_exceeded"
+        | "compile_cpu_limit_exceeded"
+        | "compile_memory_limit_exceeded"
+        | "internal_error" => Reason::InternalError,
+        _ => Reason::ArtifactRejected,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiler_budget_exhaustion_is_internal_error() {
+        for code in [
+            "compile_deadline_exceeded",
+            "compile_cpu_limit_exceeded",
+            "compile_memory_limit_exceeded",
+        ] {
+            assert!(matches!(compilation_reason(code), Reason::InternalError));
+        }
+        assert!(matches!(
+            compilation_reason("invalid_module"),
+            Reason::ArtifactRejected
+        ));
     }
 }

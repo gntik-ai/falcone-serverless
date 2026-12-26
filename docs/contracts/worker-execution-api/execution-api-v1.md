@@ -267,7 +267,8 @@ An execute request names its artifact by `projection.artifact_digest`. The worke
 supplies the bytes (this version reads `<artifact_path>/<hex digest>.wasm` from a pod-local
 directory; how the dispatcher delivers artifacts is recorded with INV-01) and the worker checks
 the digest. Nothing a tenant supplies is ever deserialized as native code: the artifact is
-validated once, compiled by the trusted compile child, and the compiled output is loaded only
+validated for each invocation and independently for worker-owned preparation, compiled by
+the trusted compile child, and the compiled output is loaded only
 after its integrity and provenance are verified.
 
 - **Runtime identity.** Every result carries the `identity` block of the projection and the
@@ -285,10 +286,9 @@ after its integrity and provenance are verified.
 ### One absolute deadline
 
 For HTTP executions, `until` is computed once, at admission, as the shortest of the request's own `deadline`, the
-projection's `budgets.timeout_ms` and the worker's `max_wall_clock_ms`. Nothing after admission
-derives a deadline from a duration:
+projection's `budgets.timeout_ms` and the worker's `max_wall_clock_ms`. All invocation work uses that deadline:
 
-- every supervised step (artifact fetch, validation, the cache operation, binding the
+- every supervised step (artifact fetch, verification, declared-import checking, binding the
   credential) is left at `until` or on cancel, and its result is then not used;
 - the guest's epoch deadline is `until`, and no guest starts at or after `until` (checked after
   instantiation and before the handler is invoked);
@@ -300,8 +300,7 @@ derives a deadline from a duration:
 When `until` passes or a cancel arrives during setup, binding, validation or a cache operation, the
 execution slot is released within the termination budget (500 ms) and the outcome is `504 timeout`
 or `499 cancelled`, whatever the step later returns. A supervised step that was left is
-abandoned: it is told to stop where it can observe that, it never publishes a cache entry (the
-cache writes a temporary file and renames it atomically, and discards it when abandoned), and at
+abandoned: it is told to stop where it can observe that, and at
 most `max(concurrency, 4)` abandoned plus in-flight supervised steps may be running. Each step
 atomically reserves a unit before its thread starts; without one it is `503 busy` and its work
 never runs. A unit is released before the step returns its result, or when its abandoned thread
@@ -311,11 +310,21 @@ outranks `busy` and every admission result, including the
 refusal of a duplicate registration: a request for an `(activation_id, attempt_id)` that is already
 running is `503 busy` before `until` and `504 timeout` once it has passed.
 
-A compile child that the supervisor stopped is classified by the reason it was stopped, recorded
-before the kill: `compile_deadline_exceeded` for the deadline and `compile_cancelled` for a cancel,
-whatever status or signal the killed child reports. The stop flag a supervised step receives is
-set only for a cancel; a step that was left at `until` observes the deadline itself, so a child
-stopped at the deadline is never reported as `compile_cancelled`.
+Compilation belongs to the worker, with one shared result per digest and one compiler
+running at a time. At most `max(concurrency, 4)` digests may be pending; a new digest
+when this separate queue is full is `503 busy`, while existing digests still join their result.
+Calls authenticate signatures and check declared imports on every attempt.
+They join pending compilation only until their own deadline or cancellation. Compilation does
+not reserve a supervised-step unit or an execution slot, continues after callers leave, and
+publishes its authenticated cache entry atomically. It has independent limits of 120 seconds
+wall and CPU and 4 GiB address space. Compiler budget exhaustion and worker shutdown are
+`execution_failed/internal_error`, rather than a caller timeout or cancellation.
+
+A background scan prepares signed components at startup and when they arrive, without delaying
+readiness. Signature verification against the trust roots precedes compilation. Failed components
+are remembered rather than retried indefinitely. Shutdown sets the compiler stop flag and waits
+for the compilation thread, including child kill and reap; the production compiler supervisor
+bounds the child by its independent wall limit.
 
 ### Budgets
 

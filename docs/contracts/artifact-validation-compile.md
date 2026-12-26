@@ -91,8 +91,8 @@ before starting its guest deadline; no platform runtime adapter is wired.
 ## Cancellation boundaries
 
 - `AVC-R7` (`deadline_termination`): At the deadline, the supervisor terminates and reaps the entire compile process tree before returning.
-- `AVC-R8` (`caller_gone_cancellation`): When the caller goes away, cancel compilation and have the supervisor terminate and reap the entire compile process tree before returning.
-- `AVC-R9` (`no_partial_cache_write`): Neither deadline termination nor caller-gone cancellation writes a partial cache entry; discard staged output and publish no entry. Cache publication is atomic and occurs only after successful completion and verification; a concurrent cancellation before publication prevents publication.
+- `AVC-R8` (`caller_gone_cancellation`): When the caller goes away, cancel compilation and have the supervisor terminate and reap the entire compile process tree before returning. In the serving worker, the supervisor's caller is the worker itself: leaving invocations do not cancel compilation; the worker's own stop does.
+- `AVC-R9` (`no_partial_cache_write`): Neither deadline termination nor caller-gone cancellation writes a partial cache entry; discard staged output and publish no entry. Here caller-gone cancellation means the worker's own stop, and the deadline is the compilation's own deadline. Cache publication is atomic and occurs only after successful completion and verification; a concurrent worker cancellation before publication prevents publication. An invocation leaving does not prevent successful publication.
 - `AVC-R12` (`guest_computation_only`): Fuel/epoch interruption covers guest computation only, never compiler execution; compile termination is supervisor-enforced. Blocking host calls also require independent host deadlines and cancellation under the capability-host contract.
 
 ## Isolation and cache rules
