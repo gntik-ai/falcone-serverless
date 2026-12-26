@@ -88,6 +88,8 @@ _err = Err
 
 class Handler(exports.Handler):
     def handle(self, params: bytes) -> bytes:
+        # componentize-py clears environ after module initialization.
+        os.environ.update(ENVIRONMENT)
         _lines.reset()
         _lines.active = True
         try:
