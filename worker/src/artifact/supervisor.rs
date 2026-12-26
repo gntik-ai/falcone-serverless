@@ -84,6 +84,18 @@ pub struct Supervisor {
     child_path: PathBuf,
     spawned: Arc<AtomicUsize>,
     last_child: Option<Child>,
+    #[cfg(any(test, feature = "qualification-hooks"))]
+    pub on_spawn: Option<Arc<dyn Fn(u32) + Send + Sync>>,
+}
+
+// A preparation panic must not leave the trusted child alive when its cache
+// handle unwinds. Normal completion has already reaped it; waiting again is safe.
+impl Drop for Supervisor {
+    fn drop(&mut self) {
+        if let Some(child) = self.last_child.as_mut() {
+            let _ = terminate_and_reap(child);
+        }
+    }
 }
 
 impl Supervisor {
@@ -93,6 +105,8 @@ impl Supervisor {
             child_path: child_path.into(),
             spawned: Arc::new(AtomicUsize::new(0)),
             last_child: None,
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            on_spawn: None,
         }
     }
 
@@ -167,6 +181,10 @@ impl Supervisor {
         self.last_child = Some(child);
         self.spawned.fetch_add(1, Ordering::Release);
         let child = self.last_child.as_mut().expect("just spawned child");
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        if let Some(hook) = &self.on_spawn {
+            hook(child.id());
+        }
         // Before this returns, even setup and I/O failures terminate and reap.
         let result = run(child, validated.bytes(), limits, cancelled, &stop);
         let cleanup = terminate_and_reap(child);

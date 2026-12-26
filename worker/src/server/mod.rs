@@ -16,6 +16,7 @@
 //! at, a non-`wasm` runtime mode is still refused `409 runtime_mode_not_supported`, and any
 //! other request gets `503 busy`.
 
+mod compilation;
 mod http;
 pub mod identity;
 mod platform;
@@ -225,6 +226,10 @@ pub mod hooks {
         /// Executions that instantiated their guest and were about to invoke its handler. This is
         /// not proof that guest code ran; tests wait for the guest's own first action.
         pub guests_started: AtomicUsize,
+        /// Completed preparation directory scans.
+        pub preparation_scans: AtomicUsize,
+        /// Invocations that joined a compilation ticket.
+        pub compilation_waits: AtomicUsize,
     }
 
     impl Hooks {
@@ -329,6 +334,7 @@ pub(crate) struct Shared {
     pub(crate) config: ServerConfig,
     pub(crate) platform: Arc<dyn Platform>,
     cache: Mutex<Cache>,
+    compilations: compilation::Registry,
     pub(crate) abandoned: Arc<Abandoned>,
     running: Arc<Gauge>,
     execute_connections: Arc<Gauge>,
@@ -458,6 +464,7 @@ impl Server {
             identity,
             platform,
             cache: Mutex::new(cache),
+            compilations: compilation::Registry::new(config.concurrency.max(4)),
             abandoned: Arc::new(Abandoned::new(config.abandoned_steps)),
             running: Gauge::new(config.concurrency),
             execute_connections: Gauge::new(config.concurrency + config.admission_connections),
@@ -470,7 +477,12 @@ impl Server {
         });
         let execute_addr = execute.local_addr()?;
         let control_addr = control.local_addr()?;
-        let mut threads = Vec::new();
+        let compiler_shared = shared.clone();
+        let mut threads = vec![
+            std::thread::Builder::new()
+                .name("component-preparation".into())
+                .spawn(move || compilation::work(compiler_shared))?,
+        ];
         for (listener, control) in [(execute, false), (control, true)] {
             let shared = shared.clone();
             threads.push(
@@ -541,10 +553,10 @@ impl Server {
         )
     }
 
-    /// Abandoned supervised steps still running.
+    /// Unfinished detached work (supervised steps and worker-owned compilations).
     #[cfg(any(test, feature = "qualification-hooks"))]
     pub fn abandoned_running(&self) -> usize {
-        self.shared.abandoned.running()
+        self.shared.abandoned.running() + self.shared.compilations.pending()
     }
 
     /// Waits for exactly `wanted` running executions; the time it took, or `None`.

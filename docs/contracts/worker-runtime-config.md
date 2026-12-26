@@ -124,7 +124,8 @@ operator approval before merge (`AGENTS.md:34`).
 ### Compiled-code cache kill switch
 
 Setting `FS_CODE_CACHE_DISABLED` in the worker's trusted startup environment (any
-value, including an empty value) disables cache reads and publication. Every
+value, including an empty value) disables cache reads and publication. Background
+preparation scans are skipped; invocation-driven compilations still use the shared queue. Every
 load still validates the raw component, checks its revision digest and declared
 imports, and compiles through the bounded trusted child. Native tenant inputs
 and attachments remain rejected unconditionally. Unset the variable and restart

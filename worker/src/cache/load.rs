@@ -17,6 +17,7 @@ use wasmtime as engine;
 pub(super) type Engine = engine::Engine;
 
 /// Only the verified trusted-cache path can construct this execution input.
+#[derive(Clone)]
 pub struct Loaded {
     pub key: String,
     pub cache_hit: bool,

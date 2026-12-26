@@ -13,7 +13,9 @@ identifiers; it does not allocate retry identities or decide whether to retry.
 
 `cold_start` is true when the validated component required compilation, false when
 loaded from the trusted cache, and null if loading did not complete successfully.
+Several invocations joining one shared compilation can each report `cold_start: true`.
 `load_duration_ns` measures supervised validation, compilation or cache loading,
+including time queued behind compilation of other digests and waiting for shared compilation,
 including an interrupted load; null means that phase never began.
 `execution_duration_ns` measures instantiation and handler execution, and is zero
 if execution never began. Durations use the worker's monotonic clock. Timeouts and

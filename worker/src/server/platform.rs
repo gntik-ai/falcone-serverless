@@ -47,6 +47,20 @@ pub enum Unavailable {
 /// bound to capabilities. Both calls may block; the server supervises them under the
 /// execution's deadline and leaves them at `until` or on cancel.
 pub trait Platform: Send + Sync + 'static {
+    /// Untrusted (revision, digest) candidates; preparation authenticates each before use.
+    fn preparation_candidates(
+        &self,
+        handled: &std::collections::HashSet<String>,
+    ) -> Vec<(String, String)> {
+        let _ = handled;
+        Vec::new()
+    }
+
+    /// Change marker for preparation inputs; absent markers use capped retry polling.
+    fn preparation_stamp(&self, _: &str) -> Option<String> {
+        None
+    }
+
     /// No generic store health protocol exists. Implementations without a check fail closed.
     fn ready(&self) -> bool {
         false
@@ -142,6 +156,60 @@ fn bounded_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Optio
 }
 
 impl Platform for LocalPlatform {
+    fn preparation_stamp(&self, digest: &str) -> Option<String> {
+        let hex = digest.strip_prefix("sha256:")?;
+        let signature = self.directory.join(format!("{hex}.signature.json"));
+        let evidence = bounded_json::<crate::artifact_signature::Evidence>(&signature);
+        let root = evidence
+            .filter(|e| crate::artifact_signature::key_id_valid(&e.key_id))
+            .map(|e| self.trust_roots.join(format!("{}.json", e.key_id)));
+        let stamp = |path: &std::path::Path| {
+            std::fs::metadata(path)
+                .ok()
+                .map(|m| (m.len(), m.modified().ok()))
+        };
+        Some(format!(
+            "{:?}",
+            (
+                stamp(&signature),
+                stamp(&self.directory.join(format!("{hex}.wasm"))),
+                root.as_deref().and_then(stamp)
+            )
+        ))
+    }
+
+    fn preparation_candidates(
+        &self,
+        handled: &std::collections::HashSet<String>,
+    ) -> Vec<(String, String)> {
+        let Ok(entries) = std::fs::read_dir(&self.directory) else {
+            return Vec::new();
+        };
+        entries
+            .filter_map(|entry| {
+                let path = entry.ok()?.path();
+                if !path.file_name()?.to_str()?.ends_with(".signature.json") {
+                    return None;
+                }
+                let name = path
+                    .file_name()?
+                    .to_str()?
+                    .strip_suffix(".signature.json")?;
+                if handled.contains(&format!("sha256:{name}")) {
+                    return None;
+                }
+                let evidence = bounded_json::<crate::artifact_signature::Evidence>(&path)?;
+                if evidence.provenance.artifact_digest != format!("sha256:{name}") {
+                    return None;
+                }
+                Some((
+                    evidence.provenance.revision,
+                    evidence.provenance.artifact_digest,
+                ))
+            })
+            .collect()
+    }
+
     fn ready(&self) -> bool {
         std::fs::read_dir(&self.directory).is_ok()
     }

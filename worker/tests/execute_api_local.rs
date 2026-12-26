@@ -619,6 +619,11 @@ fn an_import_the_projection_does_not_declare_or_the_worker_does_not_allow_is_422
     );
     // An undeclared Falcone interface with `imports: []`.
     assert_eq!(code(&harness.run(&Spec::new(&none))), undeclared);
+    assert!(
+        harness.world.usage.lock().unwrap().last().unwrap()["load_duration_ns"]
+            .as_u64()
+            .is_some()
+    );
     // An undeclared interface beside a non-empty list.
     let partial = Spec::new(&both).with(|s| s.imports = vec!["logging"]);
     assert_eq!(code(&harness.run(&partial)), undeclared);
@@ -1718,19 +1723,18 @@ fn stalled_step(stall: Stall, leave: Leave) {
             "{stall:?}"
         );
     }
-    // Let the abandoned step go: it must publish nothing and leave nothing behind.
+    // Leaving the invocation must not discard the independently budgeted compilation.
+    // Once released, it publishes one complete entry and leaves no staging files.
     drop(gate);
     wait_for_abandoned_steps(&harness);
     let leftover = cache_entries(&harness);
-    if matches!(stall, Stall::Setup) {
-        assert_eq!(
-            leftover.len(),
-            1,
-            "{stall:?}: only the warmed entry: {leftover:?}"
-        );
-    } else {
-        assert!(leftover.is_empty(), "{stall:?}: partial entry {leftover:?}");
-    }
+    assert_eq!(leftover.len(), 1, "{stall:?}: cached entry: {leftover:?}");
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 200, "{stall:?}");
+    assert_eq!(
+        harness.world.usage.lock().unwrap().last().unwrap()["cold_start"],
+        false,
+        "{stall:?}: the later invocation must reuse the completed compilation"
+    );
     // A following execute is admitted.
     let next = harness
         .world
@@ -2851,4 +2855,571 @@ fn alpha_python_execution_proof() {
         status.success() || status.code() == Some(77),
         "alpha Python proof failed"
     );
+}
+
+#[test]
+fn shared_compilation_survives_repeated_short_calls_without_using_step_capacity() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let harness = Arc::new(Harness::new(2));
+    let other = harness
+        .world
+        .add(&guest(&[], 2, &[(1024, OK_JSON)], &ret(OK_JSON.len())));
+    assert_eq!(harness.run(&Spec::new(&other)).status, 200);
+    let digest = harness.world.add(&success());
+    let count = Arc::new(AtomicUsize::new(0));
+    let (arrived, reached) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let compiles = count.clone();
+    harness.server.cache_hooks().set(move |stage| {
+        if stage == Stage::Compile {
+            compiles.fetch_add(1, Ordering::AcqRel);
+            let _ = arrived.send(());
+            let _ = held.lock().unwrap().recv_timeout(LONG);
+        }
+    });
+    let first = harness.spawn(&Spec::new(&digest).with(|s| s.timeout_ms = 300));
+    reached.recv_timeout(LONG).unwrap();
+    let second = harness.spawn(&Spec::new(&digest).with(|s| s.timeout_ms = 300));
+    assert_eq!(first.join().unwrap().status, 504);
+    assert_eq!(second.join().unwrap().status, 504);
+    for _ in 0..5 {
+        assert_eq!(
+            harness
+                .run(&Spec::new(&digest).with(|s| s.timeout_ms = 100))
+                .status,
+            504
+        );
+        assert_eq!(harness.run(&Spec::new(&other)).status, 200);
+    }
+    assert_eq!(count.load(Ordering::Acquire), 1);
+    drop(release);
+    wait_for_abandoned_steps(&harness);
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
+    assert_eq!(count.load(Ordering::Acquire), 1);
+}
+
+#[test]
+fn local_components_are_prepared_at_start_and_on_arrival_after_signature_verification() {
+    use falcone_serverless_worker::server::LocalPlatform;
+    struct Counted {
+        inner: LocalPlatform,
+        reads: AtomicUsize,
+    }
+    impl Platform for Counted {
+        fn preparation_candidates(
+            &self,
+            handled: &std::collections::HashSet<String>,
+        ) -> Vec<(String, String)> {
+            self.inner.preparation_candidates(handled)
+        }
+        fn preparation_stamp(&self, digest: &str) -> Option<String> {
+            self.inner.preparation_stamp(digest)
+        }
+        fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable> {
+            self.reads.fetch_add(1, Ordering::AcqRel);
+            self.inner.artifact(digest)
+        }
+        fn verify_artifact(&self, revision: &str, digest: &str, bytes: &[u8]) -> bool {
+            self.inner.verify_artifact(revision, digest, bytes)
+        }
+        fn bind(
+            &self,
+            context: &Context,
+            credential: Secret,
+        ) -> Result<Arc<dyn Bindings>, Unavailable> {
+            self.inner.bind(context, credential)
+        }
+    }
+    let dir = TempDir::new("preparation");
+    let artifacts = dir.0.join("artifacts");
+    let roots = dir.0.join("roots");
+    std::fs::create_dir_all(&artifacts).unwrap();
+    std::fs::create_dir_all(&roots).unwrap();
+    let write = |bytes: &[u8], signed: bool| {
+        let digest = format!("sha256:{:x}", Sha256::digest(bytes));
+        let hex = digest.strip_prefix("sha256:").unwrap();
+        std::fs::write(artifacts.join(format!("{hex}.wasm")), bytes).unwrap();
+        let mut evidence = artifact_evidence(&digest);
+        std::fs::write(
+            roots.join(format!("{}.json", evidence.key_id)),
+            serde_json::to_vec(&artifact_root()).unwrap(),
+        )
+        .unwrap();
+        if !signed {
+            evidence.signature[0] ^= 1;
+        }
+        std::fs::write(
+            artifacts.join(format!("{hex}.signature.json")),
+            serde_json::to_vec(&evidence).unwrap(),
+        )
+        .unwrap();
+    };
+    write(&success(), true);
+    let platform = Arc::new(Counted {
+        inner: LocalPlatform::new(&artifacts).with_trust_roots(&roots),
+        reads: AtomicUsize::new(0),
+    });
+    let server = Server::start(config(&dir, 1), platform.clone()).unwrap();
+    let entries = || {
+        std::fs::read_dir(dir.0.join("cache"))
+            .unwrap()
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|ext| ext == "cache"))
+            .count()
+    };
+    let wait = |wanted| {
+        let until = Instant::now() + LONG;
+        while entries() != wanted {
+            assert!(
+                Instant::now() < until,
+                "background preparation did not finish"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    wait(1);
+    let original = format!("{:x}", Sha256::digest(success()));
+    std::fs::copy(
+        artifacts.join(format!("{original}.signature.json")),
+        artifacts.join(format!("{}.signature.json", "0".repeat(64))),
+    )
+    .unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let compiles = count.clone();
+    let validations = Arc::new(AtomicUsize::new(0));
+    let observed = validations.clone();
+    server.cache_hooks().set(move |stage| {
+        if stage == falcone_serverless_worker::cache::hooks::Stage::Validate {
+            observed.fetch_add(1, Ordering::AcqRel);
+        }
+        if stage == falcone_serverless_worker::cache::hooks::Stage::Compile {
+            compiles.fetch_add(1, Ordering::AcqRel);
+        }
+    });
+    write(
+        &guest(&[], 2, &[(1024, OK_JSON)], &ret(OK_JSON.len())),
+        true,
+    );
+    wait(2);
+    write(&spin(), false);
+    write(b"invalid component", true);
+    let until = Instant::now() + LONG;
+    while validations.load(Ordering::Acquire) < 2 || server.abandoned_running() != 0 {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Wait for two real scans: neither invalid signature nor failed validation retries.
+    let until = Instant::now() + LONG;
+    let scanned = server.hooks().preparation_scans.load(Ordering::Acquire);
+    while server.hooks().preparation_scans.load(Ordering::Acquire) < scanned + 2 {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    let reads = platform.reads.load(Ordering::Acquire);
+    let scans = server.hooks().preparation_scans.load(Ordering::Acquire);
+    let until = Instant::now() + LONG;
+    while server.hooks().preparation_scans.load(Ordering::Acquire) < scans + 2 {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    assert_eq!(validations.load(Ordering::Acquire), 2);
+    assert_eq!(entries(), 2);
+    assert_eq!(platform.reads.load(Ordering::Acquire), reads);
+    assert_eq!(count.load(Ordering::Acquire), 1);
+    assert_eq!(server.running(), 0);
+    // Replacing failed evidence makes the previously rejected digest eligible again.
+    write(&spin(), true);
+    wait(3);
+}
+
+#[test]
+fn shutdown_kills_and_reaps_worker_owned_compilation_after_the_caller_leaves() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let dir = TempDir::new("compile-shutdown");
+    let config = config(&dir, 1);
+    let world = Arc::new(World::default());
+    let digest = world.add(&success());
+    let server = Server::start(config, world).unwrap();
+    let hooks = server.cache_hooks();
+    let (arrived, reached) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    hooks.set(move |stage| {
+        if stage == Stage::ChildSpawned {
+            arrived.send(()).unwrap();
+            let _ = held.lock().unwrap().recv_timeout(LONG);
+        }
+    });
+    let addr = server.execute_addr();
+    let request = Spec::new(&digest)
+        .with(|s| s.timeout_ms = 300)
+        .request()
+        .to_string();
+    let pending = std::thread::spawn(move || post(addr, "/v1/execute", request.as_bytes()));
+    reached.recv_timeout(LONG).unwrap();
+    let pid = hooks.child_pid.load(Ordering::Acquire);
+    assert_eq!(pending.join().unwrap().status, 504);
+    let started = Instant::now();
+    let shutdown = std::thread::spawn(move || drop(server));
+    // The accept loop exits only after shutdown has set the shared stop flag.
+    while TcpStream::connect_timeout(&addr, Duration::from_millis(20)).is_ok() {
+        assert!(started.elapsed() < Duration::from_secs(2));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    drop(release);
+    shutdown.join().unwrap();
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(
+        !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+        "compile child survived shutdown or was not reaped"
+    );
+}
+
+#[test]
+fn transient_preparation_failure_recovers_and_completed_components_are_released() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let harness = Harness::new(1);
+    let digest = harness.world.add(&success());
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let observed = attempts.clone();
+    harness.server.cache_hooks().set(move |stage| {
+        if stage == Stage::Compile {
+            observed.fetch_add(1, Ordering::AcqRel);
+        }
+        if stage == Stage::ChildSpawned && observed.load(Ordering::Acquire) == 1 {
+            panic!("transient compiler failure");
+        }
+    });
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 500);
+    let pid = harness
+        .server
+        .cache_hooks()
+        .child_pid
+        .load(Ordering::Acquire);
+    assert!(
+        !std::path::Path::new(&format!("/proc/{pid}")).exists(),
+        "panic left the compiler child alive or unreaped"
+    );
+    let until = Instant::now() + LONG;
+    loop {
+        let response = harness.run(&Spec::new(&digest));
+        if response.status == 200 {
+            break;
+        }
+        assert_eq!(response.status, 500);
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    assert_eq!(attempts.load(Ordering::Acquire), 2);
+    let loads = harness
+        .server
+        .cache_hooks()
+        .deserializations
+        .load(Ordering::Acquire);
+    // Each completed job is removed. Later calls authenticate and deserialize the
+    // disk entry instead of keeping every revision's native component resident.
+    for _ in 0..4 {
+        assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
+    }
+    assert_eq!(
+        harness
+            .server
+            .cache_hooks()
+            .deserializations
+            .load(Ordering::Acquire),
+        loads + 4
+    );
+    assert_eq!(attempts.load(Ordering::Acquire), 2);
+}
+
+#[test]
+fn background_preparation_retries_signature_published_before_component() {
+    use falcone_serverless_worker::server::LocalPlatform;
+    let dir = TempDir::new("signature-first");
+    let artifacts = dir.0.join("artifacts");
+    let roots = dir.0.join("roots");
+    std::fs::create_dir_all(&artifacts).unwrap();
+    std::fs::create_dir_all(&roots).unwrap();
+    let bytes = success();
+    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    let evidence = artifact_evidence(&digest);
+    std::fs::write(
+        roots.join(format!("{}.json", evidence.key_id)),
+        serde_json::to_vec(&artifact_root()).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        artifacts.join(format!("{hex}.signature.json")),
+        serde_json::to_vec(&evidence).unwrap(),
+    )
+    .unwrap();
+    let server = Server::start(
+        config(&dir, 1),
+        Arc::new(LocalPlatform::new(&artifacts).with_trust_roots(&roots)),
+    )
+    .unwrap();
+    let until = Instant::now() + LONG;
+    while server.hooks().preparation_scans.load(Ordering::Acquire) == 0 {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    std::fs::write(artifacts.join(format!("{hex}.wasm")), bytes).unwrap();
+    let until = Instant::now() + LONG;
+    while std::fs::read_dir(dir.0.join("cache"))
+        .unwrap()
+        .filter_map(Result::ok)
+        .all(|e| e.path().extension().is_none_or(|ext| ext != "cache"))
+    {
+        assert!(
+            Instant::now() < until,
+            "signature-first artifact was never prepared"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(server.running(), 0);
+}
+
+#[test]
+fn a_compiler_killed_on_its_first_attempt_is_retried_by_a_later_call() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("transient-child");
+    let wrapper = dir.0.join("compiler");
+    let marker = dir.0.join("attempted");
+    let quote =
+        |path: &std::path::Path| format!("'{}'", path.display().to_string().replace('\'', "'\\''"));
+    std::fs::write(&wrapper, format!(
+        "#!/bin/sh\nif [ ! -e {marker} ]; then\n touch {marker}\n kill -9 $$\nfi\nexec {compiler} \"$@\"\n",
+        marker = quote(&marker), compiler = quote(&compiler()),
+    )).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let harness = Harness::with(1, |config| config.compiler = wrapper);
+    let digest = harness.world.add(&success());
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 500);
+    let until = Instant::now() + LONG;
+    loop {
+        let response = harness.run(&Spec::new(&digest));
+        if response.status == 200 {
+            break;
+        }
+        assert_eq!(response.status, 500);
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
+}
+
+#[test]
+fn simultaneous_successful_calls_share_one_compilation() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let harness = Arc::new(Harness::new(2));
+    let digest = harness.world.add(&success());
+    let (arrived, reached) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let count = Arc::new(AtomicUsize::new(0));
+    let observed = count.clone();
+    harness.server.cache_hooks().set(move |stage| {
+        if stage == Stage::Compile {
+            observed.fetch_add(1, Ordering::AcqRel);
+            arrived.send(()).unwrap();
+            held.lock().unwrap().recv_timeout(LONG).unwrap();
+        }
+    });
+    let first = harness.spawn(&Spec::new(&digest));
+    reached.recv_timeout(LONG).unwrap();
+    let second = harness.spawn(&Spec::new(&digest));
+    let until = Instant::now() + LONG;
+    while harness
+        .server
+        .hooks()
+        .compilation_waits
+        .load(Ordering::Acquire)
+        < 2
+    {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    release.send(()).unwrap();
+    assert_eq!(first.join().unwrap().status, 200);
+    assert_eq!(second.join().unwrap().status, 200);
+    assert_eq!(count.load(Ordering::Acquire), 1);
+    assert!(
+        harness
+            .world
+            .usage
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|fact| fact["cold_start"] == true)
+    );
+}
+
+#[test]
+fn transient_compiler_failure_recovers_after_four_failed_attempts() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("transient-four");
+    let wrapper = dir.0.join("compiler");
+    let marker = dir.0.join("attempts");
+    let quote =
+        |path: &std::path::Path| format!("'{}'", path.display().to_string().replace('\'', "'\\''"));
+    std::fs::write(&wrapper, format!(
+        "#!/bin/sh\nn=0\nif [ -f {marker} ]; then read n < {marker}; fi\nn=$((n+1))\necho $n > {marker}\nif [ $n -le 4 ]; then kill -9 $$; fi\nexec {compiler} \"$@\"\n",
+        marker = quote(&marker), compiler = quote(&compiler()),
+    )).unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let harness = Harness::with(1, |config| config.compiler = wrapper);
+    let digest = harness.world.add(&success());
+    let until = Instant::now() + Duration::from_secs(40);
+    loop {
+        let response = harness.run(&Spec::new(&digest));
+        if response.status == 200 {
+            break;
+        }
+        assert_eq!(response.status, 500);
+        assert!(Instant::now() < until, "transient failure became permanent");
+        std::thread::yield_now();
+    }
+    assert_eq!(std::fs::read_to_string(marker).unwrap().trim(), "5");
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
+}
+
+#[test]
+fn validation_timeout_records_interrupted_load_duration() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let harness = Arc::new(Harness::new(1));
+    let digest = harness.world.add(&success());
+    let (arrived, reached) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    harness.server.cache_hooks().set(move |stage| {
+        if stage == Stage::InvocationValidate {
+            arrived.send(()).unwrap();
+            let _ = held.lock().unwrap().recv_timeout(LONG);
+        }
+    });
+    let pending = harness.spawn(&Spec::new(&digest).with(|s| s.timeout_ms = 300));
+    reached.recv_timeout(LONG).unwrap();
+    assert_eq!(pending.join().unwrap().status, 504);
+    assert!(
+        harness.world.usage.lock().unwrap().last().unwrap()["load_duration_ns"]
+            .as_u64()
+            .unwrap()
+            > 0
+    );
+    drop(release);
+    wait_for_abandoned_steps(&harness);
+}
+
+#[test]
+fn shutdown_answers_both_active_and_queued_compilation_waiters() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let dir = TempDir::new("queued-shutdown");
+    let world = Arc::new(World::default());
+    let first = world.add(&success());
+    let second = world.add(&guest(&[], 2, &[(1024, OK_JSON)], &ret(OK_JSON.len())));
+    let server = Server::start(config(&dir, 2), world).unwrap();
+    let hooks = server.cache_hooks();
+    let (arrived, reached) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    hooks.set(move |stage| {
+        if stage == Stage::ChildSpawned {
+            arrived.send(()).unwrap();
+            let _ = held.lock().unwrap().recv_timeout(LONG);
+        }
+    });
+    let addr = server.execute_addr();
+    let invoke = |digest: &str| {
+        let request = Spec::new(digest)
+            .with(|s| s.timeout_ms = 8000)
+            .request()
+            .to_string();
+        std::thread::spawn(move || post(addr, "/v1/execute", request.as_bytes()))
+    };
+    let active = invoke(&first);
+    reached.recv_timeout(LONG).unwrap();
+    let pid = hooks.child_pid.load(Ordering::Acquire);
+    let queued = invoke(&second);
+    let until = Instant::now() + LONG;
+    while server.hooks().compilation_waits.load(Ordering::Acquire) < 2 {
+        assert!(Instant::now() < until);
+        std::thread::yield_now();
+    }
+    let started = Instant::now();
+    let shutdown = std::thread::spawn(move || drop(server));
+    while TcpStream::connect_timeout(&addr, Duration::from_millis(20)).is_ok() {
+        assert!(started.elapsed() < Duration::from_secs(2));
+        std::thread::yield_now();
+    }
+    drop(release);
+    shutdown.join().unwrap();
+    for waiter in [active, queued] {
+        assert_eq!(
+            code(&waiter.join().unwrap()),
+            (500, "execution_failed".into(), "internal_error".into())
+        );
+    }
+    assert!(started.elapsed() < Duration::from_secs(2));
+    assert!(!std::path::Path::new(&format!("/proc/{pid}")).exists());
+}
+
+#[test]
+fn background_preparation_stops_retrying_an_always_failing_compiler() {
+    use falcone_serverless_worker::server::LocalPlatform;
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = TempDir::new("bounded-preparation");
+    let artifacts = dir.0.join("artifacts");
+    let roots = dir.0.join("roots");
+    std::fs::create_dir_all(&artifacts).unwrap();
+    std::fs::create_dir_all(&roots).unwrap();
+    let bytes = success();
+    let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
+    let hex = digest.strip_prefix("sha256:").unwrap();
+    let evidence = artifact_evidence(&digest);
+    std::fs::write(artifacts.join(format!("{hex}.wasm")), bytes).unwrap();
+    std::fs::write(
+        artifacts.join(format!("{hex}.signature.json")),
+        serde_json::to_vec(&evidence).unwrap(),
+    )
+    .unwrap();
+    std::fs::write(
+        roots.join(format!("{}.json", evidence.key_id)),
+        serde_json::to_vec(&artifact_root()).unwrap(),
+    )
+    .unwrap();
+    let wrapper = dir.0.join("compiler");
+    let marker = dir.0.join("attempts");
+    let quoted = format!("'{}'", marker.display().to_string().replace('\'', "'\\''"));
+    std::fs::write(
+        &wrapper,
+        format!("#!/bin/sh\necho attempt >> {quoted}\nexit 1\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut config = config(&dir, 1);
+    config.compiler = wrapper;
+    let server = Server::start(
+        config,
+        Arc::new(LocalPlatform::new(&artifacts).with_trust_roots(&roots)),
+    )
+    .unwrap();
+    let spawns = || {
+        std::fs::read_to_string(&marker)
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+    let until = Instant::now() + Duration::from_secs(20);
+    while spawns() < 3 {
+        assert!(Instant::now() < until, "background retries did not run");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    // The next backoff is four seconds. Observe several scans beyond it,
+    // without any invocation to drive a retry.
+    std::thread::sleep(Duration::from_secs(7));
+    assert_eq!(spawns(), 3);
+    drop(server);
 }
