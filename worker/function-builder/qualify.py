@@ -192,6 +192,11 @@ def qualify(image, destination, backend="docker"):
         '{"APP_NAME":"café"}'.encode()).hexdigest()
     assert 'café' not in json.dumps(configured, ensure_ascii=False)
     cases.append(dict(component='settings.wasm', input={}, expected='café', logs=[]))
+    # componentize-py clears environ after initialization; read it during calls too.
+    build(b'import os\ndef main(p):\n value=os.environ.get("APP_NAME", "missing")\n os.environ.pop("APP_NAME", None)\n return value\n',
+          'settings-runtime', environment={'APP_NAME': 'café'})
+    for _ in range(2):
+        cases.append(dict(component='settings-runtime.wasm', input={}, expected='café', logs=[]))
     build(plain, 'refused-setting', 'SETTING_NOT_ALLOWED', environment={'API_KEY': 'refused'})
     for name, expression, expected_logs in [
             ('log-lines', 'print("x\\n" * 250, end="")', ['x'] * 200),
