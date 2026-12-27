@@ -1766,10 +1766,28 @@ stalled_steps! {
 
 #[test]
 fn a_large_cold_artifact_is_validated_under_the_deadline_and_cancellation() {
+    // Gate per-invocation validation: worker-owned preparation can outlive a
+    // cancelled call, and a short call may time out before preparation starts.
+    fn install(harness: &Harness, stall: Stall) -> Gate {
+        assert!(matches!(stall, Stall::Validate));
+        let (reached_tx, reached) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let release_rx = Mutex::new(release_rx);
+        harness.server.cache_hooks().set(move |stage| {
+            if stage == falcone_serverless_worker::cache::hooks::Stage::InvocationValidate {
+                let _ = reached_tx.send(());
+                let _ = release_rx.lock().unwrap().recv_timeout(LONG);
+            }
+        });
+        Gate {
+            reached,
+            _release: release,
+        }
+    }
     // About 48 MiB of component: a data segment that validation must scan.
     let big = guest(
         &[],
-        64,
+        768,
         &[
             (4096, &"x".repeat(48 * 1024 * 1024 - 8192)),
             (1024, OK_JSON),
@@ -1797,18 +1815,21 @@ fn a_large_cold_artifact_is_validated_under_the_deadline_and_cancellation() {
     drop(gate);
     wait_for_abandoned_steps(&harness);
     // A short timeout during validation.
-    let spec = Spec::new(&digest).with(|s| s.timeout_ms = 300);
+    let spec = Spec::new(&digest).with(|s| s.timeout_ms = 1500);
+    let gate = install(&harness, Stall::Validate);
     let started = Instant::now();
-    let reply = harness.run(&spec);
+    let pending = harness.spawn(&spec);
+    gate.reached.recv_timeout(LONG).unwrap();
+    let reply = pending.join().unwrap();
     assert_eq!(code(&reply).1, "timeout");
     assert!(
-        started.elapsed() < Duration::from_millis(300) + BUDGET,
+        started.elapsed() < Duration::from_millis(1500) + BUDGET,
         "{:?}",
         started.elapsed()
     );
+    drop(gate);
     wait_for_abandoned_steps(&harness);
-    let ok = harness.world.add(&success());
-    assert_eq!(harness.run(&Spec::new(&ok)).status, 200);
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
 }
 
 // --- tests: HTTP ceilings, transfer deadlines and slot recovery ---------------------------
