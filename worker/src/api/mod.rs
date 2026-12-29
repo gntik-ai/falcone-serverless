@@ -9,6 +9,7 @@
 //!
 //! Parsing is JSON only. Nothing in this module loads, compiles or executes a guest.
 
+mod components;
 pub mod functions_v1;
 
 pub(crate) mod grants;
@@ -22,6 +23,7 @@ pub(crate) mod service;
 mod types;
 mod wire;
 
+pub use components::{MAX_COMPONENT_DIGESTS, parse_component_status};
 pub use messages::{CancelMessage, UpdateMessage};
 pub use projection::Projection;
 pub use refusal::{Class, Code, Reason, Refusal};

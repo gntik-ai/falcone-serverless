@@ -2,7 +2,8 @@
 //!
 //! Pod-local listeners with independent, fixed limits and deadlines:
 //!
-//! - the **execute listener** serves only `POST /v1/execute`;
+//! - the **execute listener** serves only `POST /v1/execute` and the read-only
+//!   `POST /v1/components`;
 //! - the **control listener** serves only `POST /v1/cancel` and `POST /v1/update`;
 //! - an optional **probe listener** serves only configured startup/readiness paths and `/livez`.
 //!
@@ -27,7 +28,7 @@ mod supervise;
 pub mod usage;
 
 pub use http::Deadlines;
-pub use platform::{LocalPlatform, Platform, Secret, Unavailable};
+pub use platform::{Component, LocalPlatform, Platform, Secret, Unavailable};
 pub use redact::{LINE_CHARS, MARKER, MAX_LINES, Redactor, SCAN_BUDGET_CHARS};
 pub use supervise::Abandoned;
 
@@ -440,7 +441,10 @@ impl Server {
                     && !path
                         .bytes()
                         .any(|c| c <= 32 || c >= 127 || matches!(c, b'?' | b'#'))
-                    && !matches!(path, "/livez" | "/v1/execute" | "/v1/cancel" | "/v1/update")
+                    && !matches!(
+                        path,
+                        "/livez" | "/v1/execute" | "/v1/components" | "/v1/cancel" | "/v1/update"
+                    )
             };
             if !valid(&probe.startup_path)
                 || !valid(&probe.readiness_path)
@@ -672,11 +676,15 @@ fn serve_execute(shared: &Arc<Shared>, stream: &mut TcpStream, deadlines: Deadli
         Ok(head) => head,
         Err(error) => return unreadable(stream, error, deadlines),
     };
-    if head.method != "POST" || head.path != "/v1/execute" {
+    let components = head.path == "/v1/components";
+    if head.method != "POST" || (head.path != "/v1/execute" && !components) {
         return not_found(stream, deadlines);
     }
     if !authorized(shared, &head, "execute") {
         return unauthorized(stream, deadlines);
+    }
+    if components {
+        return serve_components(shared, stream, &mut head, deadlines);
     }
     let Some(length) = head.content_length else {
         return unreadable(stream, Unreadable::Malformed, deadlines);
@@ -693,6 +701,31 @@ fn serve_execute(shared: &Arc<Shared>, stream: &mut TcpStream, deadlines: Deadli
     };
     let (status, response) = run::execute(shared, &body, slot);
     let _ = http::respond(stream, status, &response, deadlines.response);
+}
+
+/// Which of the named components are prepared. It takes no execution slot, starts nothing and
+/// waits for no compilation.
+fn serve_components(
+    shared: &Arc<Shared>,
+    stream: &mut TcpStream,
+    head: &mut Head,
+    deadlines: Deadlines,
+) {
+    let length = match head.content_length {
+        Some(length) if length <= http::MAX_CONTROL => length,
+        Some(_) => return unreadable(stream, Unreadable::BodyTooLarge, deadlines),
+        None => return unreadable(stream, Unreadable::Malformed, deadlines),
+    };
+    let body = match http::read_body(stream, head, length, deadlines) {
+        Ok(body) => body,
+        Err(error) => return unreadable(stream, error, deadlines),
+    };
+    let Ok(digests) = api::parse_component_status(&body) else {
+        let invalid = Refusal::new(Code::InvalidRequest, Reason::MalformedMessage);
+        return http::refuse(stream, &invalid, deadlines.response);
+    };
+    let response = compilation::status(shared, &digests);
+    let _ = http::respond(stream, 200, &response, deadlines.response);
 }
 
 /// Every execution slot is busy. The body is not waited for; only bytes that already arrived

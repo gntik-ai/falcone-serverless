@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:falcone:contracts:worker-execution-api:1:component-status",
+  "title": "ctr-worker-execution-api v1 component status request and response",
+  "oneOf": [
+    { "$ref": "#/$defs/request" },
+    { "$ref": "#/$defs/response" }
+  ],
+  "$defs": {
+    "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "type", "digests"],
+      "properties": {
+        "version": { "const": "1" },
+        "type": { "const": "component_status" },
+        "digests": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/digest" }
+        }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "type", "components"],
+      "properties": {
+        "version": { "const": "1" },
+        "type": { "const": "component_status" },
+        "components": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/component" }
+        }
+      }
+    },
+    "component": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["digest", "state"],
+      "properties": {
+        "digest": { "$ref": "#/$defs/digest" },
+        "state": { "enum": ["ready", "preparing", "failed", "unknown"] },
+        "reason": {
+          "enum": [
+            "artifact_signature_invalid",
+            "artifact_unavailable",
+            "artifact_rejected",
+            "compile_failed"
+          ]
+        }
+      },
+      "if": { "properties": { "state": { "const": "failed" } } },
+      "then": { "required": ["reason"] },
+      "else": { "not": { "required": ["reason"] } }
+    }
+  }
+}
