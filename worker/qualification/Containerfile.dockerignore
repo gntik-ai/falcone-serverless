@@ -1,0 +1,8 @@
+# Used instead of the root .dockerignore for the qualification image only: the same exclusions,
+# plus the contracts its suites embed. The other images keep docs/ out of their context.
+docs/
+!docs/contracts/runtime-metrics/v1.1/catalogue.json
+!docs/contracts/runtime-metrics/v1.2/catalogue.json
+!docs/contracts/wasm-attempt-usage/v1.schema.json
+target/
+.git

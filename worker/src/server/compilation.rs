@@ -1,5 +1,5 @@
 //! Worker-owned, serialized compilation shared by digest and independent of callers.
-use super::{Component, Shared, supervise};
+use super::{Component, Shared, supervise, sweep};
 use crate::artifact::supervisor::CompileLimits;
 use crate::cache::{Cache, Loaded};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -114,6 +114,22 @@ impl Registry {
 
     pub fn pending(&self) -> usize {
         Self::pending_in(&self.state.lock().unwrap())
+    }
+
+    /// Runs `action` only while `digest` is neither queued nor compiling; it cannot be
+    /// enqueued until `action` returns.
+    pub(super) fn while_idle(&self, digest: &str, action: &mut dyn FnMut()) {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let compiling = state
+            .entries
+            .get(digest)
+            .is_some_and(|entry| entry.ticket.result.lock().unwrap().is_none());
+        if !compiling {
+            action();
+        }
     }
 
     fn close(&self) {
@@ -235,8 +251,18 @@ fn state_of(shared: &Shared, cache: &Cache, digest: &str) -> (&'static str, Opti
 pub(super) fn work(shared: Arc<Shared>) {
     let mut seen = HashSet::<String>::new();
     let mut next_scan = Instant::now();
+    let mut next_sweep = Instant::now();
     let mut stamps = HashMap::<String, Option<String>>::new();
+    let mut sweeper = sweep::sweeper(&shared);
     while !shared.stop.load(Ordering::Acquire) {
+        // Due whether or not compilations are queued, which steady requests can keep true.
+        // Also with the cache disabled: an earlier process may have left entries.
+        if Instant::now() >= next_sweep {
+            next_sweep = Instant::now() + SCAN_INTERVAL;
+            sweep::run(&shared, &mut sweeper);
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            shared.hooks.sweeps.fetch_add(1, Ordering::AcqRel);
+        }
         let next = shared.compilations.state.lock().unwrap().queue.pop_front();
         if let Some((digest, bytes)) = next {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

@@ -17,6 +17,7 @@ for name in \
     metrics::tests::pool_config_is_validated \
     metrics::tests::controller_revision_preserves_v1_and_bounds_new_families \
     metrics::tests::controller_revision_negative_records_and_unknown_pools_are_bounded \
+    metrics::tests::cache_revision_preserves_v1_1_and_bounds_the_new_worker_families \
     tests::version_is_the_crate_version
 do
     if output=$(cargo test --workspace --locked -- --exact "$name" 2>&1); then

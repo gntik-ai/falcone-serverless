@@ -20,11 +20,13 @@
 mod compilation;
 mod http;
 pub mod identity;
+mod metrics;
 mod platform;
 mod probe;
 mod redact;
 mod run;
 mod supervise;
+mod sweep;
 pub mod usage;
 
 pub use http::Deadlines;
@@ -44,6 +46,9 @@ use std::time::Duration;
 /// The documented termination budget: how long a cancel waits for its execution to end
 /// before it answers `uncertain`, and the bound on releasing a slot after `until` or a cancel.
 pub const TERMINATION_BUDGET: Duration = Duration::from_millis(500);
+
+/// How long a prepared component whose source is gone is kept, unless configured.
+pub const CACHE_UNUSED_AFTER: Duration = Duration::from_secs(3600);
 
 /// Connections that may be in admission beyond the running executions on the execute listener.
 pub const ADMISSION_CONNECTIONS: usize = 4;
@@ -72,6 +77,13 @@ pub struct ServerConfig {
     pub ceilings: Ceilings,
     pub job_profiles: crate::job::JobProfiles,
     pub cache_dir: std::path::PathBuf,
+    /// A prepared component goes once its source has been gone this long; `None` keeps it.
+    pub cache_unused_after: Option<Duration>,
+    /// A cache that stays above this size is reported; it never removes a component sooner
+    /// than `cache_unused_after` allows. `None` sets no limit.
+    pub cache_max_bytes: Option<u64>,
+    /// Serves `GET /metrics`. A listener that cannot bind does not stop the worker.
+    pub metrics_addr: Option<SocketAddr>,
     /// The trusted compile child, beside the worker binary.
     pub compiler: std::path::PathBuf,
     pub execute_deadlines: Deadlines,
@@ -102,6 +114,9 @@ impl ServerConfig {
             ceilings,
             job_profiles: Default::default(),
             cache_dir,
+            cache_unused_after: Some(CACHE_UNUSED_AFTER),
+            cache_max_bytes: None,
+            metrics_addr: None,
             compiler,
             execute_deadlines: Deadlines::EXECUTE,
             control_deadlines: Deadlines::CONTROL,
@@ -229,6 +244,8 @@ pub mod hooks {
         pub guests_started: AtomicUsize,
         /// Completed preparation directory scans.
         pub preparation_scans: AtomicUsize,
+        /// Completed cache removal sweeps.
+        pub sweeps: AtomicUsize,
         /// Invocations that joined a compilation ticket.
         pub compilation_waits: AtomicUsize,
     }
@@ -336,6 +353,10 @@ pub(crate) struct Shared {
     pub(crate) platform: Arc<dyn Platform>,
     cache: Mutex<Cache>,
     compilations: compilation::Registry,
+    /// Running executions and last use, by component digest.
+    uses: Mutex<HashMap<String, sweep::Use>>,
+    cache_bytes: AtomicU64,
+    cache_removals: AtomicU64,
     pub(crate) abandoned: Arc<Abandoned>,
     running: Arc<Gauge>,
     execute_connections: Arc<Gauge>,
@@ -418,6 +439,7 @@ pub struct Server {
     execute_addr: SocketAddr,
     control_addr: SocketAddr,
     probe_addr: Option<SocketAddr>,
+    metrics_addr: Option<SocketAddr>,
     threads: Vec<std::thread::JoinHandle<()>>,
 }
 
@@ -469,6 +491,9 @@ impl Server {
             platform,
             cache: Mutex::new(cache),
             compilations: compilation::Registry::new(config.concurrency.max(4)),
+            uses: Mutex::default(),
+            cache_bytes: AtomicU64::new(0),
+            cache_removals: AtomicU64::new(0),
             abandoned: Arc::new(Abandoned::new(config.abandoned_steps)),
             running: Gauge::new(config.concurrency),
             execute_connections: Gauge::new(config.concurrency + config.admission_connections),
@@ -510,7 +535,24 @@ impl Server {
                     .spawn(move || probe::accept(probe, shared))?,
             );
         }
+        let metrics = shared.config.metrics_addr.and_then(|addr| {
+            TcpListener::bind(addr)
+                .and_then(|listener| Ok((listener.local_addr()?, listener)))
+                .map_err(|error| eprintln!("metrics_unavailable reason={:?}", error.kind()))
+                .ok()
+        });
+        let mut metrics_addr = None;
+        if let Some((addr, listener)) = metrics {
+            metrics_addr = Some(addr);
+            let shared = shared.clone();
+            threads.push(
+                std::thread::Builder::new()
+                    .name("metrics-accept".into())
+                    .spawn(move || metrics::accept(listener, shared))?,
+            );
+        }
         Ok(Self {
+            metrics_addr,
             probe_addr,
             shared,
             execute_addr,
@@ -521,6 +563,10 @@ impl Server {
 
     pub fn probe_addr(&self) -> Option<SocketAddr> {
         self.probe_addr
+    }
+
+    pub fn metrics_addr(&self) -> Option<SocketAddr> {
+        self.metrics_addr
     }
 
     pub fn execute_addr(&self) -> SocketAddr {
@@ -592,6 +638,7 @@ impl Drop for Server {
             Some(self.execute_addr),
             Some(self.control_addr),
             self.probe_addr,
+            self.metrics_addr,
         ]
         .into_iter()
         .flatten()

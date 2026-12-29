@@ -127,6 +127,12 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
         startup_path: config.startup_probe_path.clone(),
         readiness_path: config.readiness_probe_path.clone(),
     });
+    server_config.metrics_addr = Some(SocketAddr::from((
+        Ipv4Addr::UNSPECIFIED,
+        config.metrics_port,
+    )));
+    server_config.cache_unused_after = config.cache_unused_after();
+    server_config.cache_max_bytes = config.cache_max_bytes();
     server_config.interactive_profiles = config.interactive_profiles.clone();
     server_config.job_profiles = config.job_profiles.clone();
     server_config.service_identity = Some(

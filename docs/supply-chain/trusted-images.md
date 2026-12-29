@@ -61,6 +61,8 @@ context. No path that `worker/Containerfile` or `controller/Containerfile` copie
 from the context is excluded, and every `docs/` include in the worker is test-only.
 BuildKit prefers a `<Containerfile>.dockerignore` placed next to a Containerfile, so
 adding one would bypass the root rules; do not add one without updating them.
+The qualification image has one, `worker/qualification/Containerfile.dockerignore`: it
+keeps the same exclusions and re-includes only the contracts its test suites embed.
 
 ### Image age exception
 

@@ -71,6 +71,12 @@ pub trait Platform: Send + Sync + 'static {
         Component::Missing
     }
 
+    /// True only when the component is certainly no longer in the component directory, which
+    /// lets the worker remove what it prepared from it. Missing support keeps everything.
+    fn component_left(&self, _: &str) -> bool {
+        false
+    }
+
     /// Change marker for preparation inputs; absent markers use capped retry polling.
     fn preparation_stamp(&self, _: &str) -> Option<String> {
         None
@@ -192,6 +198,19 @@ impl Platform for LocalPlatform {
             }
             _ => Component::Invalid,
         }
+    }
+
+    fn component_left(&self, digest: &str) -> bool {
+        let Some(hex) = digest.strip_prefix("sha256:") else {
+            return false;
+        };
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return false;
+        }
+        // A directory that is itself unavailable says nothing about its components.
+        self.directory.is_dir()
+            && std::fs::symlink_metadata(self.directory.join(format!("{hex}.wasm")))
+                .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
     }
 
     fn preparation_stamp(&self, digest: &str) -> Option<String> {

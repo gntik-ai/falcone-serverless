@@ -140,6 +140,8 @@ fn run(
     logs: &Arc<Mutex<Logs>>,
     timing: &mut super::usage::Timing,
 ) -> Result<Vec<u8>, Refusal> {
+    // The prepared component is not removed before this execution ends.
+    let _held = super::sweep::Held::new(shared, &plan.artifact_digest);
     // 1. The artifact, from the platform.
     let platform = shared.platform.clone();
     let digest = plan.artifact_digest.clone();
