@@ -77,6 +77,27 @@ def command(work, tool, *args):
             'WASMOPT=' + str(TOOLS / 'tinygo/bin/wasm-opt'), str(tool), *args]
 
 
+def literal(value):
+    """A Go string literal of exactly these UTF-8 bytes; only plain ASCII is left unescaped."""
+    return '"' + ''.join(chr(byte) if 32 <= byte < 127 and byte not in b'"\\' else '\\x%02x' % byte
+                         for byte in value.encode('utf-8')) + '"'
+
+
+def write_settings(work, environment):
+    """An imported package sets the plain settings, so they exist before package main's own
+    variables and init functions, for os.Getenv and os.LookupEnv."""
+    if not environment:
+        return
+    (work / 'falconesettings').mkdir()
+    (work / 'falconesettings/settings.go').write_text(
+        'package falconesettings\n\nimport "os"\n\nfunc init() {\n'
+        + ''.join('\tos.Setenv(%s, %s)\n' % (literal(name), literal(value))
+                  for name, value in sorted(environment.items()))
+        + '}\n')
+    (work / 'settings.go').write_text(
+        'package main\n\nimport _ "falcone.local/function/falconesettings"\n')
+
+
 def diagnose(host, text):
     found = re.search(r'(?:^|\n)(?:[^\n]*[/ ])?source\.go:(\d+)(?::\d+)?:', text)
     if found:
@@ -165,8 +186,7 @@ def build(host, args, out, deadline):
         raise host.Rejected('SOURCE_DIGEST_MISMATCH', 'Source digest does not match request')
     if request.get('entrypoint', 'Main') != 'Main':
         raise host.Rejected('ENTRYPOINT_NOT_FOUND', 'Go entrypoint must be Main')
-    if request.get('environment', {}) not in ({}, None):
-        raise host.Rejected('SETTING_NOT_ALLOWED', 'Plain settings are not supported for Go')
+    environment, settings_evidence = host.settings(request)
     profile = json.loads((ROOT / 'owner-go.json').read_text())
     allowance = profile['evidence']['goBuildAllowance']
     generated = (ROOT / 'wrapper.go.in').read_bytes()
@@ -176,6 +196,7 @@ def build(host, args, out, deadline):
         analyze(host, work, source, deadline)
         (work / 'go.mod').write_text('module falcone.local/function\n\ngo 1.26\n')
         (work / 'wrapper.go').write_bytes(generated)
+        write_settings(work, environment)
         wit = work / 'wit'
         shutil.copytree(TOOLS / 'tinygo/lib/wasi-cli/wit/deps', wit / 'deps')
         shutil.copytree(TOOLS / 'tinygo/lib/wasi-cli/wit', wit / 'deps/cli',
@@ -224,6 +245,8 @@ def build(host, args, out, deadline):
                   wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
                   typeChecked=True, wrapper=dict(originalEntryPoint='Main', digest=host.digest(generated)),
                   wasmTools='1.258.3')
+    if environment:
+        record['environment'] = settings_evidence
     digest = host.digest(component)
     # Go also draws host randomness (including stdlib map seeds); reserve calls in addition
     # to the 201 bounded log calls. Falcone still supplies the admitted execution budgets.

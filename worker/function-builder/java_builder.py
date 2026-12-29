@@ -111,13 +111,36 @@ def core_memories(component):
     return count(component)
 
 
-def translate(host, work, source, deadline):
+def literal(value):
+    """A Java string literal. It never emits \\u, which javac would expand before reading the
+    literal: controls are octal escapes and other non-ASCII characters are written as themselves."""
+    escapes = {'"': '\\"', '\\': '\\\\'}
+    return '"' + ''.join(
+        escapes.get(char) or ('\\%03o' % ord(char) if ord(char) < 32 or ord(char) == 127 else char)
+        for char in value) + '"'
+
+
+def write_settings(work, environment):
+    """The class FalconeJavaTool puts behind System.getenv(name). Users cannot declare or see it."""
+    if not environment:
+        return
+    (work / 'FalconeSettings.java').write_text(
+        'public final class FalconeSettings {\n'
+        '    public static String get(String name) {\n'
+        '        switch (name) {\n'
+        + ''.join('            case %s: return %s;\n' % (literal(name), literal(value))
+                  for name, value in sorted(environment.items()))
+        + '            default: return null;\n        }\n    }\n}\n', encoding='utf-8')
+
+
+def translate(host, work, source, deadline, environment=None):
     """Check and compile Function.java; on success work/out/teavm.js is the TeaVM module."""
     try:
         source.decode('utf-8')
     except UnicodeDecodeError as error:
         raise host.Rejected('SYNTAX_ERROR', 'Invalid Java source', source.count(b'\n', 0, error.start) + 1) from None
     (work / 'Function.java').write_bytes(source)
+    write_settings(work, environment)
     host.run(command(work), deadline, work)
     if (work / 'diagnostic').exists():
         code, line, construct = host.read(work, 'diagnostic', 4096).decode('utf-8').split('\t')
@@ -145,13 +168,12 @@ def build(host, args, out, deadline):
         raise Rejected('SOURCE_DIGEST_MISMATCH', 'Source digest does not match request')
     if request.get('entrypoint', 'main') != 'main':
         raise Rejected('ENTRYPOINT_NOT_FOUND', 'Java entrypoint must be main')
-    if request.get('environment', {}) not in ({}, None):
-        raise Rejected('SETTING_NOT_ALLOWED', 'Plain settings are not supported for Java')
+    environment, settings_evidence = host.settings(request)
     profile = json.loads((ROOT / 'owner-java.json').read_text())
     allowance = profile['evidence']['javaBuildAllowance']
     with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
         work = Path(directory)
-        translate(host, work, source, deadline)
+        translate(host, work, source, deadline, environment)
         (work / 'glue.mjs').write_text(GLUE)
         host.run([str(js_builder.TOOLS / 'esbuild'), 'glue.mjs', '--bundle', '--platform=neutral',
                   '--outfile=user.mjs'] + js_builder.COMMON, deadline, work)
@@ -169,6 +191,8 @@ def build(host, args, out, deadline):
                   wrapper=dict(originalEntryPoint='main', digest=digest(
                       (ROOT / 'FalconeBridge.java').read_bytes() + (GLUE + wrapper).encode())),
                   wasmTools='1.240.0')
+    if environment:
+        record['environment'] = settings_evidence
     manifest = dict(manifestVersion='1', artifactDigest=artifact_digest,
                     languageProfile=dict(name='java', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],

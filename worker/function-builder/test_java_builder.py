@@ -46,7 +46,7 @@ class JavaBuilderTests(unittest.TestCase):
     def test_request_mistakes_never_start_a_tool(self):
         for extra, code in [({'entrypoint': 'Main'}, 'ENTRYPOINT_NOT_FOUND'),
                             ({'sourceDigest': 'wrong'}, 'SOURCE_DIGEST_MISMATCH'),
-                            ({'environment': {'A': 'b'}}, 'SETTING_NOT_ALLOWED'),
+                            ({'environment': {'API_KEY': 'b'}}, 'SETTING_NOT_ALLOWED'),
                             ({'language': 'go'}, 'BUILD_FAILED')]:
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -73,14 +73,14 @@ class JavaBuilderTests(unittest.TestCase):
     def test_pipeline_reports_diagnostics_budgets_size_and_imports(self):
         owner = matrix()['profiles']['java']
         imports = owner['evidence']['javaBuildAllowance']['imports']
-        cases = [(None, None), ('large', 'COMPONENT_TOO_LARGE'), ('imports', 'UNSUPPORTED_IMPORTS'),
+        cases = [(None, None), ('settings', None), ('large', 'COMPONENT_TOO_LARGE'), ('imports', 'UNSUPPORTED_IMPORTS'),
                  ('SYNTAX_ERROR', 'SYNTAX_ERROR'), ('IMPORT_NOT_AVAILABLE', 'IMPORT_NOT_AVAILABLE'),
                  ('other', 'BUILD_FAILED'), ('no-memory', 'BUILD_FAILED'), ('two-memories', 'BUILD_FAILED'),
                  ('two-modules', 'BUILD_FAILED'), ('truncated', 'BUILD_FAILED')]
         for mode, expected in cases:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                request(root)
+                request(root, environment={'APP_NAME': 'plain-value'} if mode == 'settings' else {})
                 (root / 'owner-java.json').write_text(json.dumps(owner))
                 for name in ('java_versions.toml', 'FalconeBridge.java', 'host.wit'):
                     (root / name).write_text('fixture')
@@ -90,6 +90,8 @@ class JavaBuilderTests(unittest.TestCase):
 
                 def run(command, deadline, cwd, capture=False, diagnose=None):
                     commands.append(command)
+                    if 'FalconeJavaTool' in command:
+                        self.assertEqual((cwd / 'FalconeSettings.java').exists(), mode == 'settings')
                     if 'FalconeJavaTool' in command and mode in ('SYNTAX_ERROR', 'IMPORT_NOT_AVAILABLE', 'other'):
                         (cwd / 'diagnostic').write_text(mode + '\t7\tjava.util.StringJoiner')
                     if 'componentize' in command:
@@ -117,6 +119,9 @@ class JavaBuilderTests(unittest.TestCase):
                         self.assertEqual(result['line'], 7)
                 else:
                     self.assertEqual(result['status'], 'succeeded')
+                    self.assertEqual(result['build'].get('environment', {}).get('names'),
+                                     ['APP_NAME'] if mode == 'settings' else None)
+                    self.assertNotIn('plain-value', json.dumps(result))
                     self.assertEqual(result['build']['javascriptProfile'], 'javascript-wasi-v1')
                     self.assertEqual(result['manifest']['languageProfile'], dict(name='java', version='0.14.1'))
                     self.assertEqual(result['manifest']['budgets']['fuel'], 220_000_000)

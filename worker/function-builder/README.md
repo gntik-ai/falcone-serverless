@@ -20,16 +20,8 @@ build --language python --in /in --out /out
 {"version":1,"language":"python","entrypoint":"main","sourceDigest":"sha256:<SHA-256 of exact source.py bytes>"}
 ```
 
-`request.json` may include `environment: {"APP_NAME": "demo"}`. These plain
-settings are built into the component: **they are not for secrets**. They are
-set in Python's `os.environ` before loading the user module. At most 32 names
-are allowed, using only capital ASCII letters, digits and underscore; values
-must be strings without NUL. The canonical UTF-8 JSON object (sorted names,
-no whitespace) must fit in 4096 bytes. Names containing SECRET, PASSWORD,
-TOKEN, KEY or CREDENTIAL are refused with `SETTING_NOT_ALLOWED` (failed result,
-exit 0). Build evidence records only sorted names and the SHA-256 digest of
-that canonical object, never values. JavaScript and TypeScript builds accept no
-settings (see below): a non-empty `environment` is refused with `SETTING_NOT_ALLOWED`.
+`request.json` may include `environment: {"APP_NAME": "demo"}`; see
+[Plain settings](#plain-settings), which holds for every language.
 
 `entrypoint` defaults to `main`. Define `def main(params): return <JSON value>`
 or a different named function. A `class Handler` with `handle(self, params:
@@ -74,6 +66,38 @@ and `BUILD_FAILED`, plus `SETTING_NOT_ALLOWED` for invalid settings. Unexpected 
 never forward raw compiler stderr, paths, or environment contents. An old
 component is removed before every build and after a rejected build.
 
+## Plain settings
+
+Every language accepts `request.json` `environment`, for example `{"APP_NAME": "demo"}`, under
+one shared check (`settings` in `builder.py`). These settings are built into the component: **they
+are not for secrets**, and anyone who holds the component can read them. At most 32 names are
+allowed, using only capital ASCII letters, digits and underscore; values must be strings without
+NUL. The canonical UTF-8 JSON object (sorted names, no whitespace) must fit in 4096 bytes. Names
+containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL are refused with `SETTING_NOT_ALLOWED`
+(failed result, exit 0), as is an `environment` that is not an object (`null` included). Build
+evidence (`build.environment`) records only sorted names and the SHA-256 digest of that canonical
+object, never values. A Python result always has it; the other languages add it only when there is
+at least one setting.
+
+The values are available before the user's code loads, including to top-level code and static
+initializers. They are data in the generated source, never code. No WASI environment is imported:
+the component's imports do not grow.
+
+| Language | Read a setting | Unset name | Notes |
+|---|---|---|---|
+| Python | `os.environ["NAME"]` | `os.environ.get` gives `None` | restored before every call |
+| JavaScript, TypeScript | `process.env.NAME` | `undefined` | `process` has `env` only, nothing else of Node.js; both are read-only (assigning throws) |
+| Go | `os.Getenv("NAME")`, `os.LookupEnv` | `""`, `false` | set by an imported package's `init` |
+| Java | `System.getenv("NAME")` | `null` | `System.getenv()` without a name is not available |
+| .NET | `Environment.GetEnvironmentVariable("NAME")` | `null` | set by a module initializer |
+
+A Go, Java or .NET build without settings generates the same source as before. A JavaScript or
+TypeScript build without settings now has an empty `process.env`, so that reading an unset name
+never fails; this changes its generated wrapper and `wrapper.digest` on purpose. TeaVM's own
+`System.getenv` always answers `null`, so a Java build with settings replaces that one method
+(`SettingsTransformer` in `FalconeJavaTool.java`). In Go, .NET and Java `build.wrapper.digest`
+covers the trusted wrapper only; `build.environment.digest` identifies the values.
+
 ## JavaScript and TypeScript (beta, issue #524)
 
 The same image, request, `result.json`, codes and confinement also build JavaScript and
@@ -90,8 +114,9 @@ main(params)` or `export default`, synchronous or `async`, returning a JSON valu
 default entry point is `main`; with the default name and no `main` export the default
 export is used. A different `entrypoint` must be a named export of that name. `params` is
 the invocation's JSON value (top-level `__ow_*` fields removed, as for Python). Only
-standard JavaScript built into the pinned engine (StarlingMonkey) exists: there is no
-`process`, `fetch`, file system, timer or environment, and no packages.
+standard JavaScript built into the pinned engine (StarlingMonkey) exists, plus `process.env`
+with the [plain settings](#plain-settings): there is no other part of Node's `process`, no
+`fetch`, file system or timer, and no packages.
 
 **TypeScript is not type-checked.** esbuild only removes the types; a program with type
 errors builds, and the types give no guarantee at run time. Imports are kept exactly as
@@ -115,7 +140,7 @@ Extra result codes, all with fixed text that never contains tool output:
 | `ENTRYPOINT_NOT_FOUND` | no export with the entry-point name (or default export for `main`), or an invalid name |
 | `IMPORT_NOT_AVAILABLE` | any `import`, `export ... from` or `import()`; the message names the module (`node:fs`, `lodash`, `./other.js`), or says `computed import()` when the name is not a literal |
 | `WASM-UNSUPPORTED-API` | `eval`, `new Function` / `Function(...)` or `require`, also through `globalThis`/`self`: the profile's unsupported-API diagnostic |
-| `SETTING_NOT_ALLOWED` | a non-empty `environment` |
+| `SETTING_NOT_ALLOWED` | an `environment` that breaks the [plain settings](#plain-settings) rules |
 
 The checks read the syntax tree, so text in strings, comments and regular expressions does not
 count and a module's own binding named `require` or `Function` is allowed. They are best effort
@@ -274,6 +299,18 @@ remain required before using this security-sensitive implementation.
 
 ## Build, test and publication
 
+`cargo test --workspace --locked` runs the [plain settings](#plain-settings) tests
+(`test_settings.py`, through `worker/tests/function_builder_settings.rs`). It needs Python 3.11
+or later; it runs the generated JavaScript, Go and Java sources where Node.js, Go and a JDK are
+present, and the .NET source when `FS_DOTNET_TOOLS` names the pinned tools.
+
+Those tests do not build components. `builder_setting_components` in `function_builder_runtime`
+does, in the same `cargo test` run, when `FS_BUILDER_IMAGE` names a function-builder image of this
+checkout: it builds two-setting components in all five languages, checks that their imports equal
+those of a build without settings, and runs them with the worker engine. It uses Docker, or the
+shared cluster with `FS_TEST_CLUSTER=1`, `FS_TEST_NAMESPACE_MODE=shared` and `FS_TEST_NAMESPACE`.
+Without `FS_BUILDER_IMAGE` it reports that it skipped.
+
 ```
 docker buildx build --platform linux/amd64 --load -f worker/function-builder/Dockerfile -t falcone-function-builder:test .
 python3 -m unittest discover -s worker/function-builder -p 'test_*.py' -v
@@ -365,7 +402,7 @@ The generated generic wrapper removes top-level `__ow_` keys from JSON objects, 
 calls Main and encodes R. Nested keys are retained. Errors, invalid JSON,
 non-JSON results and recovered panics produce WIT `failed`, with a UTF-8 message of at
 most 2 KiB. Syntax and type errors use `SYNTAX_ERROR` and the source line; a missing or
-incompatible Main uses `ENTRYPOINT_NOT_FOUND`. Plain environment settings are unsupported.
+incompatible Main uses `ENTRYPOINT_NOT_FOUND`. [Plain settings](#plain-settings) are read with `os.Getenv`.
 
 Only the standard library from the pinned Go installation is eligible. The builder's
 checker compiles the existing `compat_go` rules directly, with that standard-library
@@ -407,7 +444,8 @@ System startup uses the reusable core modules in `system-stubs/`. The raw world 
 falcone:host/function and wasi:cli/imports@0.2.0. After TinyGo builds it, pinned wasm-tools
 unbundles the Go core module; Binaryen 132 (already integrity-pinned by the jco lock file)
 merges the stand-ins into that module. Environment, clocks, streams and preopens share
-Go's memory rather than allocating another memory. Empty environment/argument lists,
+Go's memory rather than allocating another memory. Empty environment (plain settings are set
+inside the guest) and argument lists,
 no initial directory and no preopened directories keep ambient data inaccessible. Input
 streams are closed, and filesystem operations trap because no file handles can exist.
 Trusted compiler hooks route printed text through the bounded Function log sink.

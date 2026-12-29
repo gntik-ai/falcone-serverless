@@ -25,7 +25,7 @@ class GoBuilderTests(unittest.TestCase):
         for extra, code in [({'entrypoint': 'main'}, 'ENTRYPOINT_NOT_FOUND'),
                             ({'entrypoint': 7}, 'ENTRYPOINT_NOT_FOUND'),
                             ({'sourceDigest': 'wrong'}, 'SOURCE_DIGEST_MISMATCH'),
-                            ({'environment': {'A': 'b'}}, 'SETTING_NOT_ALLOWED'),
+                            ({'environment': {'API_KEY': 'b'}}, 'SETTING_NOT_ALLOWED'),
                             ({'version': True}, 'BUILD_FAILED'),
                             ({'language': 'python'}, 'BUILD_FAILED')]:
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory:
@@ -77,7 +77,8 @@ class GoBuilderTests(unittest.TestCase):
     def test_pipeline_records_only_validated_imports_and_enforces_size(self):
         owner = json.loads((REPOSITORY / 'docs/contracts/language-profile-matrix.json').read_text())['profiles']['go']
         for mode, expected in [('ok', None), ('large', 'COMPONENT_TOO_LARGE'),
-                               ('imports', 'UNSUPPORTED_IMPORTS'), ('memories', 'BUILD_FAILED')]:
+                               ('imports', 'UNSUPPORTED_IMPORTS'), ('memories', 'BUILD_FAILED'),
+                               ('settings', None)]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 (root / 'tinygo/lib/wasi-cli/wit/deps').mkdir(parents=True)
@@ -89,10 +90,14 @@ class GoBuilderTests(unittest.TestCase):
                 source = b'package main'
                 (root / 'source.go').write_bytes(source)
                 (root / 'request.json').write_text(json.dumps(dict(
-                    version=1, language='go', sourceDigest=builder.digest(source))))
+                    version=1, language='go', sourceDigest=builder.digest(source),
+                    environment={'APP_NAME': 'plain-value'} if mode == 'settings' else {})))
                 commands = []
                 def run(command, deadline, cwd, capture=False, diagnose=None):
                     commands.append(command)
+                    if 'build' in command:
+                        self.assertEqual((cwd / 'falconesettings/settings.go').exists(), mode == 'settings')
+                        self.assertEqual((cwd / 'settings.go').exists(), mode == 'settings')
                     if 'unbundle' in command:
                         (cwd / 'modules').mkdir()
                         (cwd / 'modules/main.wasm').write_bytes(b'fixture')
@@ -117,6 +122,9 @@ class GoBuilderTests(unittest.TestCase):
                     self.assertFalse((root / 'out/component.wasm').exists())
                 else:
                     self.assertEqual(result['status'], 'succeeded')
+                    self.assertEqual(result['build'].get('environment', {}).get('names'),
+                                     ['APP_NAME'] if mode == 'settings' else None)
+                    self.assertNotIn('plain-value', json.dumps(result))
                     self.assertEqual(result['build']['compiler'], owner['evidence']['goBuildAllowance']['compiler'])
                     self.assertEqual(result['manifest']['languageProfile'], dict(name='go', version='0.44.0'))
                     self.assertEqual(result['manifest']['imports'], inspection.inspect_wit('', {})['imports'])

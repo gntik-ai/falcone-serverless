@@ -182,7 +182,7 @@ class RequestTests(unittest.TestCase):
                 self.assertEqual(self.run_build(language, source, entrypoint='no-good')['code'],
                                  'ENTRYPOINT_NOT_FOUND')
                 self.assertEqual(self.run_build(language, source, entrypoint=7)['code'], 'ENTRYPOINT_NOT_FOUND')
-                self.assertEqual(self.run_build(language, source, environment={'A': 'b'})['code'],
+                self.assertEqual(self.run_build(language, source, environment={'API_KEY': 'b'})['code'],
                                  'SETTING_NOT_ALLOWED')
                 self.assertEqual(self.run_build(language, source, sourceDigest='sha256:' + '0' * 64)['code'],
                                  'SOURCE_DIGEST_MISMATCH')

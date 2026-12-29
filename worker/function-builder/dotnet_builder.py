@@ -59,6 +59,29 @@ def diagnose(host, text):
         raise host.Rejected('WASM-UNSUPPORTED-API', 'NativeAOT trimming does not support this API', 1)
 
 
+def literal(value):
+    """A C# string literal; everything but plain ASCII becomes \\uXXXX per UTF-16 unit."""
+    units = value.encode('utf-16-le')
+    return '"' + ''.join(
+        chr(unit) if 32 <= unit < 127 and unit not in (34, 92) else '\\u%04x' % unit
+        for unit in (int.from_bytes(units[index:index + 2], 'little') for index in range(0, len(units), 2))) + '"'
+
+
+def write_settings(work, environment):
+    """A module initializer sets the plain settings before any code of the module runs."""
+    if not environment:
+        return
+    (work / 'FalconeSettings.cs').write_text(
+        # The analyzer keeps module initializers out of libraries for reuse; this one is meant.
+        '#pragma warning disable CA2255\n'
+        'static class FalconeSettings {\n'
+        '    [global::System.Runtime.CompilerServices.ModuleInitializer]\n'
+        '    internal static void Set() {\n'
+        + ''.join('        global::System.Environment.SetEnvironmentVariable(%s, %s);\n'
+                  % (literal(name), literal(value)) for name, value in sorted(environment.items()))
+        + '    }\n}\n')
+
+
 def analyze(host, work, source, deadline):
     try:
         source.decode('utf-8')
@@ -159,8 +182,7 @@ def build(host, args, out, deadline):
         raise host.Rejected('SOURCE_DIGEST_MISMATCH', 'Source digest does not match request')
     if request.get('entrypoint', 'Main') != 'Main':
         raise host.Rejected('ENTRYPOINT_NOT_FOUND', '.NET entrypoint must be Main')
-    if request.get('environment', {}) not in ({}, None):
-        raise host.Rejected('SETTING_NOT_ALLOWED', 'Plain settings are not supported for .NET')
+    environment, settings_evidence = host.settings(request)
     profile = json.loads((ROOT / 'owner-dotnet.json').read_text())
     allowance = profile['evidence']['dotnetBuildAllowance']
     generated = (ROOT / 'wrapper.cs.in').read_bytes()
@@ -169,6 +191,7 @@ def build(host, args, out, deadline):
         (work / 'tmp').mkdir()
         analyze(host, work, source, deadline)
         (work / 'Handler.cs').write_bytes(generated)
+        write_settings(work, environment)
         shutil.copyfile(TOOLS / 'Example.csproj', work / 'Example.csproj')
         shutil.copyfile(ROOT / 'host.wit', work / 'host.wit')
         (work / 'nuget.config').write_text(config(TOOLS))
@@ -228,6 +251,8 @@ def build(host, args, out, deadline):
                   wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
                   typeChecked=True, wrapper=dict(originalEntryPoint='Main', digest=host.digest(generated)),
                   wasmTools='1.258.3')
+    if environment:
+        record['environment'] = settings_evidence
     digest = host.digest(component)
     manifest = dict(manifestVersion='1', artifactDigest=digest,
                     languageProfile=dict(name='dotnet', version=profile['toolchainVersion']),
