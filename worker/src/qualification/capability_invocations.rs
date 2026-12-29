@@ -852,7 +852,6 @@ pub fn absent_grants_and_ambient_imports_fail_before_a_guest_start() {
         "wasi:clocks/monotonic-clock@0.2.0",
         "wasi:io/poll@0.2.0",
         "falcone:host/storage@0.2.0",
-        "falcone:host/http@0.2.0",
         "falcone:host/events@0.2.0",
         "falcone:host/workflows@0.2.0",
     ] {

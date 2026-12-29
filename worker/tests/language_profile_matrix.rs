@@ -309,7 +309,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "11", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "12", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -576,7 +576,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "11" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "12" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -1130,4 +1130,95 @@ fn dotnet_build_allowance_is_disabled_scoped_and_exactly_pinned() {
     let mut invalid = matrix;
     invalid["profiles"]["dotnet"]["status"] = serde_json::json!("enabled");
     assert!(validate(&schema(), &invalid).is_err());
+}
+
+#[test]
+fn revision_12_requires_narrow_source_and_conditional_http_imports() {
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let schema = schema();
+    for (language, allowance) in [
+        ("python", "januaryAlphaAllowance"),
+        ("javascript", "javascriptBuildAllowance"),
+    ] {
+        let owner = &matrix["profiles"][language]["evidence"][allowance];
+        assert_eq!(
+            owner["sourceImports"],
+            serde_json::json!([
+                "falcone:host/cancellation@0.2.0",
+                "falcone:host/logging@0.2.0"
+            ])
+        );
+        assert_eq!(
+            owner["httpHelperImports"],
+            serde_json::json!(["falcone:host/http@0.2.0"])
+        );
+        for field in ["sourceImports", "httpHelperImports"] {
+            let mut missing = matrix.clone();
+            missing["profiles"][language]["evidence"][allowance]
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+            assert!(validate(&schema, &missing).is_err());
+            let mut broad = matrix.clone();
+            broad["profiles"][language]["evidence"][allowance][field] =
+                serde_json::json!(["falcone:host/storage@0.2.0"]);
+            assert!(validate(&schema, &broad).is_err());
+        }
+    }
+}
+
+#[test]
+fn generated_source_world_imports_are_transitively_closed() {
+    let root = contracts().join("../..");
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    for (language, allowance) in [
+        ("python", "januaryAlphaAllowance"),
+        ("javascript", "javascriptBuildAllowance"),
+    ] {
+        for helper in [false, true] {
+            let output = std::process::Command::new("python3").arg("-c").arg(
+                "import sys,tempfile; from pathlib import Path; sys.path.insert(0,'worker/function-builder'); import builder; builder.ROOT=Path('worker/wit'); work=tempfile.TemporaryDirectory(); print(builder.source_world(Path(work.name),sys.argv[1]=='true').read_text())"
+            ).arg(helper.to_string()).current_dir(&root).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let mut resolve = wit_parser::Resolve::default();
+            let package = resolve
+                .push_str("source.wit", &String::from_utf8(output.stdout).unwrap())
+                .unwrap();
+            let world = resolve.packages[package].worlds["function"];
+            let actual: BTreeSet<_> = resolve.worlds[world]
+                .imports
+                .values()
+                .map(|item| {
+                    let wit_parser::WorldItem::Interface { id, .. } = item else {
+                        panic!("unexpected import")
+                    };
+                    let interface = &resolve.interfaces[*id];
+                    resolve.packages[interface.package.unwrap()]
+                        .name
+                        .interface_id(interface.name.as_ref().unwrap())
+                })
+                .collect();
+            let owner = &matrix["profiles"][language]["evidence"][allowance];
+            let mut expected: BTreeSet<_> = owner[if helper { "sourceImports" } else { "imports" }]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_owned())
+                .collect();
+            if helper {
+                expected.extend(
+                    owner["httpHelperImports"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|v| v.as_str().unwrap().to_owned()),
+                );
+            }
+            assert_eq!(actual, expected, "{language} helper={helper}");
+        }
+    }
 }

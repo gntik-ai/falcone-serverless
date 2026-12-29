@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url';
 const [acorn, file, entrypoint] = process.argv.slice(2);
 const { parse } = await import(pathToFileURL(acorn).href);
 
-const WATCHED = new Set(['eval', 'require', 'Function', 'globalThis', 'self']);
+const WATCHED = new Set(['eval', 'require', 'Function', 'globalThis', 'self', 'falcone']);
 const GLOBALS = new Set(['globalThis', 'self']);
 const UNSUPPORTED = new Set(['eval', 'require', 'Function']);
 
@@ -130,6 +130,7 @@ function denied({ references, patterns }) {
   for (const [node, link, scope] of references) {
     if (!free(node.name, scope)) continue;
     const parent = link.node;
+    if (node.name === 'falcone') continue;
     // typeof only asks whether a name exists.
     if (parent.type === 'UnaryExpression' && parent.operator === 'typeof') continue;
     if (GLOBALS.has(node.name)) {
@@ -179,6 +180,9 @@ function check() {
   }
   const names = exported(program);
   return {
+    httpHelper: found.references.some(([node, link, scope]) => free(node.name, scope) && (node.name === 'falcone'
+      || (GLOBALS.has(node.name) && link.node.type === 'MemberExpression'
+          && link.node.object === node && fixed(link.node.property, link.node.computed) === 'falcone'))),
     export: names.has(entrypoint) ? entrypoint : entrypoint === 'main' && names.has('default') ? 'default' : null
   };
 }

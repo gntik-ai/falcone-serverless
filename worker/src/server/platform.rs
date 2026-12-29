@@ -145,12 +145,23 @@ impl LocalPlatform {
     }
 }
 
-/// Bindings that deny every capability and retain the credential.
+/// Local bindings retain the credential, serve gated HTTPS, and deny other capabilities.
 struct Denied {
     _credential: Secret,
 }
 
 impl Bindings for Denied {
+    fn resolve(&self, host: &str) -> Result<Vec<std::net::IpAddr>, HostError> {
+        crate::host::https::resolve(host)
+    }
+    fn http(
+        &self,
+        _: &Context,
+        request: &crate::host::net::PinnedRequest,
+    ) -> Result<crate::host::net::Response, HostError> {
+        crate::host::https::request(request)
+    }
+
     fn call(&self, _: &Context, _: Operation) -> Result<Reply, HostError> {
         Err(HostError::Denied)
     }
@@ -359,7 +370,20 @@ impl Bindings for Capturing {
         context: &Context,
         request: &crate::host::net::PinnedRequest,
     ) -> Result<crate::host::net::Response, HostError> {
-        self.inner.http(context, request)
+        let start = std::time::Instant::now();
+        let result = self.inner.http(context, request);
+        let status = result.as_ref().map_or(0, |response| response.status);
+        self.logs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(&format!(
+                "info http method={} host={} status={} duration_ms={}",
+                request.method(),
+                request.authority(),
+                status,
+                start.elapsed().as_millis()
+            ));
+        result
     }
 }
 
@@ -425,5 +449,63 @@ mod tests {
         let lines = logs.lock().unwrap().finish();
         assert_eq!(lines.len(), MAX_LINES);
         assert_eq!(lines[0], "info hello stream=stdout");
+    }
+    #[test]
+    fn http_records_include_only_method_host_status_and_duration() {
+        struct Http;
+        impl Bindings for Http {
+            fn call(&self, _: &Context, _: Operation) -> Result<Reply, HostError> {
+                unreachable!()
+            }
+            fn resolve(&self, _: &str) -> Result<Vec<std::net::IpAddr>, HostError> {
+                Ok(vec!["8.8.8.8".parse().unwrap()])
+            }
+            fn http(
+                &self,
+                _: &Context,
+                _: &crate::host::net::PinnedRequest,
+            ) -> Result<crate::host::net::Response, HostError> {
+                Ok(crate::host::net::Response {
+                    status: 200,
+                    headers: vec![crate::host::Pair {
+                        name: "secret-header".into(),
+                        value: "secret-value".into(),
+                    }],
+                    body: b"secret-body".to_vec(),
+                })
+            }
+        }
+        let (mut capturing, logs) = capturing();
+        capturing.inner = Arc::new(Http);
+        let context = Context {
+            grants: crate::host::Grants {
+                hosts: vec!["allowed.test".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let result = crate::host::net::request(
+            &capturing,
+            &context,
+            crate::host::net::Request {
+                method: "GET".into(),
+                url: "https://allowed.test/path".into(),
+                headers: vec![],
+                body: vec![],
+            },
+            std::time::Instant::now() + std::time::Duration::from_secs(1),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            crate::limits::Limits::compatibility(),
+        )
+        .unwrap();
+        assert_eq!(result.status, 200);
+        let lines = logs.lock().unwrap().finish();
+        assert_eq!(lines.len(), 1);
+        assert!(
+            lines[0].starts_with("info http method=GET host=allowed.test status=200 duration_ms=")
+        );
+        for forbidden in ["/path", "secret-header", "secret-value", "secret-body"] {
+            assert!(!lines[0].contains(forbidden));
+        }
     }
 }

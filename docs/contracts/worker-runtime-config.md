@@ -51,7 +51,7 @@ Egress defaults to deny-all. The resolver path identifies the pod's resolv.conf
 as the nameserver source; the loader does not open it or perform DNS lookups.
 Allow-list entries identify permitted HTTP(S) URL origins. Destination checks
 are always on: private, link-local and metadata destinations are blocked;
-every redirect is re-checked and DNS answers are pinned against rebinding.
+redirects are returned without following them and DNS answers are pinned against rebinding.
 There is no v1 switch to disable any of these checks. Enforcement belongs to
 SEC-03/RUN-02, and is not provided by this parser.
 

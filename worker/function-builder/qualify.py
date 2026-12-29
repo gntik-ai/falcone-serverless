@@ -171,6 +171,17 @@ def qualify(image, destination, backend="docker"):
             destination.joinpath(name + '.wasm').write_bytes(data)
             return result
 
+    # Helper and plain worlds both go through the real image and worker import gate.
+    for language, source in [
+        ('python', b'import falcone\ndef main(p):\n    if p.get("call"):\n        try:\n            falcone.http("GET", "https://ungranted.test/")\n        except RuntimeError as error:\n            return str(error)\n    return 42\n'),
+        ('javascript', b'export function main(p) { if (p.call) { try { falcone.http("GET", "https://ungranted.test/"); } catch (error) { return error.message; } } return 42; }'),
+        ('typescript', b'export function main(p: any) { if (p.call) { try { falcone.http("GET", "https://ungranted.test/"); } catch (error) { return error.message; } } return 42; }'),
+    ]:
+        name = language + '-http-helper'
+        build(source, name, language=language)
+        cases.append(dict(language=language, component=name + '.wasm', input={}, expected=42, logs=[], httpHelper=True))
+        cases.append(dict(language=language, component=name + '.wasm', input={'call': True}, expected='HTTP_DENIED', logs=[], httpHelper=True))
+
     sample = ROOT / 'worker/qualification/profiles/python/examples/json-transform/handler.py'
     build(sample.read_bytes(), 'json-transform')
     cases.append(dict(component='json-transform.wasm', input={'items': [{'name': 'a', 'qty': 2}, {'name': 'b', 'qty': 3}]},

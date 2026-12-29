@@ -6,7 +6,7 @@ use std::{
     net::{SocketAddr, TcpStream},
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
     },
     time::Instant,
 };
@@ -30,6 +30,8 @@ pub struct Response {
 
 /// Created only by this gate, with a numeric peer and one-hop transport contract.
 pub struct PinnedRequest {
+    // 0: pre-send, 1: possibly sent, 2: sealed by the supervisor.
+    sent: Arc<AtomicU8>,
     address: SocketAddr,
     authority: String,
     tls: bool,
@@ -41,6 +43,14 @@ pub struct PinnedRequest {
     cancelled: Arc<AtomicBool>,
 }
 impl PinnedRequest {
+    pub(crate) fn sent(&self, value: bool) -> Result<(), HostError> {
+        self.sent
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |state| {
+                (state != 2).then_some(u8::from(value))
+            })
+            .map(|_| ())
+            .map_err(|_| HostError::Timeout)
+    }
     pub fn address(&self) -> SocketAddr {
         self.address
     }
@@ -70,15 +80,56 @@ impl PinnedRequest {
     }
     pub fn connect(&self) -> Result<TcpStream, HostError> {
         check_call(self.deadline, &self.cancelled)?;
+        use rustix::{
+            event::{PollFd, PollFlags, Timespec, poll},
+            net::{self, AddressFamily, SocketFlags, SocketType},
+        };
+        let family = if self.address.is_ipv4() {
+            AddressFamily::INET
+        } else {
+            AddressFamily::INET6
+        };
+        let socket = net::socket_with(
+            family,
+            SocketType::STREAM,
+            SocketFlags::NONBLOCK | SocketFlags::CLOEXEC,
+            None,
+        )
+        .map_err(|_| HostError::Cancelled)?;
+        match net::connect(&socket, &self.address) {
+            Ok(()) => {}
+            Err(rustix::io::Errno::INPROGRESS | rustix::io::Errno::INTR) => loop {
+                check_call(self.deadline, &self.cancelled)?;
+                let remaining = self.deadline.saturating_duration_since(Instant::now());
+                let timeout =
+                    Timespec::try_from(remaining.min(std::time::Duration::from_millis(25)))
+                        .map_err(|_| HostError::Cancelled)?;
+                let mut descriptors = [PollFd::new(&socket, PollFlags::OUT)];
+                match poll(&mut descriptors, Some(&timeout)) {
+                    Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                    Ok(_) => {
+                        net::sockopt::socket_error(&socket)
+                            .map_err(|_| HostError::Cancelled)?
+                            .map_err(|_| HostError::Cancelled)?;
+                        break;
+                    }
+                    Err(_) => return Err(HostError::Cancelled),
+                }
+            },
+            Err(_) => return Err(HostError::Cancelled),
+        }
+        check_call(self.deadline, &self.cancelled)?;
+        let stream = TcpStream::from(socket);
+        stream
+            .set_nonblocking(false)
+            .map_err(|_| HostError::Cancelled)?;
         let remaining = self.deadline.saturating_duration_since(Instant::now());
-        let stream =
-            TcpStream::connect_timeout(&self.address, remaining).map_err(|_| HostError::Denied)?;
         stream
             .set_read_timeout(Some(remaining))
-            .map_err(|_| HostError::Denied)?;
+            .map_err(|_| HostError::Cancelled)?;
         stream
             .set_write_timeout(Some(remaining))
-            .map_err(|_| HostError::Denied)?;
+            .map_err(|_| HostError::Cancelled)?;
         Ok(stream)
     }
 }
@@ -186,13 +237,34 @@ fn parse_url(url: &str) -> Result<Url, HostError> {
     })
 }
 
-pub(super) fn request(
+#[cfg(test)]
+pub(crate) fn request(
     binding: &dyn Bindings,
     context: &Context,
-    mut request: Request,
+    request: Request,
     deadline: Instant,
     cancelled: Arc<AtomicBool>,
     contract: Limits,
+) -> Result<Response, HostError> {
+    request_tracked(
+        binding,
+        context,
+        request,
+        deadline,
+        cancelled,
+        contract,
+        Arc::new(AtomicU8::new(0)),
+    )
+}
+
+pub(super) fn request_tracked(
+    binding: &dyn Bindings,
+    context: &Context,
+    request: Request,
+    deadline: Instant,
+    cancelled: Arc<AtomicBool>,
+    contract: Limits,
+    sent: Arc<AtomicU8>,
 ) -> Result<Response, HostError> {
     if request.method.is_empty() || !request.method.bytes().all(|byte| byte.is_ascii_uppercase()) {
         return Err(HostError::Denied);
@@ -204,6 +276,7 @@ pub(super) fn request(
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
             || header.value.bytes().any(|byte| byte < 32 || byte == 127)
+            || header.name.to_ascii_lowercase().starts_with("proxy-")
             || [
                 "host",
                 "connection",
@@ -217,7 +290,7 @@ pub(super) fn request(
             return Err(HostError::Denied);
         }
     }
-    for hop in 0..=5 {
+    {
         check_call(deadline, &cancelled)?;
         size(
             &request.headers,
@@ -231,6 +304,9 @@ pub(super) fn request(
             contract.value(Field::GuestToHostBytes) as usize,
         )?;
         let url = parse_url(&request.url)?;
+        if !url.tls || url.port != 443 || url.host.parse::<IpAddr>().is_ok() {
+            return Err(HostError::Denied);
+        }
         if !context
             .grants
             .hosts
@@ -248,6 +324,7 @@ pub(super) fn request(
         }
         check_call(deadline, &cancelled)?;
         let pinned = PinnedRequest {
+            sent: sent.clone(),
             address: SocketAddr::new(addresses[0], url.port),
             authority: url.host.clone(),
             tls: url.tls,
@@ -258,6 +335,9 @@ pub(super) fn request(
             deadline,
             cancelled: cancelled.clone(),
         };
+        // Custom bindings are conservatively assumed to send; the trusted TLS
+        // transport refines this before any fallible operation.
+        pinned.sent(true)?;
         let response = binding.http(context, &pinned)?;
         check_call(deadline, &cancelled)?;
         size(
@@ -266,60 +346,8 @@ pub(super) fn request(
             2,
             contract.value(Field::HostToGuestBytes) as usize,
         )?;
-        if ![301, 302, 303, 307, 308].contains(&response.status) {
-            return Ok(response);
-        }
-        if hop == 5 {
-            return Err(HostError::LimitExceeded);
-        }
-        let mut locations = response
-            .headers
-            .iter()
-            .filter(|pair| pair.name.eq_ignore_ascii_case("location"));
-        let location = &locations.next().ok_or(HostError::Denied)?.value;
-        if locations.next().is_some() || location.is_empty() {
-            return Err(HostError::Denied);
-        }
-        request.url = if location.starts_with("//") {
-            format!("{}:{location}", if url.tls { "https" } else { "http" })
-        } else if location.starts_with('/') {
-            let host = if url.host.contains(':') {
-                format!("[{}]", url.host)
-            } else {
-                url.host.clone()
-            };
-            format!(
-                "{}://{host}:{}{location}",
-                if url.tls { "https" } else { "http" },
-                url.port
-            )
-        } else if location.contains("://") {
-            location.clone()
-        } else {
-            return Err(HostError::Denied);
-        };
-        let next = parse_url(&request.url)?;
-        if url.tls && !next.tls {
-            return Err(HostError::Denied);
-        }
-        if !url.host.eq_ignore_ascii_case(&next.host)
-            || url.port != next.port
-            || url.tls != next.tls
-        {
-            // Guest credentials belong to this origin, even if the next origin
-            // has its own grant. Never forward them across host/scheme/port.
-            request.headers.retain(|header| {
-                !["authorization", "cookie", "cookie2"]
-                    .iter()
-                    .any(|name| header.name.eq_ignore_ascii_case(name))
-            });
-        }
-        if response.status == 303 {
-            request.method = "GET".into();
-            request.body.clear();
-        }
+        Ok(response)
     }
-    Err(HostError::LimitExceeded)
 }
 
 fn public_v4(ip: Ipv4Addr) -> bool {
@@ -344,8 +372,8 @@ pub fn public_address(ip: IpAddr) -> bool {
             _ => unreachable!(),
         });
     };
-    if let Some(ip) = ip.to_ipv4_mapped() {
-        return public_v4(ip);
+    if ip.to_ipv4_mapped().is_some() {
+        return false;
     }
     let segments = ip.segments();
     // RFC 8215 local-use /48: the translator may reach any private network.
@@ -385,6 +413,7 @@ mod tests {
         // Transport-only fixture: the gate normally constructs this after its
         // public-address check. No DNS or TLS connection is needed here.
         let mut request = PinnedRequest {
+            sent: Arc::new(AtomicU8::new(0)),
             address: allowed.local_addr().unwrap(),
             authority: "does-not-resolve.invalid".into(),
             tls: false,
@@ -412,5 +441,70 @@ mod tests {
             allowed.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
         );
+    }
+}
+
+#[cfg(test)]
+mod policy_tests {
+    use super::*;
+    struct Binding;
+    impl Bindings for Binding {
+        fn call(
+            &self,
+            _: &Context,
+            _: super::super::Operation,
+        ) -> Result<super::super::Reply, HostError> {
+            unreachable!()
+        }
+        fn resolve(&self, _: &str) -> Result<Vec<IpAddr>, HostError> {
+            panic!("denied before resolution")
+        }
+    }
+    #[test]
+    fn scheme_port_numeric_hosts_and_reserved_headers_are_denied_before_dns() {
+        let context = Context {
+            grants: super::super::Grants {
+                hosts: vec!["allowed.test".into(), "8.8.8.8".into(), "::1".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        for (url, headers) in [
+            ("http://allowed.test/", vec![]),
+            ("https://allowed.test:444/", vec![]),
+            ("https://8.8.8.8/", vec![]),
+            ("https://[::1]/", vec![]),
+            ("https://ungranted.test/", vec![]),
+            ("https://allowed.test/", vec!["Host"]),
+            ("https://allowed.test/", vec!["Connection"]),
+            ("https://allowed.test/", vec!["Transfer-Encoding"]),
+            ("https://allowed.test/", vec!["pRoXy-Anything"]),
+        ] {
+            assert!(
+                matches!(
+                    request(
+                        &Binding,
+                        &context,
+                        Request {
+                            url: url.into(),
+                            method: "GET".into(),
+                            headers: headers
+                                .into_iter()
+                                .map(|name| Pair {
+                                    name: name.into(),
+                                    value: "x".into()
+                                })
+                                .collect(),
+                            body: vec![]
+                        },
+                        Instant::now() + std::time::Duration::from_secs(1),
+                        Arc::new(AtomicBool::new(false)),
+                        Limits::compatibility()
+                    ),
+                    Err(HostError::Denied)
+                ),
+                "{url}"
+            );
+        }
     }
 }

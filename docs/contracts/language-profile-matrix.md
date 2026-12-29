@@ -494,3 +494,26 @@ Rollback is another higher revision, never reuse of an old matrix version.
 
 The builder-only pin keys `ilcompiler_wasi` and `illink` add the WASI NativeAOT runtime
 and ILLink tasks respectively; the historical qualification `toolchainPins` remain unchanged.
+
+### RC 1 source HTTP helper (revision 12, issue #549)
+
+Revision 12 retains every profile's existing adapter imports and status. Python's
+`januaryAlphaAllowance` and JavaScript's `javascriptBuildAllowance` additionally
+record `sourceImports` (cancellation and logging) and `httpHelperImports` (HTTP only)
+for helper users. Only helper users select the corresponding generated world and
+exact combined import list. Plain sources retain host.wit and the original
+`imports` allowance, including its existing HTTP import. Static analysis finds a
+free JavaScript `falcone` reference (including `globalThis.falcone`) or a Python
+`falcone` import. The HTTP helper does not grant a destination; admission's
+verified revision grants remain authoritative. No profile is enabled or newly
+security-qualified by this revision. Shared builder changes refresh the existing
+JavaScript, Go, Java and .NET compiler recipe digests without changing their
+pins, import allowances or runtime behavior. The WIT host-call declaration
+remains 30000 ms; the worker narrows HTTP calls to 10000 ms and the attempt deadline.
+
+Revision 12 narrows only helper users' source worlds. Plain sources and other
+languages retain their existing worlds and build behavior. Cancellation is a
+transitive import of logging and HTTP. The generated world test resolves both
+variants against their exact import lists. Qualification with real worker and
+builder images and recording their digests remains a deployment condition;
+generated-world tests alone do not establish it.

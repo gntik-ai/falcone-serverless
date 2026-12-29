@@ -160,6 +160,7 @@ struct Helper {
     context: Context,
     cancelled: Arc<AtomicBool>,
     operation: Option<Operation>,
+    http_sent: Arc<std::sync::atomic::AtomicU8>,
     send: mpsc::SyncSender<Result<Reply, HostError>>,
     deadline: Instant,
     contract: Limits,
@@ -167,13 +168,14 @@ struct Helper {
 impl Helper {
     fn run(mut self) {
         let result = match self.operation.take().expect("helper operation") {
-            Operation::Http(request) => super::net::request(
+            Operation::Http(request) => super::net::request_tracked(
                 self.binding.as_ref(),
                 &self.context,
                 request,
                 self.deadline,
                 self.cancelled.clone(),
                 self.contract,
+                self.http_sent.clone(),
             )
             .map(Reply::Http),
             operation => self.binding.call(&self.context, operation),
@@ -335,6 +337,10 @@ pub struct Host {
     fuel: u64,
     max_host_calls: u64,
     host_calls: AtomicU64,
+    http_calls: AtomicU64,
+    // A pre-send HTTP transport failure uses the existing cancelled WIT error,
+    // but a guest that handles it has neither cancelled nor mutated the attempt.
+    handled_http_failure: AtomicBool,
     host_call_budget_exceeded: AtomicBool,
     late_host_call: AtomicBool,
     fuel_exhausted: AtomicBool,
@@ -401,6 +407,8 @@ impl Host {
             fuel: u64::MAX,
             max_host_calls: u64::MAX,
             host_calls: AtomicU64::new(0),
+            http_calls: AtomicU64::new(0),
+            handled_http_failure: AtomicBool::new(false),
             host_call_budget_exceeded: AtomicBool::new(false),
             late_host_call: AtomicBool::new(false),
             fuel_exhausted: AtomicBool::new(false),
@@ -520,6 +528,9 @@ impl Host {
         self.buffer_limited.load(Ordering::Acquire)
     }
     pub(super) fn record<T>(&self, result: &Result<T, HostError>) {
+        if self.handled_http_failure.swap(false, Ordering::AcqRel) {
+            return;
+        }
         match result {
             Err(HostError::LimitExceeded) => self.buffer_limited.store(true, Ordering::Release),
             Err(HostError::Timeout | HostError::Cancelled) => {
@@ -550,6 +561,7 @@ impl Host {
     }
 
     fn call(&self, operation: Operation) -> Result<Reply, HostError> {
+        self.handled_http_failure.store(false, Ordering::Release);
         // Dispatch is the handoff to the helper, not entry into the binding.
         // Conservatively include HTTP and progress, which can have external effects.
         // Stdout lines only reach the invocation's log record, like guest logging.
@@ -562,14 +574,26 @@ impl Host {
             return Err(HostError::Cancelled);
         }
         // Each call is bounded by the host-call ceiling and by what is left until `until`.
-        let mut deadline = Instant::now() + self.call_timeout;
+        let timeout = if matches!(operation, Operation::Http(_)) {
+            if self.http_calls.fetch_add(1, Ordering::AcqRel) >= 20 {
+                self.handled_http_failure.store(true, Ordering::Release);
+                return Err(HostError::LimitExceeded);
+            }
+            self.call_timeout.min(Duration::from_secs(10))
+        } else {
+            self.call_timeout
+        };
+        let mut deadline = Instant::now() + timeout;
         if let Some(until) = self.until {
             deadline = deadline.min(until);
         }
         let permit = permit(&self.bindings, deadline, &self.cancelled)?;
         let ticket = permit.0.clone();
         let (send, receive) = mpsc::sync_channel(1);
+        let is_http = matches!(operation, Operation::Http(_));
+        let http_sent = Arc::new(std::sync::atomic::AtomicU8::new(0));
         let helper = Helper {
+            http_sent: http_sent.clone(),
             binding: self.bindings.clone(),
             context: self.context.clone(),
             cancelled: self.cancelled.clone(),
@@ -596,13 +620,26 @@ impl Host {
         loop {
             if self.cancelled.load(Ordering::Acquire) {
                 ticket.detach();
-                self.unacknowledged(mutating);
+                self.unacknowledged(
+                    mutating && (!is_http || (http_sent.load(Ordering::Acquire) == 1)),
+                );
                 return Err(HostError::Cancelled);
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
                 ticket.detach();
-                self.unacknowledged(mutating);
+                // Seal the send state before deciding that a timeout was pre-send.
+                // A detached helper can no longer begin an external effect.
+                let sent = http_sent.swap(2, Ordering::AcqRel) == 1;
+                if is_http
+                    && !sent
+                    && !self.cancelled.load(Ordering::Acquire)
+                    && self.until.is_none_or(|until| Instant::now() < until)
+                {
+                    self.handled_http_failure.store(true, Ordering::Release);
+                } else {
+                    self.unacknowledged(mutating && (!is_http || sent));
+                }
                 return Err(HostError::Timeout);
             }
             match receive.recv_timeout(remaining.min(Duration::from_millis(2))) {
@@ -611,13 +648,21 @@ impl Host {
                     // external effect was rolled back. The HTTP gate can also
                     // produce this error after a successful exchange or redirect.
                     if matches!(reply, Err(HostError::Timeout | HostError::Cancelled)) {
-                        self.unacknowledged(mutating);
+                        if is_http && http_sent.load(Ordering::Acquire) != 1 {
+                            self.handled_http_failure.store(true, Ordering::Release);
+                        } else {
+                            self.unacknowledged(
+                                mutating && (!is_http || (http_sent.load(Ordering::Acquire) == 1)),
+                            );
+                        }
                     }
                     return reply;
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
-                    self.unacknowledged(mutating);
+                    self.unacknowledged(
+                        mutating && (!is_http || (http_sent.load(Ordering::Acquire) == 1)),
+                    );
                     return Err(HostError::Denied);
                 }
             }
@@ -1128,7 +1173,7 @@ pub(super) fn instantiate_in_store(
             },
         )?;
     }
-    if !host.context.grants.hosts.is_empty() {
+    {
         linker.instance("falcone:host/http@0.2.0")?.func_wrap(
             "request",
             |mut store: StoreContextMut<'_, Host>,
@@ -1471,6 +1516,204 @@ mod budget_tests {
             started.elapsed() < Duration::from_secs(2),
             "{:?}",
             started.elapsed()
+        );
+    }
+    #[test]
+    fn caught_http_failures_before_sending_succeed_and_sent_failures_are_uncertain() {
+        struct Failure {
+            dns: bool,
+            sent: bool,
+        }
+        impl Bindings for Failure {
+            fn call(&self, _: &Context, _: Operation) -> Result<Reply, HostError> {
+                unreachable!()
+            }
+            fn resolve(&self, _: &str) -> Result<Vec<std::net::IpAddr>, HostError> {
+                if self.dns {
+                    Err(HostError::Cancelled)
+                } else {
+                    Ok(vec!["8.8.8.8".parse().unwrap()])
+                }
+            }
+            fn http(
+                &self,
+                _: &Context,
+                request: &super::super::net::PinnedRequest,
+            ) -> Result<super::super::net::Response, HostError> {
+                request.sent(self.sent)?;
+                Err(HostError::Cancelled)
+            }
+        }
+        for (dns, sent) in [(true, false), (false, false), (false, true)] {
+            let engine = wasmtime::Engine::default();
+            let context = Context {
+                grants: super::super::Grants {
+                    hosts: vec!["allowed.test".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let (mut store, instance) = super::instantiate(
+                &engine,
+                include_str!("../qualification/fixtures/capability-http.wat"),
+                Host::new(context, Arc::new(Failure { dns, sent })),
+            )
+            .unwrap();
+            let run = instance
+                .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+                .unwrap();
+            assert_eq!(run.call(&mut store, (0,)).unwrap(), (4,));
+            assert_eq!(
+                classify(store.data(), Ok(())),
+                if sent {
+                    InvocationOutcome::Uncertain
+                } else {
+                    InvocationOutcome::Success
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn caught_http_timeouts_before_send_preserve_success() {
+        struct Slow {
+            dns: bool,
+            late_send_refused: Arc<AtomicBool>,
+            transport_entered: Arc<AtomicBool>,
+        }
+        impl Bindings for Slow {
+            fn call(&self, _: &Context, _: Operation) -> Result<Reply, HostError> {
+                unreachable!()
+            }
+            fn resolve(&self, _: &str) -> Result<Vec<std::net::IpAddr>, HostError> {
+                if self.dns {
+                    std::thread::sleep(Duration::from_millis(150));
+                }
+                Ok(vec!["8.8.8.8".parse().unwrap()])
+            }
+            fn http(
+                &self,
+                _: &Context,
+                request: &super::super::net::PinnedRequest,
+            ) -> Result<super::super::net::Response, HostError> {
+                self.transport_entered.store(true, Ordering::Release);
+                request.sent(false)?;
+                std::thread::sleep(Duration::from_millis(150));
+                self.late_send_refused
+                    .store(request.sent(true).is_err(), Ordering::Release);
+                Err(HostError::Timeout)
+            }
+        }
+        for dns in [true, false] {
+            let engine = wasmtime::Engine::default();
+            let context = Context {
+                grants: super::super::Grants {
+                    hosts: vec!["allowed.test".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let late_send_refused = Arc::new(AtomicBool::new(false));
+            let transport_entered = Arc::new(AtomicBool::new(false));
+            let mut host = Host::new(
+                context,
+                Arc::new(Slow {
+                    dns,
+                    late_send_refused: late_send_refused.clone(),
+                    transport_entered: transport_entered.clone(),
+                }),
+            );
+            host.call_timeout = Duration::from_millis(100);
+            let (mut store, instance) = super::instantiate(
+                &engine,
+                include_str!("../qualification/fixtures/capability-http.wat"),
+                host,
+            )
+            .unwrap();
+            let run = instance
+                .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+                .unwrap();
+            assert_eq!(run.call(&mut store, (0,)).unwrap(), (3,));
+            assert_eq!(classify(store.data(), Ok(())), InvocationOutcome::Success);
+            // Observe the detached helper's late-send result on the test thread.
+            std::thread::sleep(Duration::from_millis(100));
+            assert_eq!(transport_entered.load(Ordering::Acquire), !dns);
+            assert_eq!(late_send_refused.load(Ordering::Acquire), !dns);
+        }
+    }
+
+    #[test]
+    fn http_without_grants_instantiates_and_returns_denied() {
+        let engine = wasmtime::Engine::default();
+        let (mut store, instance) = super::instantiate(
+            &engine,
+            include_str!("../qualification/fixtures/capability-http.wat"),
+            host(),
+        )
+        .unwrap();
+        let run = instance
+            .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+            .unwrap();
+        assert_eq!(run.call(&mut store, (0,)).unwrap(), (1,));
+        assert_eq!(classify(store.data(), Ok(())), InvocationOutcome::Success);
+    }
+
+    #[test]
+    fn http_deadline_is_ten_seconds_and_caught_timeouts_remain_uncertain() {
+        struct Http;
+        impl Bindings for Http {
+            fn call(&self, _: &Context, _: Operation) -> Result<Reply, HostError> {
+                unreachable!()
+            }
+            fn resolve(&self, _: &str) -> Result<Vec<std::net::IpAddr>, HostError> {
+                Ok(vec!["8.8.8.8".parse().unwrap()])
+            }
+            fn http(
+                &self,
+                _: &Context,
+                request: &super::super::net::PinnedRequest,
+            ) -> Result<super::super::net::Response, HostError> {
+                assert!(
+                    request.deadline().saturating_duration_since(Instant::now())
+                        <= Duration::from_secs(10)
+                );
+                if request.method() == "POST" {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                Ok(super::super::net::Response {
+                    status: 200,
+                    headers: vec![],
+                    body: vec![],
+                })
+            }
+        }
+        let context = Context {
+            grants: super::super::Grants {
+                hosts: vec!["allowed.test".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut host = Host::new(context, Arc::new(Http));
+        let request = |method: &str| {
+            Operation::Http(super::super::net::Request {
+                url: "https://allowed.test/".into(),
+                method: method.into(),
+                headers: vec![],
+                body: vec![],
+            })
+        };
+        host.set_until(Instant::now() + Duration::from_secs(30));
+        assert!(host.call(request("GET")).is_ok());
+        host.set_until(Instant::now() + Duration::from_millis(20));
+        assert!(matches!(
+            host.call(request("POST")),
+            Err(HostError::Timeout)
+        ));
+        assert_eq!(
+            classify(&host, Ok(())),
+            InvocationOutcome::Uncertain,
+            "a guest that catches HTTP_TIMEOUT cannot acknowledge the external effect"
         );
     }
 }

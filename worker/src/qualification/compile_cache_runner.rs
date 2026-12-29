@@ -191,6 +191,7 @@ fn main() -> std::process::ExitCode {
             capability_invocations::helper_permits_cover_thread_local_destructors();
             capability_invocations::retained_storage_memory_is_bounded();
             capability_invocations::dropped_storage_handles_release_live_capacity();
+            capability_http::http_call_budget_is_per_attempt();
             capability_http::allow_list_resolution_pinning_and_every_redirect_are_enforced();
             capability_http::redirects_preserve_tls_and_scope_guest_credentials_to_the_origin();
             capability_http::private_dns_and_nat64_answers_and_redirects_never_reach_transport();

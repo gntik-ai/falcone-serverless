@@ -339,7 +339,9 @@
       "rustix": {
         "features": [
           "process",
-          "fs"
+          "fs",
+          "net",
+          "event"
         ],
         "version": "=1.1.5"
       },
@@ -375,7 +377,8 @@
           "call-hook"
         ],
         "workspace": true
-      }
+      },
+      "rustls-native-certs": "=0.8.5"
     },
     "dev-dependencies": {
       "falcone-serverless-worker": {
