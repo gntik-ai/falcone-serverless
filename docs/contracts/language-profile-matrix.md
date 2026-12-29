@@ -495,9 +495,18 @@ Rollback is another higher revision, never reuse of an old matrix version.
 The builder-only pin keys `ilcompiler_wasi` and `illink` add the WASI NativeAOT runtime
 and ILLink tasks respectively; the historical qualification `toolchainPins` remain unchanged.
 
-### RC 1 source HTTP helper (revision 12, issue #549)
+### Plain settings in every builder (revision 12, issue #548)
 
-Revision 12 retains every profile's existing adapter imports and status. Python's
+The JavaScript/TypeScript, Go, Java and .NET builders accept request.json `environment` under the
+Python rules; the [builder README](../../worker/function-builder/README.md) states them. No
+allowance, import, pin or status changes. Against revision 11, only matrixVersion and the
+JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest` change, because their recipe
+files changed. Python's entry is unchanged. Owner and mirror SHA-256:
+`07d4a9e5143e20ffc43532ba42eec949cc5d321efd16ee122d1d2b128d9079d9`. Rollback is the previous builder image; a matrix rollback publishes a new, higher revision.
+
+### RC 1 source HTTP helper (revision 13, issue #549)
+
+Revision 13 retains every profile's existing adapter imports and status. Python's
 `januaryAlphaAllowance` and JavaScript's `javascriptBuildAllowance` additionally
 record `sourceImports` (cancellation and logging) and `httpHelperImports` (HTTP only)
 for helper users. Only helper users select the corresponding generated world and
@@ -511,7 +520,7 @@ JavaScript, Go, Java and .NET compiler recipe digests without changing their
 pins, import allowances or runtime behavior. The WIT host-call declaration
 remains 30000 ms; the worker narrows HTTP calls to 10000 ms and the attempt deadline.
 
-Revision 12 narrows only helper users' source worlds. Plain sources and other
+Revision 13 narrows only helper users' source worlds. Plain sources and other
 languages retain their existing worlds and build behavior. Cancellation is a
 transitive import of logging and HTTP. The generated world test resolves both
 variants against their exact import lists. Qualification with real worker and

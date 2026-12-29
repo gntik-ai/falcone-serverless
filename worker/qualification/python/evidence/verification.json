@@ -39,8 +39,8 @@
     "../profiles/python/examples/json-transform/handler.py": "8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c",
     "evidence/sample.wit": "31f55281fac549cedb0798235f2e0d2ad8f8bfe74c921f05c4b4f03b0bf4023b",
     "evidence/sample-inspection.json": "b9fab4ccceeecd7d03b745f8ebabedc194cc0560bdb677d2ee71d1055025c9a6",
-    "../../../docs/contracts/language-profile-matrix.json": "471b7ef7c26002e564bcbbfcb05bee962abdb42f9f4a4840adabe8060283a5b1",
-    "../../../docs/contracts/language-profile-matrix.schema.json": "9edb74655e92978eedd68122de3aa71ac750c9bcdd1abfa760bdd7fbb5c19a04",
+    "../../../docs/contracts/language-profile-matrix.json": "76c452370ba6145f34b4349dc33e46085ee3ad080e80bbdc4d0f72c90aad6135",
+    "../../../docs/contracts/language-profile-matrix.schema.json": "9846df6dbc3625da194a93f08be54cbff59d7bca2535c1437416a8207e7d7e8e",
     "evidence/build-pod.json": "bcb7382bc2f07ec9d186b60fdddd3e57673110902dc07eac6398d84ce8dab4e3",
     "evidence/stub-build-pod.json": "4322f4c5d3bbb0b2e4f0bf53cd0984007634763921bc5076005cf724fd948366",
     "evidence/stub-sample.wit": "f7f1454fc68a514aa7c7fb0c714fadfb95f7c693011a82f9df4543476e70f333",
@@ -158,5 +158,5 @@
     "administratorDecision": "Use administrator statement instead of downloading the archive; accepted for #510."
   },
   "recipeInputsMatchLocalGitCommit": "5c1a41b501921762a8503e02d74c89fe74fa2eea",
-  "contractInventoryRefresh": "Issue #549: current contract inventory refreshed for matrix revision 12; historical image/runtime evidence is unchanged and no new cluster qualification is claimed."
+  "contractInventoryRefresh": "Issue #549: current contract inventory refreshed for matrix revision 13; historical image/runtime evidence is unchanged and no new cluster qualification is claimed."
 }

@@ -29,7 +29,7 @@ class ApprovedMatrixTests(unittest.TestCase):
     def setUp(self):
         # The alpha deployment pin remains an operator decision. Exercise its
         # historical approved input while the current matrix awaits a new review.
-        fixture = render.ROOT / 'docs/contracts/fixtures/language-profile-matrix/valid/revision-11.json'
+        fixture = render.ROOT / 'docs/contracts/fixtures/language-profile-matrix/valid/revision-12.json'
         defaults = patch.object(render.render, '__defaults__', (fixture, render.PIN))
         defaults.start()
         self.addCleanup(defaults.stop)
@@ -44,7 +44,7 @@ class RenderTests(ApprovedMatrixTests):
         with tempfile.TemporaryDirectory() as directory:
             pin_path = Path(directory) / 'pin.json'
             pin = json.loads(render.PIN.read_text())
-            pin.update(matrix_version='12', matrix_sha256=hashlib.sha256(render.MATRIX.read_bytes()).hexdigest())
+            pin.update(matrix_version='13', matrix_sha256=hashlib.sha256(render.MATRIX.read_bytes()).hexdigest())
             pin_path.write_text(json.dumps(pin))
             render.render(parameters(), matrix_path=render.MATRIX, pin_path=pin_path)
             pin['matrix_version'] = '11'

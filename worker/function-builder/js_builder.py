@@ -124,12 +124,31 @@ def once(pattern, replacement, text, flags=0):
 LOG_IMPORT = r"import \{ log \} from 'falcone:host/logging@[0-9.]+';\n"
 
 
-def console_module(template):
-    """The log-only console, a module of its own with the adapter wrapper's logging import."""
+def settings_script(environment):
+    """`process` with the plain settings in `process.env` and nothing else of Node's object.
+
+    A JavaScript or TypeScript build without settings passes {} and gets an empty `process.env`, so
+    an unset name is `undefined`, never a ReferenceError. Java passes None and gets no `process`.
+    The values are data: JSON inside a JSON string literal, ASCII only, read by JSON.parse.
+    """
+    if environment is None:
+        return ''
+    literal = json.dumps(json.dumps(environment, sort_keys=True))
+    return ('Object.defineProperty(globalThis, \'process\', {\n'
+            '  value: Object.freeze({ env: Object.freeze(JSON.parse(%s)) }),\n'
+            '  writable: false, configurable: false, enumerable: false\n'
+            '});\n') % literal
+
+
+def console_module(template, environment=None):
+    """The log-only console, a module of its own with the adapter wrapper's logging import.
+
+    It is evaluated before the user module, so plain settings are installed here too.
+    """
     found = re.findall(LOG_IMPORT, template)
     if len(found) != 1:
         raise RuntimeError('wrapper anchor changed')
-    return found[0] + CONSOLE + 'export { __falcone_reset_logs, __falcone_describe };\n'
+    return found[0] + CONSOLE + settings_script(environment) + 'export { __falcone_reset_logs, __falcone_describe };\n'
 
 
 def derive_wrapper(template, entry_export):
@@ -194,7 +213,7 @@ def analyze(host, language, source, entrypoint, work, deadline):
     return found['export']
 
 
-def bundle(host, work, export, deadline, allowance):
+def bundle(host, work, export, deadline, allowance, environment=None):
     """Steps after a user module exists as work/user.mjs; shared with the Java profile.
 
     Returns the checked component, the generated wrapper text and the component's imports.
@@ -204,7 +223,7 @@ def bundle(host, work, export, deadline, allowance):
     # 3. Generated wrapper + user module -> one self-contained module.
     template = (ROOT / 'wrapper.mjs').read_text()
     use_http = (work / 'http-helper').exists()
-    console = console_module(template) + (HTTP_HELPER if use_http else '')
+    console = console_module(template, environment) + (HTTP_HELPER if use_http else '')
     world = host.source_world(work, use_http) if 'sourceImports' in allowance else ROOT / 'host.wit'
     generated = derive_wrapper(template, export)
     (work / 'falcone-console.mjs').write_text(console)
@@ -256,10 +275,7 @@ def build(host, args, out, deadline):
     entrypoint = request.get('entrypoint', 'main')
     if not isinstance(entrypoint, str) or not NAME.fullmatch(entrypoint):
         raise Rejected('ENTRYPOINT_NOT_FOUND', 'Invalid entrypoint')
-    environment = request.get('environment', {})
-    if environment not in ({}, None):
-        # Plain settings are not part of this beta; there is no process.env in a JavaScript guest.
-        raise Rejected('SETTING_NOT_ALLOWED', 'Plain settings are not supported for JavaScript')
+    environment, settings_evidence = host.settings(request)
     check_encoding(host, args.language, source)
     profile = json.loads((ROOT / 'owner-javascript.json').read_text())
     allowance = profile['evidence']['javascriptBuildAllowance']
@@ -267,13 +283,15 @@ def build(host, args, out, deadline):
         work = Path(directory)
         export = analyze(host, args.language, source, entrypoint, work, deadline)
         use_http = (work / 'http-helper').exists()
-        component, wrapper, imports = bundle(host, work, export, deadline, allowance)
+        component, wrapper, imports = bundle(host, work, export, deadline, allowance, environment)
     artifact_digest = digest(component)
     build_record = dict(profile=profile['id'], language=args.language, engine=allowance['engine'],
                         compiler=allowance['compiler'], wasmtimeVersion=profile['wasmtimeVersion'], entryPoint=allowance['entryPoint'],
                         typeChecked=False,
                         wrapper=dict(originalEntryPoint=entrypoint, digest=digest(wrapper.encode())),
                         wasmTools='1.240.0')
+    if environment:
+        build_record['environment'] = settings_evidence
     manifest = dict(manifestVersion='1', artifactDigest=artifact_digest,
                     languageProfile=dict(name='javascript', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],

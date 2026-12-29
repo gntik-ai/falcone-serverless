@@ -36,7 +36,7 @@ class DotnetBuilderTests(unittest.TestCase):
     def test_request_mistakes_never_start_tools(self):
         for extra, code in [({'entrypoint': 'main'}, 'ENTRYPOINT_NOT_FOUND'),
                             ({'sourceDigest': 'wrong'}, 'SOURCE_DIGEST_MISMATCH'),
-                            ({'environment': {'A': 'b'}}, 'SETTING_NOT_ALLOWED'),
+                            ({'environment': {'API_KEY': 'b'}}, 'SETTING_NOT_ALLOWED'),
                             ({'language': 'go'}, 'BUILD_FAILED'), ({'version': True}, 'BUILD_FAILED')]:
             with self.subTest(extra=extra), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
@@ -103,10 +103,10 @@ class DotnetBuilderTests(unittest.TestCase):
         owner = matrix()['profiles']['dotnet']
         for mode, expected in [('ok', None), ('large', 'COMPONENT_TOO_LARGE'),
                                ('memories', 'BUILD_FAILED'), ('imports', 'UNSUPPORTED_IMPORTS'),
-                               ('modules', 'BUILD_FAILED')]:
+                               ('modules', 'BUILD_FAILED'), ('settings', None)]:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
-                request(root)
+                request(root, environment={'APP_NAME': 'plain-value'} if mode == 'settings' else {})
                 for name in ['host.wit', 'Example.csproj', 'wrapper.cs.in', 'dotnet_versions.toml']:
                     (root / name).write_text('fixture')
                 (root / 'owner-dotnet.json').write_text(json.dumps(owner))
@@ -117,6 +117,7 @@ class DotnetBuilderTests(unittest.TestCase):
                     if any(str(arg).endswith('Check.dll') for arg in command):
                         return '{}'
                     if 'build' in command:
+                        self.assertEqual((cwd / 'FalconeSettings.cs').exists(), mode == 'settings')
                         target = cwd / 'bin/Release/net10.0/wasi-wasm/publish'
                         target.mkdir(parents=True)
                         (target / 'Example.wasm').write_bytes(b'fixture')
@@ -145,6 +146,9 @@ class DotnetBuilderTests(unittest.TestCase):
                     self.assertEqual(result['code'], expected)
                 else:
                     self.assertEqual(result['manifest']['budgets']['fuel'], 500_000_000)
+                    self.assertEqual(result['build'].get('environment', {}).get('names'),
+                                     ['APP_NAME'] if mode == 'settings' else None)
+                    self.assertNotIn('plain-value', json.dumps(result))
                     self.assertEqual(result['manifest']['imports'], inspection['imports'])
                     merged = next(c for c in commands if any(str(a).endswith('/wasm-merge') for a in c))
                     self.assertIn('--enable-multivalue', merged)

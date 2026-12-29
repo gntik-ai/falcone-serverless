@@ -38,6 +38,19 @@ import javax.tools.StandardJavaFileManager;
 import javax.tools.ToolProvider;
 import org.teavm.backend.javascript.JSModuleType;
 import org.teavm.diagnostics.Problem;
+import org.teavm.model.BasicBlock;
+import org.teavm.model.ClassHolder;
+import org.teavm.model.ClassHolderTransformer;
+import org.teavm.model.ClassHolderTransformerContext;
+import org.teavm.model.MethodDescriptor;
+import org.teavm.model.MethodHolder;
+import org.teavm.model.MethodReference;
+import org.teavm.model.Program;
+import org.teavm.model.ValueType;
+import org.teavm.model.Variable;
+import org.teavm.model.instructions.ExitInstruction;
+import org.teavm.model.instructions.InvocationType;
+import org.teavm.model.instructions.InvokeInstruction;
 import org.teavm.tooling.TeaVMTargetType;
 import org.teavm.tooling.TeaVMTool;
 import org.teavm.vm.TeaVMOptimizationLevel;
@@ -63,6 +76,36 @@ public final class FalconeJavaTool {
             "forName", "getClassLoader", "getMethod", "getMethods", "getDeclaredMethod", "getDeclaredMethods",
             "getField", "getFields", "getDeclaredField", "getDeclaredFields", "getConstructor",
             "getConstructors", "getDeclaredConstructor", "getDeclaredConstructors", "newInstance");
+
+    /** Present only when the build has plain settings. */
+    private static final String SETTINGS = "FalconeSettings.java";
+
+    /** TeaVM's System.getenv(name) always returns null; with settings it asks FalconeSettings. */
+    public static final class SettingsTransformer implements ClassHolderTransformer {
+        @Override
+        public void transformClass(ClassHolder type, ClassHolderTransformerContext context) {
+            if (!type.getName().equals("java.lang.System")) {
+                return;
+            }
+            ValueType text = ValueType.object("java.lang.String");
+            MethodHolder method = type.getMethod(new MethodDescriptor("getenv", text, text));
+            Program program = new Program();
+            program.createVariable();
+            Variable name = program.createVariable();
+            Variable value = program.createVariable();
+            BasicBlock block = program.createBasicBlock();
+            InvokeInstruction invoke = new InvokeInstruction();
+            invoke.setType(InvocationType.SPECIAL);
+            invoke.setMethod(new MethodReference("FalconeSettings", "get", text, text));
+            invoke.setArguments(name);
+            invoke.setReceiver(value);
+            block.add(invoke);
+            ExitInstruction exit = new ExitInstruction();
+            exit.setValueToReturn(value);
+            block.add(exit);
+            method.setProgram(program);
+        }
+    }
 
     private static final class Refused extends RuntimeException {
         private static final long serialVersionUID = 1L;
@@ -270,12 +313,17 @@ public final class FalconeJavaTool {
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         Path classes = work.resolve("classes");
         var classPath = new StringBuilder(classes.toString());
+        List<Path> sources = new ArrayList<>(List.of(bridge));
+        Path settings = work.resolve(SETTINGS);
+        if (Files.exists(settings)) {
+            sources.add(settings);
+        }
         libraries(library).forEach(jar -> classPath.append(File.pathSeparatorChar).append(jar));
         try (var files = compiler.getStandardFileManager(diagnostics, Locale.ROOT, StandardCharsets.UTF_8)) {
             boolean compiled = compiler.getTask(null, files, diagnostics,
                     List.of("--release", "21", "-proc:none", "-encoding", "UTF-8",
                             "-classpath", classPath.toString(), "-d", classes.toString()),
-                    null, files.getJavaFileObjects(bridge)).call();
+                    null, files.getJavaFileObjectsFromPaths(sources)).call();
             if (!compiled) {
                 // The bridge is fixed; it fails only when Function.main(Map<String, Object>) does not fit.
                 throw new Refused("ENTRYPOINT_NOT_FOUND", 1,
@@ -298,6 +346,9 @@ public final class FalconeJavaTool {
             tool.setClassLoader(loader);
             tool.setClassPath(classPath);
             tool.setMainClass("FalconeBridge");
+            if (Files.exists(work.resolve(SETTINGS))) {
+                tool.getTransformers().add(SettingsTransformer.class.getName());
+            }
             tool.setTargetType(TeaVMTargetType.JAVASCRIPT);
             tool.setJsModuleType(JSModuleType.ES2015);
             tool.setObfuscated(true);

@@ -2067,7 +2067,7 @@
       "if": {
         "properties": {
           "matrixVersion": {
-            "const": "12"
+            "const": "13"
           }
         },
         "required": [

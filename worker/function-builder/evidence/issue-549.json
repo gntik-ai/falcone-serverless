@@ -1,18 +1,18 @@
 {
   "issue": 549,
-  "matrixVersion": "12",
+  "matrixVersion": "13",
   "scope": "non-production",
   "sourceBuilds": false,
   "securityQualified": false,
   "contractChange": "Plain Python and JavaScript/TypeScript sources retain the original host.wit world and imports. Only helper users select cancellation+logging+HTTP.",
   "digests": {
-    "docs/contracts/language-profile-matrix.json": "sha256:471b7ef7c26002e564bcbbfcb05bee962abdb42f9f4a4840adabe8060283a5b1",
-    "worker/src/adapters/language-profile-matrix.json": "sha256:471b7ef7c26002e564bcbbfcb05bee962abdb42f9f4a4840adabe8060283a5b1",
-    "docs/contracts/language-profile-matrix.schema.json": "sha256:9edb74655e92978eedd68122de3aa71ac750c9bcdd1abfa760bdd7fbb5c19a04",
+    "docs/contracts/language-profile-matrix.json": "sha256:76c452370ba6145f34b4349dc33e46085ee3ad080e80bbdc4d0f72c90aad6135",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:76c452370ba6145f34b4349dc33e46085ee3ad080e80bbdc4d0f72c90aad6135",
+    "docs/contracts/language-profile-matrix.schema.json": "sha256:9846df6dbc3625da194a93f08be54cbff59d7bca2535c1437416a8207e7d7e8e",
     "worker/function-builder/builder.py": "sha256:ef3a86a035228311b49f6ded3a199fd6ae095779ebe20757cb621c91eea1aebf",
-    "worker/function-builder/js_builder.py": "sha256:6a81a7e334cbeba4f045ca6a54eeef09714116f1ac68735290985a337450de35",
-    "worker/function-builder/qualify.py": "sha256:c2ca2a0d26256e4b9c493b7f69609fe7d86f56a5a79d5690040b5484c9b7b63b"
+    "worker/function-builder/js_builder.py": "sha256:e3e6fbd9da62cdcccddfdd51133d95ce1f9e3908b9f327fb7089daed6439e962",
+    "worker/function-builder/qualify.py": "sha256:f48b9a2fb9ddb2ca3abbd0d9d2106fd21e35578daa1d2f200d11e1a7ed1dc82b"
   },
   "qualification": "Generated WIT worlds are resolved with wit-parser in language_profile_matrix::generated_source_world_imports_are_transitively_closed; helper and plain image cases are in qualify.py. Image build and cluster qualification remain administrator steps; no new image digest is claimed.",
-  "deployment": "Administrator must approve revision 12 and update matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json before rendering."
+  "deployment": "Administrator must approve revision 13 and update matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json before rendering."
 }

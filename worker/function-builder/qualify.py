@@ -121,7 +121,50 @@ def dotnet_cases(build, examples, owner, cases):
     assert result['line'] == 1, result
 
 
-def qualify(image, destination, backend="docker"):
+def settings_cases(build, cases):
+    """Plain settings (issue #548): two values per language, an unset name, and one refusal."""
+    values = {'GREETING': 'q"uote \' \\ \n\r\t ${HOME} `${x}` é 🎉 \u2028 \\u0022', 'EMPTY_ONE': ''}
+    digest = 'sha256:' + hashlib.sha256(json.dumps(values, sort_keys=True, ensure_ascii=False,
+                                                   separators=(',', ':')).encode()).hexdigest()
+    script = (b'const early = process.env.GREETING;\nexport function main() { return {greeting: early, '
+              b'empty: process.env.EMPTY_ONE, unset: process.env.NOPE === undefined}; }\n')
+    sources = {
+        'javascript': ('main', script),
+        'typescript': ('main', b'declare const process: {env: Record<string, string | undefined>};\n' + script),
+        'go': ('Main', b'package main\nimport "os"\nvar early = os.Getenv("GREETING")\n'
+                       b'func Main(p any) (map[string]any, error) {\n _, found := os.LookupEnv("NOPE")\n'
+                       b' return map[string]any{"greeting": early, "empty": os.Getenv("EMPTY_ONE"), "unset": !found}, nil\n}\n'),
+        'java': ('main', b'import java.util.Map;\npublic class Function {\n'
+                         b' static final String EARLY = System.getenv("GREETING");\n'
+                         b' public static Object main(Map<String, Object> p) {\n'
+                         b'  return Map.of("greeting", EARLY, "empty", System.getenv("EMPTY_ONE"), '
+                         b'"unset", System.getenv("NOPE") == null);\n }\n}\n'),
+        'dotnet': ('Main', b'using System;\nusing System.Text.Json.Nodes;\npublic static class Function {\n'
+                           b' static readonly string? Early = Environment.GetEnvironmentVariable("GREETING");\n'
+                           b' public static JsonNode? Main(JsonObject p) => new JsonObject {\n'
+                           b'  ["greeting"] = Early, ["empty"] = Environment.GetEnvironmentVariable("EMPTY_ONE"),\n'
+                           b'  ["unset"] = Environment.GetEnvironmentVariable("NOPE") is null };\n}\n'),
+    }
+    for language, (entrypoint, source) in sources.items():
+        name = 'settings-' + language
+        result = build(source, name, language=language, entrypoint=entrypoint, environment=values)
+        assert result['build']['environment'] == dict(names=sorted(values), digest=digest), (name, result)
+        assert 'uote' not in json.dumps(result), name
+        # The settings add nothing to what the same source imports without them.
+        plain = build(source, name + '-without', language=language, entrypoint=entrypoint)
+        imports = result['manifest']['imports']
+        assert sorted(imports) == sorted(plain['manifest']['imports']), (name, imports)
+        assert not any(item.startswith('wasi:cli/') for item in imports), (name, imports)
+        case = dict(language=language, component=name + '.wasm', input={}, logs=[],
+                    expected=dict(greeting=values['GREETING'], empty='', unset=True))
+        if language == 'dotnet':
+            case['fuel'] = 500_000_000
+        cases.extend([case, case])
+        build(source, name + '-refused', 'SETTING_NOT_ALLOWED', language=language, entrypoint=entrypoint,
+              environment={'API_KEY': 'refused'})
+
+
+def qualify(image, destination, backend="docker", settings_only=False):
     if backend == "cluster":
         import os
         if os.environ.get("FS_TEST_CLUSTER") != "1":
@@ -170,6 +213,11 @@ def qualify(image, destination, backend="docker"):
             assert result['componentSize'] == len(data)
             destination.joinpath(name + '.wasm').write_bytes(data)
             return result
+
+    if settings_only:
+        settings_cases(build, cases)
+        destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
+        return
 
     # Helper and plain worlds both go through the real image and worker import gate.
     for language, source in [
@@ -301,6 +349,7 @@ def qualify(image, destination, backend="docker"):
     assert java_builder.core_memories(destination.joinpath('java-json-transform.wasm').read_bytes()) == 1
     destination.joinpath('timing-java.json').write_text(json.dumps(dict(
         seconds=round(time.monotonic() - started, 1))) + '\n')
+    settings_cases(build, cases)
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')
@@ -356,5 +405,7 @@ if __name__ == '__main__':
     parser.add_argument('--image', required=True)
     parser.add_argument('--backend', choices=['docker', 'cluster'], default='docker')
     parser.add_argument('--out', type=Path, required=True)
+    parser.add_argument('--settings-only', action='store_true',
+                        help='build only the plain settings components and their cases')
     args = parser.parse_args()
-    qualify(args.image, args.out.resolve(), args.backend)
+    qualify(args.image, args.out.resolve(), args.backend, args.settings_only)
