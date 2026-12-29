@@ -56,8 +56,9 @@ the installation: the worker's existing per-invocation capability checks and
 fresh-instance execution remain in force. Jobs are not admitted by version 2.
 The artifact volume remains bounded to 64 MiB total; size the operator list to
 fit all components and evidence, including download staging. There is no artifact
-eviction. The compiled cache has no eviction and is per-pod, not a trusted persistent or
-shared native-code cache. Tenant precompiled artifacts remain rejected.
+eviction. The compiled cache of this worker release has no eviction (later builds remove
+unused entries, see `docs/contracts/worker-runtime-config.md`) and is per-pod, not a trusted
+persistent or shared native-code cache. Tenant precompiled artifacts remain rejected.
 
 ## Component delivery (#515, R3)
 

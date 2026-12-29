@@ -148,6 +148,10 @@ impl Platform for World {
             ),
         }
     }
+    fn component_left(&self, digest: &str) -> bool {
+        !self.artifacts.lock().unwrap().contains_key(digest)
+    }
+
     fn artifact_rejected(&self, _: &str, _: &str) {
         self.signature_rejections.fetch_add(1, Ordering::AcqRel);
     }
@@ -3202,20 +3206,29 @@ fn background_preparation_retries_signature_published_before_component() {
     assert_eq!(server.running(), 0);
 }
 
+/// Kills the trusted compile child as it starts, for the first `failures` compilations, and
+/// counts every start. A hook rather than a wrapper script: the restricted pod that runs this
+/// suite has no shell.
+fn kill_compiler(server: &Server, failures: usize) -> Arc<AtomicUsize> {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    use rustix::process::{Pid, Signal, kill_process};
+    let hooks = server.cache_hooks();
+    let weak = Arc::downgrade(&hooks);
+    let spawns = Arc::new(AtomicUsize::new(0));
+    let counted = spawns.clone();
+    hooks.set(move |stage| {
+        if stage == Stage::ChildSpawned && counted.fetch_add(1, Ordering::AcqRel) < failures {
+            let pid = weak.upgrade().unwrap().child_pid.load(Ordering::Acquire);
+            kill_process(Pid::from_raw(pid as i32).unwrap(), Signal::KILL).unwrap();
+        }
+    });
+    spawns
+}
+
 #[test]
 fn a_compiler_killed_on_its_first_attempt_is_retried_by_a_later_call() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = TempDir::new("transient-child");
-    let wrapper = dir.0.join("compiler");
-    let marker = dir.0.join("attempted");
-    let quote =
-        |path: &std::path::Path| format!("'{}'", path.display().to_string().replace('\'', "'\\''"));
-    std::fs::write(&wrapper, format!(
-        "#!/bin/sh\nif [ ! -e {marker} ]; then\n touch {marker}\n kill -9 $$\nfi\nexec {compiler} \"$@\"\n",
-        marker = quote(&marker), compiler = quote(&compiler()),
-    )).unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let harness = Harness::with(1, |config| config.compiler = wrapper);
+    let harness = Harness::new(1);
+    let spawns = kill_compiler(&harness.server, 1);
     let digest = harness.world.add(&success());
     assert_eq!(harness.run(&Spec::new(&digest)).status, 500);
     let until = Instant::now() + LONG;
@@ -3229,6 +3242,7 @@ fn a_compiler_killed_on_its_first_attempt_is_retried_by_a_later_call() {
         std::thread::yield_now();
     }
     assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
+    assert_eq!(spawns.load(Ordering::Acquire), 2);
 }
 
 #[test]
@@ -3279,18 +3293,8 @@ fn simultaneous_successful_calls_share_one_compilation() {
 
 #[test]
 fn transient_compiler_failure_recovers_after_four_failed_attempts() {
-    use std::os::unix::fs::PermissionsExt;
-    let dir = TempDir::new("transient-four");
-    let wrapper = dir.0.join("compiler");
-    let marker = dir.0.join("attempts");
-    let quote =
-        |path: &std::path::Path| format!("'{}'", path.display().to_string().replace('\'', "'\\''"));
-    std::fs::write(&wrapper, format!(
-        "#!/bin/sh\nn=0\nif [ -f {marker} ]; then read n < {marker}; fi\nn=$((n+1))\necho $n > {marker}\nif [ $n -le 4 ]; then kill -9 $$; fi\nexec {compiler} \"$@\"\n",
-        marker = quote(&marker), compiler = quote(&compiler()),
-    )).unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let harness = Harness::with(1, |config| config.compiler = wrapper);
+    let harness = Harness::new(1);
+    let spawns = kill_compiler(&harness.server, 4);
     let digest = harness.world.add(&success());
     let until = Instant::now() + Duration::from_secs(40);
     loop {
@@ -3302,7 +3306,7 @@ fn transient_compiler_failure_recovers_after_four_failed_attempts() {
         assert!(Instant::now() < until, "transient failure became permanent");
         std::thread::yield_now();
     }
-    assert_eq!(std::fs::read_to_string(marker).unwrap().trim(), "5");
+    assert_eq!(spawns.load(Ordering::Acquire), 5);
     assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
 }
 
@@ -3389,7 +3393,6 @@ fn shutdown_answers_both_active_and_queued_compilation_waiters() {
 #[test]
 fn background_preparation_stops_retrying_an_always_failing_compiler() {
     use falcone_serverless_worker::server::LocalPlatform;
-    use std::os::unix::fs::PermissionsExt;
 
     let dir = TempDir::new("bounded-preparation");
     let artifacts = dir.0.join("artifacts");
@@ -3400,39 +3403,25 @@ fn background_preparation_stops_retrying_an_always_failing_compiler() {
     let digest = format!("sha256:{:x}", Sha256::digest(&bytes));
     let hex = digest.strip_prefix("sha256:").unwrap();
     let evidence = artifact_evidence(&digest);
+    std::fs::write(
+        roots.join(format!("{}.json", evidence.key_id)),
+        serde_json::to_vec(&artifact_root()).unwrap(),
+    )
+    .unwrap();
+    let server = Server::start(
+        config(&dir, 1),
+        Arc::new(LocalPlatform::new(&artifacts).with_trust_roots(&roots)),
+    )
+    .unwrap();
+    // Published only now, so that no compilation starts before the hook is in place.
+    let attempts = kill_compiler(&server, usize::MAX);
     std::fs::write(artifacts.join(format!("{hex}.wasm")), bytes).unwrap();
     std::fs::write(
         artifacts.join(format!("{hex}.signature.json")),
         serde_json::to_vec(&evidence).unwrap(),
     )
     .unwrap();
-    std::fs::write(
-        roots.join(format!("{}.json", evidence.key_id)),
-        serde_json::to_vec(&artifact_root()).unwrap(),
-    )
-    .unwrap();
-    let wrapper = dir.0.join("compiler");
-    let marker = dir.0.join("attempts");
-    let quoted = format!("'{}'", marker.display().to_string().replace('\'', "'\\''"));
-    std::fs::write(
-        &wrapper,
-        format!("#!/bin/sh\necho attempt >> {quoted}\nexit 1\n"),
-    )
-    .unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let mut config = config(&dir, 1);
-    config.compiler = wrapper;
-    let server = Server::start(
-        config,
-        Arc::new(LocalPlatform::new(&artifacts).with_trust_roots(&roots)),
-    )
-    .unwrap();
-    let spawns = || {
-        std::fs::read_to_string(&marker)
-            .unwrap_or_default()
-            .lines()
-            .count()
-    };
+    let spawns = || attempts.load(Ordering::Acquire);
     let until = Instant::now() + Duration::from_secs(20);
     while spawns() < 3 {
         assert!(Instant::now() < until, "background retries did not run");
@@ -3717,14 +3706,11 @@ fn a_damaged_component_is_failed_with_a_stable_reason_until_it_is_replaced() {
 
 #[test]
 fn a_component_the_compiler_cannot_build_is_failed_after_the_last_background_attempt() {
-    use std::os::unix::fs::PermissionsExt;
     let components = Components::new("status-compiler");
-    let wrapper = components.dir.0.join("compiler");
-    std::fs::write(&wrapper, "#!/bin/sh\nexit 1\n").unwrap();
-    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let server = components.start(|_| {});
+    kill_compiler(&server, usize::MAX);
     let digest = components.add(&success());
-    let server = components.start(|config| config.compiler = wrapper);
-    assert_eq!(statuses(&server, &[&digest]), ["preparing"]);
+    wait_status(&server, &digest, "preparing");
     wait_status(&server, &digest, "failed:compile_failed");
 }
 
@@ -3794,4 +3780,353 @@ fn component_status_answers_within_100_ms_while_every_execution_slot_is_busy() {
     for execution in running {
         execution.join().unwrap();
     }
+}
+
+// --- tests: removal of prepared components (#547) -----------------------------------------
+
+const UNUSED_AFTER: Duration = Duration::from_millis(300);
+
+/// The entry file of a component in the server's compiled code cache, if it has one.
+fn prepared_entry(directory: &std::path::Path, digest: &str) -> Option<std::path::PathBuf> {
+    std::fs::read_dir(directory)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .find(|path| {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            name.starts_with(&format!("{digest}:")) && name.ends_with(".cache")
+        })
+}
+
+fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+    let until = Instant::now() + LONG;
+    while !done() {
+        assert!(Instant::now() < until, "not reached: {what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn metrics(addr: SocketAddr, path: &str) -> String {
+    let mut stream = connect(addr);
+    let port = addr.port();
+    write!(
+        stream,
+        "GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"
+    )
+    .unwrap();
+    let mut text = String::new();
+    stream.read_to_string(&mut text).unwrap();
+    text
+}
+
+/// The endpoint emits exactly the families catalogue revision 1.2 adds to revision 1.1,
+/// with their declared types, label keys and label values.
+fn assert_catalogued(response: &str) {
+    let parse = |text| serde_json::from_str::<serde_json::Value>(text).unwrap();
+    let old = parse(include_str!(
+        "../../docs/contracts/runtime-metrics/v1.1/catalogue.json"
+    ));
+    let new = parse(include_str!(
+        "../../docs/contracts/runtime-metrics/v1.2/catalogue.json"
+    ));
+    let added: Vec<_> = new["metrics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|metric| !old["metrics"].as_array().unwrap().contains(metric))
+        .collect();
+    let body = response.split_once("\r\n\r\n").unwrap().1;
+    let lines: Vec<_> = body.lines().collect();
+    assert_eq!(lines.len(), added.len() * 2, "{body}");
+    for (metric, family) in added.iter().zip(lines.chunks(2)) {
+        let name = metric["name"].as_str().unwrap();
+        assert_eq!(metric["component"], "worker");
+        assert_eq!(metric["labels"], json!(["runtime_mode"]));
+        let kind = metric["type"].as_str().unwrap();
+        assert_eq!(family[0], format!("# TYPE {name} {kind}"));
+        let (series, value) = family[1].rsplit_once(' ').unwrap();
+        value.parse::<u64>().unwrap();
+        let mode = series
+            .strip_prefix(&format!("{name}{{runtime_mode=\""))
+            .and_then(|rest| rest.strip_suffix("\"}"))
+            .unwrap();
+        assert!(
+            new["label_domains"]["runtime_mode"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(mode))
+        );
+    }
+}
+
+#[test]
+fn a_component_that_left_the_directory_is_removed_and_compiled_again_when_it_returns() {
+    let components = Components::new("removal");
+    let leaving = success();
+    let gone = components.add(&leaving);
+    let stays = components.add(&spin());
+    let cache = components.dir.0.join("cache");
+    std::fs::create_dir_all(&cache).unwrap();
+    std::fs::write(cache.join("foreign"), b"keep").unwrap();
+    let server = components.start(|config| {
+        config.cache_unused_after = Some(UNUSED_AFTER);
+        config.metrics_addr = Some("127.0.0.1:0".parse().unwrap());
+    });
+    wait_status(&server, &gone, "ready");
+    wait_status(&server, &stays, "ready");
+
+    std::fs::remove_file(components.path(&gone, ".wasm")).unwrap();
+    std::fs::remove_file(components.path(&gone, ".signature.json")).unwrap();
+    wait_until("removal", || prepared_entry(&cache, &gone).is_none());
+    let kept = prepared_entry(&cache, &stays).expect("a present component stays");
+    assert!(cache.join("foreign").exists());
+    assert_eq!(statuses(&server, &[&gone, &stays]), ["unknown", "ready"]);
+
+    let size = std::fs::metadata(kept).unwrap().len();
+    let address = server.metrics_addr().unwrap();
+    wait_until("metrics", || {
+        let text = metrics(address, "/metrics");
+        text.starts_with("HTTP/1.1 200")
+            && text.contains("Content-Type: text/plain")
+            && text.contains(&format!(
+                "code_cache_size_bytes{{runtime_mode=\"wasm\"}} {size}\n"
+            ))
+            && text.contains("code_cache_removals_total{runtime_mode=\"wasm\"} 1\n")
+    });
+    assert_catalogued(&metrics(address, "/metrics"));
+    assert!(metrics(address, "/v1/execute").starts_with("HTTP/1.1 404"));
+
+    assert_eq!(components.add(&leaving), gone);
+    wait_status(&server, &gone, "ready");
+    assert!(prepared_entry(&cache, &gone).is_some());
+    let request = Spec::new(&gone).request().to_string();
+    let reply = post(server.execute_addr(), "/v1/execute", request.as_bytes());
+    assert_eq!(reply.status, 200);
+}
+
+#[test]
+fn an_expired_entry_is_removed_while_compilations_stay_queued() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    // No wrapper script: the restricted pod that runs this suite has no shell.
+    let harness = Arc::new(Harness::with(8, |config| {
+        config.cache_unused_after = Some(UNUSED_AFTER);
+    }));
+    // Once `slow` is set, each build takes a while.
+    let slow = Arc::new(AtomicBool::new(false));
+    let slowed = slow.clone();
+    harness.server.cache_hooks().set(move |stage| {
+        if stage == Stage::Compile && slowed.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(200));
+        }
+    });
+    let leaving = harness.world.add(&success());
+    assert_eq!(harness.run(&Spec::new(&leaving)).status, 200);
+    let cache = harness.cache_dir();
+    assert!(prepared_entry(&cache, &leaving).is_some());
+    slow.store(true, Ordering::Release);
+
+    // Four callers, each asking for a new component as soon as it is answered: one is
+    // compiling and the others are queued for as long as this goes on.
+    let stop = Arc::new(AtomicBool::new(false));
+    let next = Arc::new(AtomicUsize::new(0));
+    let callers: Vec<_> = (0..4)
+        .map(|_| {
+            let (harness, stop, next) = (harness.clone(), stop.clone(), next.clone());
+            std::thread::spawn(move || {
+                while !stop.load(Ordering::Acquire) {
+                    let number = next.fetch_add(1, Ordering::AcqRel).to_string();
+                    let bytes = guest(
+                        &[],
+                        64,
+                        &[(1024, OK_JSON), (4096, &number)],
+                        &ret(OK_JSON.len()),
+                    );
+                    harness.run(&Spec::new(&harness.world.add(&bytes)));
+                }
+            })
+        })
+        .collect();
+    wait_until("a queue", || next.load(Ordering::Acquire) > 8);
+    harness.world.artifacts.lock().unwrap().remove(&leaving);
+    let until = Instant::now() + Duration::from_secs(15);
+    while prepared_entry(&cache, &leaving).is_some() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let removed = prepared_entry(&cache, &leaving).is_none();
+    stop.store(true, Ordering::Release);
+    for caller in callers {
+        caller.join().unwrap();
+    }
+    assert!(removed, "not removed while compilations were queued");
+}
+
+#[test]
+fn a_component_in_use_stays_until_its_call_ends() {
+    let harness = Arc::new(Harness::with(1, |config| {
+        config.cache_unused_after = Some(UNUSED_AFTER);
+    }));
+    let digest = harness.world.add(&calling());
+    let spec = Spec::new(&digest).with(|s| {
+        s.imports = vec!["context", "progress"];
+        s.max_host_calls = 1 << 50;
+    });
+    let call = harness.spawn(&spec);
+    harness.wait_acted(1);
+    let cache = harness.cache_dir();
+    assert!(prepared_entry(&cache, &digest).is_some());
+
+    harness.world.artifacts.lock().unwrap().remove(&digest);
+    // Longer than the configured time and several sweeps.
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(prepared_entry(&cache, &digest).is_some());
+    assert!(!call.is_finished());
+
+    assert_eq!(harness.cancel(&spec.activation).status, 200);
+    assert_eq!(call.join().unwrap().status, 499);
+    wait_until("removal", || prepared_entry(&cache, &digest).is_none());
+}
+
+#[test]
+fn a_metrics_port_that_is_taken_does_not_stop_the_worker() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap();
+    let harness = Harness::with(1, |config| config.metrics_addr = Some(address));
+    assert_eq!(harness.server.metrics_addr(), None);
+    let digest = harness.world.add(&success());
+    assert_eq!(harness.run(&Spec::new(&digest)).status, 200);
+}
+
+/// Waits for `more` removal sweeps to complete.
+fn sweeps(server: &Server, more: usize) {
+    let until = server.hooks().sweeps.load(Ordering::Acquire) + more;
+    wait_until("sweeps", || {
+        server.hooks().sweeps.load(Ordering::Acquire) >= until
+    });
+}
+
+/// A distinct component for each `number` that answers like `success`.
+fn numbered(number: u8) -> Vec<u8> {
+    guest(
+        &[],
+        2,
+        &[(1024, OK_JSON), (4096, &number.to_string())],
+        &ret(OK_JSON.len()),
+    )
+}
+
+#[test]
+fn a_sweep_leaves_symlinks_and_what_they_point_to_alone() {
+    use std::os::unix::fs::symlink;
+    let harness = Harness::with(1, |config| {
+        config.cache_unused_after = Some(UNUSED_AFTER);
+    });
+    let cache = harness.cache_dir();
+    let digests = [1, 2, 3].map(|number| harness.world.add(&numbered(number)));
+    for digest in &digests {
+        assert_eq!(harness.run(&Spec::new(digest)).status, 200);
+    }
+    let [to_file, to_folder, plain] =
+        [0, 1, 2].map(|index| prepared_entry(&cache, &digests[index]).unwrap());
+
+    // Two entry names become links out of the cache, to a file and to a folder.
+    let outside = TempDir::new("outside");
+    let file = outside.0.join("file");
+    std::fs::rename(&to_file, &file).unwrap();
+    symlink(&file, &to_file).unwrap();
+    let bytes = std::fs::read(&file).unwrap();
+    let folder = outside.0.join("folder");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("kept"), b"keep").unwrap();
+    std::fs::remove_file(&to_folder).unwrap();
+    symlink(&folder, &to_folder).unwrap();
+
+    // All three sources leave at once; the plain entry shows that a removing sweep ran.
+    harness
+        .world
+        .artifacts
+        .lock()
+        .unwrap()
+        .retain(|digest, _| !digests.contains(digest));
+    wait_until("removal", || !plain.exists());
+    sweeps(&harness.server, 2);
+    assert_eq!(std::fs::read_link(&to_file).unwrap(), file);
+    assert_eq!(std::fs::read_link(&to_folder).unwrap(), folder);
+    assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    assert_eq!(std::fs::read(folder.join("kept")).unwrap(), b"keep");
+}
+
+/// Set in the process that runs the worker whose removal fails.
+const REMOVAL_FAILURE_PROCESS: &str = "EXECUTE_API_REMOVAL_FAILURE";
+
+/// The worker reports on standard error, so it runs in a process of its own: this suite's
+/// binary again, with only this test selected.
+#[test]
+fn a_failing_removal_is_logged_once_while_the_worker_keeps_executing() {
+    if std::env::var_os(REMOVAL_FAILURE_PROCESS).is_some() {
+        return removal_fails_until_permissions_return();
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "a_failing_removal_is_logged_once_while_the_worker_keeps_executing",
+            "--exact",
+            "--nocapture",
+        ])
+        .env(REMOVAL_FAILURE_PROCESS, "1")
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&output.stdout);
+    let log = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{out}\n{log}");
+    assert!(out.contains("1 passed"), "{out}");
+    if log.contains("SKIP:") {
+        eprintln!("SKIP: this user ignores directory permissions");
+        return;
+    }
+    let reported: Vec<_> = log
+        .lines()
+        .filter(|line| line.starts_with("compiled_code_cache_removal_failed"))
+        .collect();
+    assert_eq!(reported.len(), 1, "{log}");
+    assert!(reported[0].ends_with("reason=PermissionDenied"), "{log}");
+}
+
+/// Gives a directory its owner's permissions back, also when an assertion fails.
+struct Writable<'a>(&'a std::path::Path);
+
+impl Drop for Writable<'_> {
+    fn drop(&mut self) {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(self.0, std::fs::Permissions::from_mode(0o700));
+    }
+}
+
+fn removal_fails_until_permissions_return() {
+    use std::os::unix::fs::PermissionsExt;
+    let harness = Harness::with(1, |config| {
+        config.cache_unused_after = Some(UNUSED_AFTER);
+    });
+    let cache = harness.cache_dir();
+    let stays = harness.world.add(&numbered(1));
+    let leaving = harness.world.add(&numbered(2));
+    for digest in [&stays, &leaving] {
+        assert_eq!(harness.run(&Spec::new(digest)).status, 200);
+    }
+    let entry = prepared_entry(&cache, &leaving).unwrap();
+
+    let writable = Writable(&cache);
+    std::fs::set_permissions(&cache, std::fs::Permissions::from_mode(0o500)).unwrap();
+    if std::fs::write(cache.join("probe"), b"").is_ok() {
+        eprintln!("SKIP: this user ignores directory permissions");
+        return;
+    }
+    harness.world.artifacts.lock().unwrap().remove(&leaving);
+    // The first sweep notes the absence; each later one tries, and fails, to remove.
+    sweeps(&harness.server, 5);
+    assert!(entry.exists());
+    assert_eq!(harness.run(&Spec::new(&stays)).status, 200);
+    sweeps(&harness.server, 1);
+    assert!(entry.exists());
+
+    drop(writable);
+    wait_until("removal", || !entry.exists());
+    assert_eq!(harness.run(&Spec::new(&stays)).status, 200);
 }

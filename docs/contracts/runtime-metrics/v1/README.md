@@ -9,7 +9,9 @@ catalogue that breaks the rules below.
 
 `catalogue.json` is the original `ctr-runtime-metrics` v1 catalogue. The additive
 [revision 1.1](../v1.1/README.md) defines additional bounded controller families;
-workers continue to pin this original revision. This catalogue supersedes the
+[revision 1.2](../v1.2/README.md) adds the worker's compiled code cache families.
+The worker's registry continues to pin this original revision; its `/metrics`
+endpoint pins revision 1.2. This catalogue supersedes the
 earlier `v1.txt` draft, which was never emitted: its single series
 `falcone_serverless_cold_start_phase_seconds{runtime_mode,phase}` (budget 8) is retired and
 replaced by `oci_cold_start_phase_seconds{runtime_mode,phase}`, with the same `runtime_mode` and

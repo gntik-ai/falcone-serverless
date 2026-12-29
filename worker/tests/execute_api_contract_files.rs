@@ -177,3 +177,32 @@ fn the_production_image_ships_the_compile_child_beside_the_worker() {
         );
     }
 }
+
+#[test]
+fn qualification_build_context_holds_every_contract_the_suites_embed() {
+    let read = |path: &str| std::fs::read_to_string(root().join(path)).unwrap();
+    let containerfile = read("worker/qualification/Containerfile");
+    let dockerignore = read(".dockerignore");
+    let mut embedded = 0;
+    for suite in ["execute_api_local", "execute_api_production"] {
+        let source = read(&format!("worker/tests/{suite}.rs"));
+        for path in source
+            .split('"')
+            .filter_map(|text| text.strip_prefix("../../docs/"))
+        {
+            let path = format!("docs/{path}");
+            assert!(
+                containerfile
+                    .lines()
+                    .any(|line| line == format!("COPY {path} {path}")),
+                "{path} is not copied"
+            );
+            assert!(
+                dockerignore.lines().any(|line| line == format!("!{path}")),
+                "{path} is excluded from the context"
+            );
+            embedded += 1;
+        }
+    }
+    assert!(embedded > 0);
+}

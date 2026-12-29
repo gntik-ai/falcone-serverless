@@ -1,6 +1,7 @@
 //! Pod-local, process-owned trusted compile cache for validated components.
 pub mod eviction;
 mod load;
+pub mod sweep;
 
 #[cfg(test)]
 pub use load::LoadEvent;
@@ -286,6 +287,11 @@ impl Cache {
         };
         fs::symlink_metadata(self.directory.join(format!("{key}.cache")))
             .is_ok_and(|metadata| metadata.is_file() && Stamp::of(&metadata) == trusted)
+    }
+
+    /// Drop what is known about a removed entry.
+    pub fn forget(&self, key: &str) {
+        self.trust(key, None);
     }
 
     fn trusted_entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Stamp>> {
