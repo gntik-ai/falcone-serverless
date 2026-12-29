@@ -153,16 +153,28 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
         Some("java") => &matrix["profiles"]["java"]["evidence"]["javaBuildAllowance"],
         Some(other) => panic!("unknown case language {other}"),
     };
+    let secret_helper = case["secretHelper"] == true;
+    let listed = |field: &str, import: &String| {
+        allowance[field]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|value| value.as_str() == Some(import))
+    };
     for import in &validated.imports {
         assert!(
-            allowance["imports"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|value| value.as_str() == Some(import)),
+            listed("imports", import) || (secret_helper && listed("secretsHelperImports", import)),
             "sample imports an interface outside the owner allowance: {import}"
         );
     }
+    assert_eq!(
+        validated
+            .imports
+            .iter()
+            .any(|import| import.starts_with("falcone:host/secrets@")),
+        secret_helper,
+        "only a source that uses the secret helper imports falcone:host/secrets"
+    );
     let dir = Scratch(std::env::temp_dir().join(format!(
         "python-runtime-{}-{}",
         std::process::id(),
