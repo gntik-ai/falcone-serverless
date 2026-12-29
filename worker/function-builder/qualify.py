@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import time
 
+import cluster_backend
 import java_builder
 import go_builder
 
@@ -121,6 +122,48 @@ def dotnet_cases(build, examples, owner, cases):
     assert result['line'] == 1, result
 
 
+def settings_name_cases(build, cases):
+    """Falcone's setting rules (issue #555): GREETING and mode_x, a name that differs from it only
+    in case, a value of 4 KiB and 16 KiB of values together."""
+    values = {'GREETING': 'hello', 'mode_x': 'fast', 'MODE_X': 'slow',
+              'fill_1': 'a' * 4096, 'fill_2': 'b' * 4096, 'fill_3': 'c' * 4096, 'fill_4': 'd' * 4083}
+    assert sum(len(value) for value in values.values()) == 16 * 1024
+    digest = 'sha256:' + hashlib.sha256(json.dumps(values, sort_keys=True, ensure_ascii=False,
+                                                   separators=(',', ':')).encode()).hexdigest()
+    # The large values come back as lengths: returning thousands of bytes costs a Java Function
+    # more fuel than its manifest budget.
+    read = ('GREETING', 'mode_x', 'MODE_X')
+    expected = {name: value if name in read else len(value) for name, value in values.items()}
+    def pairs(template, length):
+        return ', '.join(template.format(name, '' if name in read else length) for name in values)
+    script = 'export function main() {{ return {{{}}}; }}\n'.format(pairs('{0}: process.env.{0}{1}', '.length'))
+    sources = {
+        'python': ('main', 'import os\ndef main(p): return {{{}}}\n'.format(
+            ', '.join(('"{0}": os.environ["{0}"]' if name in read else '"{0}": len(os.environ["{0}"])').format(name)
+                      for name in values))),
+        'javascript': ('main', script),
+        'typescript': ('main', 'declare const process: {env: Record<string, string | undefined>};\n' + script),
+        'go': ('Main', 'package main\nimport "os"\nfunc Main(p any) (map[string]any, error) {{\n'
+                       ' return map[string]any{{{}}}, nil\n}}\n'.format(
+                   ', '.join(('"{0}": os.Getenv("{0}")' if name in read else '"{0}": len(os.Getenv("{0}"))').format(name)
+                             for name in values))),
+        'java': ('main', 'import java.util.Map;\npublic class Function {{\n'
+                         ' public static Object main(Map<String, Object> p) {{\n'
+                         '  return Map.of({});\n }}\n}}\n'.format(pairs('"{0}", System.getenv("{0}"){1}', '.length()'))),
+        'dotnet': ('Main', 'using System;\nusing System.Text.Json.Nodes;\npublic static class Function {{\n'
+                           ' public static JsonNode? Main(JsonObject p) => new JsonObject {{ {} }};\n}}\n'.format(
+                               pairs('["{0}"] = Environment.GetEnvironmentVariable("{0}"){1}', '!.Length'))),
+    }
+    for language, (entrypoint, source) in sources.items():
+        name = 'settings-names-' + language
+        result = build(source.encode(), name, language=language, entrypoint=entrypoint, environment=values)
+        assert result['build']['environment'] == dict(names=sorted(values), digest=digest), (name, result)
+        case = dict(language=language, component=name + '.wasm', input={}, logs=[], expected=expected)
+        if language == 'dotnet':
+            case['fuel'] = 500_000_000
+        cases.extend([case, case])
+
+
 def settings_cases(build, cases):
     """Plain settings (issue #548): two values per language, an unset name, and one refusal."""
     values = {'GREETING': 'q"uote \' \\ \n\r\t ${HOME} `${x}` é 🎉 \u2028 \\u0022', 'EMPTY_ONE': ''}
@@ -164,7 +207,7 @@ def settings_cases(build, cases):
               environment={'API_KEY': 'refused'})
 
 
-def qualify(image, destination, backend="docker", settings_only=False):
+def qualify(image, destination, backend="docker", settings_only=False, overlay=None):
     if backend == "cluster":
         import os
         if os.environ.get("FS_TEST_CLUSTER") != "1":
@@ -184,16 +227,17 @@ def qualify(image, destination, backend="docker", settings_only=False):
             inputs.joinpath('request.json').write_text(json.dumps(dict(version=1, language=language,
                 environment=environment or {}, entrypoint=entrypoint, sourceDigest=digest_override or 'sha256:' + hashlib.sha256(source).hexdigest())))
             if backend == 'cluster':
-                import cluster_backend
-                cluster_backend.build(image, inputs, output, language)
+                cluster_backend.build(image, inputs, output, language, overlay)
             else:
+                mounted = [argument for file in (cluster_backend.OVERLAY if overlay else ())
+                           for argument in ('-v', str(overlay / file) + ':/opt/function-builder/' + file + ':ro')]
                 subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
                                 '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
                                 '--pids-limit', '128', '--memory', '4g', '--cpus', '2',
                                 '--tmpfs', '/tmp:rw,mode=1777,size=768m',
                                 '--tmpfs', '/work:rw,exec,mode=1777,size=2g',
                                 '-e', 'FS_BUILDER_DIAGNOSTICS=1',
-                                '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', image,
+                                '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', *mounted, image,
                                 'build', '--language', language, '--in', '/in', '--out', '/out'],
                                check=True, timeout=330)
             result = json.loads(output.joinpath('result.json').read_text())
@@ -216,6 +260,7 @@ def qualify(image, destination, backend="docker", settings_only=False):
 
     if settings_only:
         settings_cases(build, cases)
+        settings_name_cases(build, cases)
         destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
         return
 
@@ -350,6 +395,7 @@ def qualify(image, destination, backend="docker", settings_only=False):
     destination.joinpath('timing-java.json').write_text(json.dumps(dict(
         seconds=round(time.monotonic() - started, 1))) + '\n')
     settings_cases(build, cases)
+    settings_name_cases(build, cases)
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')
@@ -407,5 +453,8 @@ if __name__ == '__main__':
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--settings-only', action='store_true',
                         help='build only the plain settings components and their cases')
+    parser.add_argument('--overlay', action='store_true',
+                        help="mount this checkout's builder files over the image's (see cluster_backend.OVERLAY)")
     args = parser.parse_args()
-    qualify(args.image, args.out.resolve(), args.backend, args.settings_only)
+    qualify(args.image, args.out.resolve(), args.backend, args.settings_only,
+            Path(__file__).resolve().parent if args.overlay else None)

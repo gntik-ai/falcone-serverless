@@ -21,6 +21,11 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 MAX_SOURCE = 1024 * 1024
 MAX_RESULT = 64 * 1024
+# JSON may escape one byte of a setting as six, so 16 KiB of values needs more than 64 KiB.
+MAX_REQUEST = 128 * 1024
+MAX_SETTINGS = 32
+MAX_SETTING_VALUE = 4 * 1024
+MAX_SETTINGS_TOTAL = 16 * 1024
 MAX_COMPONENT = 18 * 1024 * 1024
 TIMEOUT = 300
 
@@ -144,21 +149,41 @@ def validate_source(source, entrypoint):
     return is_class
 
 
+def setting_refusal(rule, name=None):
+    """A refusal says which rule was broken and, if it is short valid text, the name. Never a value."""
+    if name is not None and len(name) <= 64 and not any('\ud800' <= char <= '\udfff' for char in name):
+        rule += ': ' + name
+    return Rejected('SETTING_NOT_ALLOWED', rule)
+
+
 def settings(request):
     environment = request.get('environment', {})
-    if not isinstance(environment, dict) or len(environment) > 32:
-        raise Rejected('SETTING_NOT_ALLOWED', 'Invalid plain settings')
+    if not isinstance(environment, dict):
+        raise setting_refusal('Plain settings must be a JSON object')
+    if len(environment) > MAX_SETTINGS:
+        raise setting_refusal('At most 32 plain settings are allowed')
+    total = 0
     for name, value in environment.items():
-        if (not re.fullmatch(r'[A-Z0-9_]+', name) or not isinstance(value, str)
-                or any(word in name for word in ('SECRET', 'PASSWORD', 'TOKEN', 'KEY', 'CREDENTIAL'))
-                or '\x00' in value):
-            raise Rejected('SETTING_NOT_ALLOWED', 'Invalid plain settings')
-    try:
-        encoded = json.dumps(environment, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
-    except UnicodeError:
-        raise Rejected('SETTING_NOT_ALLOWED', 'Invalid plain settings') from None
-    if len(encoded) > 4096:
-        raise Rejected('SETTING_NOT_ALLOWED', 'Plain settings exceed 4 KiB')
+        if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
+            raise setting_refusal('Setting name must start with an ASCII letter or underscore and use '
+                                  'only ASCII letters, digits and underscore', name)
+        if any(word in name.upper() for word in ('SECRET', 'PASSWORD', 'TOKEN', 'KEY', 'CREDENTIAL')):
+            raise setting_refusal('Setting name must not contain SECRET, PASSWORD, TOKEN, KEY or '
+                                  'CREDENTIAL in any letter case', name)
+        if not isinstance(value, str):
+            raise setting_refusal('Setting value must be a string', name)
+        if '\x00' in value:
+            raise setting_refusal('Setting value must not contain NUL', name)
+        try:
+            size = len(value.encode('utf-8'))
+        except UnicodeError:
+            raise setting_refusal('Setting value must be valid UTF-8 text', name) from None
+        if size > MAX_SETTING_VALUE:
+            raise setting_refusal('Setting value must be at most 4 KiB as UTF-8', name)
+        total += size
+    if total > MAX_SETTINGS_TOTAL:
+        raise setting_refusal('Setting values together must be at most 16 KiB as UTF-8')
+    encoded = json.dumps(environment, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode()
     return environment, dict(names=sorted(environment), digest=digest(encoded))
 
 
@@ -256,7 +281,7 @@ def build(args):
 
 def build_python(args, out, deadline):
     try:
-        request = json.loads(read(args.input, 'request.json', MAX_RESULT))
+        request = json.loads(read(args.input, 'request.json', MAX_REQUEST))
         source = read(args.input, 'source.py', MAX_SOURCE)
         if (not isinstance(request, dict) or type(request.get('version')) is not int or request.get('version') != 1
                 or request.get('language') != args.language):

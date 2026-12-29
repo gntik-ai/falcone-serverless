@@ -15,11 +15,11 @@ class SampleTests(unittest.TestCase):
         self.matrix = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
         self.allowance = self.matrix['profiles']['python']['evidence']['januaryAlphaAllowance']
 
-    def test_revision_13_adds_only_conditional_http_and_refreshes_shared_recipes(self):
+    def test_revision_14_adds_only_conditional_http_and_refreshes_shared_recipes(self):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '13')
+        self.assertEqual(self.matrix['matrixVersion'], '14')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
         previous = json.loads(owner)
@@ -46,7 +46,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '13')
+        self.assertEqual(self.matrix['matrixVersion'], '14')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)

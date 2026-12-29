@@ -41,19 +41,56 @@ class BuilderTests(unittest.TestCase):
         self.assertEqual(values['APP_NAME'], 'café')
         self.assertEqual(evidence['names'], ['APP_NAME'])
         self.assertNotIn('café', json.dumps(evidence))
-        self.assertEqual(builder.settings({'environment': {'A': 'x' * 4088}})[0]['A'], 'x' * 4088)
-        self.assertEqual(len(builder.settings({'environment': {str(i): '' for i in range(32)}})[0]), 32)
-        with self.assertRaises(builder.Rejected):
-            builder.settings({'environment': {'A': 'x' * 4089}})
         for entrypoint in ('ENTRYPOINT', 'IS_CLASS', 'ENVIRONMENT'):
             compile(builder.wrapper(entrypoint, False), '<trusted-wrapper>', 'exec')
-        for environment in ({'API_KEY': 'x'}, {'PASSWORD': 'x'}, {'TOKEN': 'x'},
-                            {'SECRET': 'x'}, {'CREDENTIAL': 'x'}, {'lower': 'x'},
-                            {'A': 1}, {'A': 'é' * 2048}, {'A': '\ud800'}, {'A': 'x\x00'},
-                            {str(i): '' for i in range(33)}, []):
-            with self.subTest(environment=type(environment)), self.assertRaises(builder.Rejected) as error:
+
+    def test_settings_accepted(self):
+        for environment in ({'mode_x': 'v'}, {'Mixed_Case9': 'v'}, {'_': 'v'}, {'mode_x': 'a', 'MODE_X': 'b'},
+                            {'A': 'x' * 4096}, {'A': 'é' * 2048},
+                            {name: 'x' * 4096 for name in ('a', 'b', 'c', 'd')},
+                            {'n%d' % index: '' for index in range(32)}, {'n' * 65: ''}, {}):
+            with self.subTest(names=list(environment)[:4]):
+                values, evidence = builder.settings({'environment': environment})
+                self.assertEqual(values, environment)
+                self.assertEqual(evidence['names'], sorted(environment))
+
+    def test_settings_refused_with_their_own_message(self):
+        name_rule = ('Setting name must start with an ASCII letter or underscore and use only ASCII '
+                     'letters, digits and underscore')
+        secret_rule = ('Setting name must not contain SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL '
+                       'in any letter case')
+        value = 'do-not-print'
+        cases = [
+            (None, 'Plain settings must be a JSON object'),
+            ([], 'Plain settings must be a JSON object'),
+            ({'n%d' % index: value for index in range(33)}, 'At most 32 plain settings are allowed'),
+            ({'9a': value}, name_rule + ': 9a'),
+            ({'a-b': value}, name_rule + ': a-b'),
+            ({'é': value}, name_rule + ': é'),
+            ({'a\n': value}, name_rule + ': a\n'),
+            ({'': value}, name_rule + ': '),
+            ({'-' * 64: value}, name_rule + ': ' + '-' * 64),
+            ({'-' * 65: value}, name_rule),
+            ({'\ud800': value}, name_rule),
+            ({'a' * 62 + 'key': value}, secret_rule),
+            ({'A': 1}, 'Setting value must be a string: A'),
+            ({'A': None}, 'Setting value must be a string: A'),
+            ({'A': value + '\x00'}, 'Setting value must not contain NUL: A'),
+            ({'A': value + '\ud800'}, 'Setting value must be valid UTF-8 text: A'),
+            ({'mode_x': 'x' * 4097}, 'Setting value must be at most 4 KiB as UTF-8: mode_x'),
+            ({'A': 'é' * 2049}, 'Setting value must be at most 4 KiB as UTF-8: A'),
+            ({**{name: 'x' * 4096 for name in 'abcd'}, 'e': 'x'},
+             'Setting values together must be at most 16 KiB as UTF-8'),
+        ]
+        for name in ('api_key', 'Token_x', 'a_Secret', 'PassWord', 'credentials', 'API_KEY'):
+            cases.append(({name: value}, secret_rule + ': ' + name))
+        for environment, message in cases:
+            with self.subTest(message=message), self.assertRaises(builder.Rejected) as error:
                 builder.settings({'environment': environment})
-            self.assertEqual(error.exception.result['code'], 'SETTING_NOT_ALLOWED')
+            self.assertEqual(error.exception.result, dict(version=1, status='failed',
+                                                          code='SETTING_NOT_ALLOWED', message=message))
+            self.assertNotIn(value, message)
+            self.assertNotIn('xxxx', message)
 
     def test_refused_setting_is_a_user_failure_without_compiler(self):
         with tempfile.TemporaryDirectory() as directory:

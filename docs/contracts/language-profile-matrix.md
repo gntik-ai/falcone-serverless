@@ -504,6 +504,16 @@ JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest` change, becau
 files changed. Python's entry is unchanged. Owner and mirror SHA-256:
 `07d4a9e5143e20ffc43532ba42eec949cc5d321efd16ee122d1d2b128d9079d9`. Rollback is the previous builder image; a matrix rollback publishes a new, higher revision.
 
+### RC 1 plain setting rules (revision 14, issue #555)
+
+The builders accept the setting names and sizes that Falcone accepts; the
+[builder README](../../worker/function-builder/README.md) states the rules. Against revision 13,
+only matrixVersion and the JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest`
+change, because their recipe files changed. No allowance, import, pin or status changes, and the
+schema keeps requiring revision 13's helper import lists. Owner and mirror SHA-256:
+`32e22f2aa88226ee95c7484991b0a58a4490b9c25971884853fa5af3819e2c6e`. A new builder release and pin approval remain separate
+steps. Rollback is a revert before that release; a later matrix rollback publishes a higher revision.
+
 ### RC 1 source HTTP helper (revision 13, issue #549)
 
 Revision 13 retains every profile's existing adapter imports and status. Python's

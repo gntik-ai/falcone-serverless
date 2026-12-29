@@ -351,7 +351,7 @@ artifact was unavailable, so execution, readiness, both timings, failures,
 recovery and wrong-digest checks were explicitly SKIPPED, with a saved report at
 `target/alpha-python-proof.json`. This run is not successful Python qualification.
 
-Issue #549 introduces matrix revision 13. Administrator approval changes only
+Issue #549 introduced matrix revision 13 and issue #555 refreshes it as revision 14. Administrator approval changes only
 `allowance-pin.json`: set `matrix_version` and `matrix_sha256` to the approved
 revision and final matrix digest. The renderer compares both against the pin.
 No deployment or pin approval is performed by this change.
