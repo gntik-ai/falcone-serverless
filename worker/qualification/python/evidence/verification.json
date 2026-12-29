@@ -39,7 +39,7 @@
     "../profiles/python/examples/json-transform/handler.py": "8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c",
     "evidence/sample.wit": "31f55281fac549cedb0798235f2e0d2ad8f8bfe74c921f05c4b4f03b0bf4023b",
     "evidence/sample-inspection.json": "b9fab4ccceeecd7d03b745f8ebabedc194cc0560bdb677d2ee71d1055025c9a6",
-    "../../../docs/contracts/language-profile-matrix.json": "966dcfa185601b268eddfbb269b4cb8840e8c10fe4722bb2b85fe040e54353fa",
+    "../../../docs/contracts/language-profile-matrix.json": "7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44",
     "../../../docs/contracts/language-profile-matrix.schema.json": "7f312f17a8173b1177dad5a51644cf8cff49e938a440eb0596aba804eb9b37c8",
     "evidence/build-pod.json": "bcb7382bc2f07ec9d186b60fdddd3e57673110902dc07eac6398d84ce8dab4e3",
     "evidence/stub-build-pod.json": "4322f4c5d3bbb0b2e4f0bf53cd0984007634763921bc5076005cf724fd948366",
@@ -158,5 +158,5 @@
     "administratorDecision": "Use administrator statement instead of downloading the archive; accepted for #510."
   },
   "recipeInputsMatchLocalGitCommit": "5c1a41b501921762a8503e02d74c89fe74fa2eea",
-  "contractInventoryRefresh": "Issue #550: current contract inventory refreshed for matrix revision 15; historical image/runtime evidence is unchanged and no new cluster qualification is claimed."
+  "contractInventoryRefresh": "Issue #550: current contract inventory refreshed for matrix revision 15, which includes revision 14 of issue #555; historical image/runtime evidence is unchanged and no new cluster qualification is claimed."
 }

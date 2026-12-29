@@ -4,16 +4,21 @@
   "scope": "non-production",
   "sourceBuilds": false,
   "securityQualified": false,
-  "contractChange": "A Python or JavaScript/TypeScript source that uses the secret helper also imports falcone:host/secrets@0.2.0. Every other source keeps its revision 13 world and imports.",
+  "contractChange": "A Python or JavaScript/TypeScript source that uses the secret helper also imports falcone:host/secrets@0.2.0. Every other source keeps its revision 14 world and imports.",
   "digests": {
-    "docs/contracts/language-profile-matrix.json": "sha256:966dcfa185601b268eddfbb269b4cb8840e8c10fe4722bb2b85fe040e54353fa",
-    "worker/src/adapters/language-profile-matrix.json": "sha256:966dcfa185601b268eddfbb269b4cb8840e8c10fe4722bb2b85fe040e54353fa",
+    "docs/contracts/language-profile-matrix.json": "sha256:7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44",
     "docs/contracts/language-profile-matrix.schema.json": "sha256:7f312f17a8173b1177dad5a51644cf8cff49e938a440eb0596aba804eb9b37c8",
     "worker/wit/secrets.wit": "sha256:e456b268ca3db595688bb56deab8704d1f0e98da7d874049f176a3f3d9bbe6c7",
-    "worker/function-builder/builder.py": "sha256:c5634f7e0e5e6e8656df16947a0f03cc95150d700945cb613a6bae9375f45f2c",
-    "worker/function-builder/js_builder.py": "sha256:32bdab0121726efc2eec9305b7c1afefcec1f40243e0259370b4b459cf906501",
+    "worker/function-builder/builder.py": "sha256:ca27a322d6cdcf980061187aca99e4a71b15ad5db43835c451195dfc5444235e",
+    "worker/function-builder/js_builder.py": "sha256:ee82a472b44448343739c4c998b7fd84ed82189322c771a27e199c289e1e5f21",
     "worker/function-builder/check_source.mjs": "sha256:42aa4b9cda1b002256619fbe90163ae36d68d77395a28af17c11edb249c8fe62",
-    "worker/function-builder/qualify.py": "sha256:2e16fe84cb9721ca61de85829da1b478739b2d6eb2875254d935fbd1f969ca10"
+    "worker/function-builder/qualify.py": "sha256:0a2a4a84fb4b2ca74e9b041eebd312b333c591dc8448a02e75a97e78774bee5e",
+    "worker/function-builder/go_builder.py": "sha256:ab230418de12888bf4861506fe550489857f046f3e9dc3eff37b80b9f2c65c91",
+    "worker/function-builder/java_builder.py": "sha256:28d8a9a1cfd64123faceffcbce634e3b4bb8d6e3cd5b31b1374bc6eb7535900a",
+    "worker/function-builder/dotnet_builder.py": "sha256:9401e60f34fe6abdc50dfe88390047399130c641363555c18edaf77ebe2a1eb4",
+    "worker/function-builder/cluster_backend.py": "sha256:be73c2ab3ba015d9df08a08ad7b4944ca0928f925ff2de211b4f622dec262357",
+    "worker/function-builder/compare_no_settings.py": "sha256:c5cbc723d4e0eabaf09d7ed52f4a300ccb7f8a411c335be1709fd3c319732759"
   },
   "qualification": "Generated WIT worlds are resolved with wit-parser in language_profile_matrix::generated_source_world_imports_are_transitively_closed; secret helper image cases are in qualify.py. The builder image was not built or qualified by this change; no image digest is claimed.",
   "deployment": "Administrator must approve revision 15 and update matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json before rendering."

@@ -1,6 +1,7 @@
-"""The newest approval evidence (issue 550) must identify the exact checked-in bytes.
+"""The latest approval evidence (issue 550) must identify the exact checked-in bytes.
 
-evidence/issue-549.json stays as the record of the bytes approved then."""
+Earlier evidence files, such as issue-549.json and issue-555.json, stay as records of their own change.
+"""
 import hashlib
 import json
 from pathlib import Path

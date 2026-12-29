@@ -91,8 +91,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:e2ead834878c0fbca878a6393b001d687f30d275e816b5010e573fb0698f4834",
-            "digest": "sha256:b9a62b44d03e9723499c28c3db4f707c3e8a94bfbca8489ddfa211fd5794d583"
+            "recipeDigest": "sha256:5e458efb4301a9dd4023be2b1906b173628c161c13aaf9da29455246ce061d0d",
+            "digest": "sha256:2a6494f94e0b14b57a3e61e5d99c609f5f0722d98fac692320509858e60d9d9a"
           },
           "sourceImports": [
             "falcone:host/cancellation@0.2.0",
@@ -262,8 +262,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:db759272d517d6a87e9ad85d86f0ae69bc2290a8c55a103af849264ac89657a4",
-            "digest": "sha256:71c262b05c8373bce87ec9b14f90964186feedca2fb475ca00eb5744ff1890d8"
+            "recipeDigest": "sha256:578775476b7dfbc2e4e20138e0da95e04e359c33386a8d05e4a75893198a34cc",
+            "digest": "sha256:3f70bc4425b4aac2dbb0135c84846bdd8de830627dab8053a7e78a73078fe7d4"
           }
         }
       },
@@ -394,8 +394,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:fa2eb553d478a65a7be5e3cbd40233e044ccc07ce613a46f070bf90e5cf02549",
-            "digest": "sha256:f905500048dd7c452efeb22a85dc2a8dc001799a37de29bccb64070cccfe0444"
+            "recipeDigest": "sha256:70a72d1f40e64dca8c0f138274bacff17db51420f16147fae01bb21b67d5f01c",
+            "digest": "sha256:1053537eccf5275665cefb6b12a38785f6dab8afd89df4558b1158b5a406b348"
           }
         }
       },
@@ -561,8 +561,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:48243bc21cc9d6da45b332f417e07d33854f622768c14ded963fa2a3c84cc191",
-            "digest": "sha256:3448e908ca10149a90c3c383b415383564cb9bc8fd02aadccaee181fef0da017"
+            "recipeDigest": "sha256:fb7e671b510637d038940c2909d7799146732cc35b5e35b92c747e5e0e73242e",
+            "digest": "sha256:1c13dea8ae949468e1378c061638392198dec06c1a607f11ea29825b54f9e25b"
           }
         }
       }

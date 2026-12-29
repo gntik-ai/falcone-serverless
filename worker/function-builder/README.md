@@ -14,7 +14,7 @@ build --language python --in /in --out /out
 ```
 
 `/in/source.py` is UTF-8 Python (maximum 1 MiB). `/in/request.json` is at most
-64 KiB, for example:
+128 KiB, for example:
 
 ```json
 {"version":1,"language":"python","entrypoint":"main","sourceDigest":"sha256:<SHA-256 of exact source.py bytes>"}
@@ -71,14 +71,25 @@ component is removed before every build and after a rejected build.
 
 Every language accepts `request.json` `environment`, for example `{"APP_NAME": "demo"}`, under
 one shared check (`settings` in `builder.py`). These settings are built into the component: **they
-are not for secrets**, and anyone who holds the component can read them. At most 32 names are
-allowed, using only capital ASCII letters, digits and underscore; values must be strings without
-NUL. The canonical UTF-8 JSON object (sorted names, no whitespace) must fit in 4096 bytes. Names
-containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL are refused with `SETTING_NOT_ALLOWED`
-(failed result, exit 0), as is an `environment` that is not an object (`null` included). Build
-evidence (`build.environment`) records only sorted names and the SHA-256 digest of that canonical
-object, never values. A Python result always has it; the other languages add it only when there is
-at least one setting.
+are not for secrets**, and anyone who holds the component can read them. The rules are the ones
+Falcone applies (issue #555):
+
+- at most 32 settings;
+- names match `^[A-Za-z_][A-Za-z0-9_]*$` (ASCII only); names that differ only in case are two
+  settings;
+- names containing SECRET, PASSWORD, TOKEN, KEY or CREDENTIAL, in any mix of upper and lower
+  case, are refused;
+- each value is a string without NUL, at most 4 KiB as UTF-8;
+- all values together are at most 16 KiB as UTF-8. Names do not count, and the JSON object has no
+  limit of its own beyond the 128 KiB of `request.json`.
+
+A broken rule, or an `environment` that is not an object (`null` included), gives a failed result
+with `SETTING_NOT_ALLOWED` (exit 0). Its message says which rule was broken, followed by the
+setting's name when the name is valid text of at most 64 characters; it never holds a value. Build
+evidence (`build.environment`) records only sorted names and the SHA-256 digest of the canonical
+JSON object (sorted names, no whitespace), never values. A Python result always has it; the other
+languages add it only when there is at least one setting.
+[evidence/issue-555.json](evidence/issue-555.json) records what was verified.
 
 The values are available before the user's code loads, including to top-level code and static
 initializers. They are data in the generated source, never code. No WASI environment is imported:
@@ -307,8 +318,9 @@ present, and the .NET source when `FS_DOTNET_TOOLS` names the pinned tools.
 
 Those tests do not build components. `builder_setting_components` in `function_builder_runtime`
 does, in the same `cargo test` run, when `FS_BUILDER_IMAGE` names a function-builder image of this
-checkout: it builds two-setting components in all five languages, checks that their imports equal
-those of a build without settings, and runs them with the worker engine. It uses Docker, or the
+checkout: it builds two-setting components in JavaScript, TypeScript, Go, Java and .NET, checks
+that their imports equal those of a build without settings, builds components with `GREETING`,
+`mode_x` and the largest sizes in all six languages, and runs them with the worker engine. It uses Docker, or the
 shared cluster with `FS_TEST_CLUSTER=1`, `FS_TEST_NAMESPACE_MODE=shared` and `FS_TEST_NAMESPACE`.
 Without `FS_BUILDER_IMAGE` it reports that it skipped.
 
@@ -336,6 +348,20 @@ randomized hash seed, and snapshots interpreter memory. `SOURCE_DATE_EPOCH`
 does not control that randomness. The suite builds the same source twice and
 retains both hashes in `repeatability.json`; occasional equality does not prove
 determinism. Source digests always hash the exact input bytes.
+
+To check that a change leaves builds without settings alone, `compare_no_settings.py` builds the
+same source in all six languages twice with a published baseline image and once with this
+checkout (`--image`, or by default the checkout's builder files mounted over the baseline image;
+that default does not see changes to anything else in the image). Component bytes must be equal
+where the baseline repeats its own; otherwise the wrapper and source digests, imports and other
+build records must be, and no byte comparison is claimed.
+
+```
+python3 worker/function-builder/compare_no_settings.py --baseline-image ghcr.io/gntik-ai/falcone-function-builder:sha-BASE_COMMIT --out target/no-settings.json
+```
+
+It takes `--backend cluster` under the gate below, as does `qualify.py`, whose `--overlay` mounts
+the same files.
 
 The pinned base compiler layers are retained unchanged. wac 0.12.0 and wasm-tools
 1.240.0 release assets are verified against their upstream SHA-256 digests in
@@ -690,7 +716,8 @@ Deployment draft for the administrator: after #551 and before the runtime
 secrets change, build the worker and builder from this commit, record both
 immutable image digests, and run their qualification checks. Before rendering,
 the administrator must update `deploy/alpha/allowance-pin.json` to the approved
-revision 15 matrix digest and set its `matrix_version` to `15`. Until the pin is updated the default renderer
+revision 15 matrix digest (which includes the revision 14 refresh of issue #555)
+and set its `matrix_version` to `15`. Until the pin is updated the default renderer
 intentionally refuses this matrix. Deploy to
 falcone-staging only after the separate Falcone and falcone-charts changes and
 administrator approval. Verify one granted and one ungranted host from a

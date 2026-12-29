@@ -504,6 +504,16 @@ JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest` change, becau
 files changed. Python's entry is unchanged. Owner and mirror SHA-256:
 `07d4a9e5143e20ffc43532ba42eec949cc5d321efd16ee122d1d2b128d9079d9`. Rollback is the previous builder image; a matrix rollback publishes a new, higher revision.
 
+### RC 1 plain setting rules (revision 14, issue #555)
+
+The builders accept the setting names and sizes that Falcone accepts; the
+[builder README](../../worker/function-builder/README.md) states the rules. Against revision 13,
+only matrixVersion and the JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest`
+change, because their recipe files changed. No allowance, import, pin or status changes, and the
+schema keeps requiring revision 13's helper import lists. Owner and mirror SHA-256:
+`32e22f2aa88226ee95c7484991b0a58a4490b9c25971884853fa5af3819e2c6e`. A new builder release and pin approval remain separate
+steps. Rollback is a revert before that release; a later matrix rollback publishes a higher revision.
+
 ### RC 1 source HTTP helper (revision 13, issue #549)
 
 Revision 13 retains every profile's existing adapter imports and status. Python's
@@ -529,12 +539,13 @@ generated-world tests alone do not establish it.
 
 ### RC 1 source secrets (revision 15, issue #550)
 
-Revision 14 belongs to issue #555 and is not reused. Python's `januaryAlphaAllowance` and
+Revision 14 belongs to issue #555 and is not reused; revision 15 keeps its plain setting
+rules and builds on it. Python's `januaryAlphaAllowance` and
 JavaScript's `javascriptBuildAllowance` additionally record `secretsHelperImports`
 (`falcone:host/secrets` only), and the two profiles' `allowedInterfaces` list that interface.
 A source that uses the secret helper is built against `sourceImports` plus
 `secretsHelperImports`, and plus `httpHelperImports` when it also uses the HTTP helper. Every
-other source keeps its revision 13 world and imports, and `imports` is unchanged. The
+other source keeps its revision 14 world and imports, and `imports` is unchanged. The
 interface is declared in [worker/wit/secrets.wit](../../worker/wit/secrets.wit), so `host.wit`
 keeps its bytes and world `function` its eight imports. Because a component that reads secrets
 also spends host calls on them, its generated `max_host_calls` grows by 16.
@@ -543,5 +554,5 @@ No profile is enabled or newly security-qualified. The Dockerfile, builders and 
 changed, so the JavaScript, Go, Java and .NET `recipeDigest` and compiler `digest` change with
 them; their pins do not. Rollback publishes a new, higher revision; no number is reused.
 Owner and mirror SHA-256:
-`966dcfa185601b268eddfbb269b4cb8840e8c10fe4722bb2b85fe040e54353fa`. Schema SHA-256:
+`7da86c7c29767ef6b343b2efd1fcb657556224a62dada6ad2376515c38820e44`. Schema SHA-256:
 `7f312f17a8173b1177dad5a51644cf8cff49e938a440eb0596aba804eb9b37c8`.
