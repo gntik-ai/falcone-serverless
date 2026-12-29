@@ -1,5 +1,10 @@
 //! Execute raw components produced by the beta function-builder image.
 //! This does not enable source builds or establish security qualification.
+//!
+//! `builder_setting_components` (issue #548) is part of `cargo test`. It builds two-setting
+//! components in all five languages with the image `FS_BUILDER_IMAGE` names and runs them here.
+//! It uses Docker, or with `FS_TEST_CLUSTER=1` restricted pods in the shared namespace
+//! (`FS_TEST_NAMESPACE_MODE=shared`, `FS_TEST_NAMESPACE`). Without an image it says it skipped.
 use falcone_serverless_worker::{
     artifact::{self, supervisor::CompileLimits},
     cache,
@@ -7,7 +12,9 @@ use falcone_serverless_worker::{
 };
 use std::{
     fs,
-    path::PathBuf,
+    io::Write,
+    path::{Path, PathBuf},
+    process::Command,
     sync::{Arc, Mutex, atomic::AtomicBool},
     time::{Duration, Instant},
 };
@@ -39,42 +46,65 @@ impl host::Bindings for LoggingOnly {
 #[test]
 #[ignore = "requires components from the function-builder image regression suite"]
 fn builder_components() {
+    run_cases(&PathBuf::from(
+        std::env::var_os("FS_BUILDER_CASES").expect("FS_BUILDER_CASES required"),
+    ));
+}
+
+#[test]
+fn builder_setting_components() {
+    let Some(image) = std::env::var_os("FS_BUILDER_IMAGE").filter(|image| !image.is_empty()) else {
+        // Written past the test harness's capture, so a passing run still says it skipped.
+        writeln!(
+            std::io::stderr(),
+            "SKIP builder_setting_components: no component was built; set FS_BUILDER_IMAGE to a \
+             function-builder image of this checkout"
+        )
+        .unwrap();
+        return;
+    };
     let directory =
-        PathBuf::from(std::env::var_os("FS_BUILDER_CASES").expect("FS_BUILDER_CASES required"));
+        Scratch(std::env::temp_dir().join(format!("builder-settings-{}", std::process::id())));
+    let cluster = std::env::var_os("FS_TEST_CLUSTER").is_some_and(|value| value == "1");
+    let status = Command::new("python3")
+        .arg("-B")
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("function-builder/qualify.py"))
+        .arg("--settings-only")
+        .args(["--backend", if cluster { "cluster" } else { "docker" }])
+        .arg("--image")
+        .arg(image)
+        .arg("--out")
+        .arg(&directory.0)
+        .status()
+        .expect("python3 is required to build the components");
+    assert!(status.success(), "building the settings components failed");
+    run_cases(&directory.0);
+}
+
+fn run_cases(directory: &Path) {
     let cases: serde_json::Value =
         serde_json::from_slice(&fs::read(directory.join("cases.json")).unwrap()).unwrap();
     // Consecutive cases that name the same component (different inputs) compile it once; only
     // one compiled component is kept at a time.
     let mut compiled = None;
     for case in cases.as_array().unwrap() {
-        run_case(&directory, case, &mut compiled);
+        run_case(directory, case, &mut compiled);
     }
-    let go: Vec<_> = cases
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|case| case["language"] == "go")
-        .collect();
-    if !go.is_empty() {
-        run_repeated_cases(&directory, &go, "go", "goBuildAllowance");
-    }
-    let dotnet: Vec<_> = cases
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|case| case["language"] == "dotnet")
-        .collect();
-    if !dotnet.is_empty() {
-        run_repeated_cases(&directory, &dotnet, "dotnet", "dotnetBuildAllowance");
-    }
-    let java: Vec<_> = cases
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|case| case["language"] == "java")
-        .collect();
-    if !java.is_empty() {
-        run_repeated_cases(&directory, &java, "java", "javaBuildAllowance");
+    for (language, allowance) in [
+        ("go", "goBuildAllowance"),
+        ("dotnet", "dotnetBuildAllowance"),
+        ("java", "javaBuildAllowance"),
+    ] {
+        let repeated: Vec<_> = cases
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|case| case["language"] == language)
+            .collect();
+        // One instance per component: consecutive cases that name the same one.
+        for component in repeated.chunk_by(|a, b| a["component"] == b["component"]) {
+            run_repeated_cases(directory, component, language, allowance);
+        }
     }
 }
 

@@ -309,7 +309,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "11", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "12", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -576,7 +576,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "11" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "12" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];

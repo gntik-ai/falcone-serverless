@@ -15,34 +15,35 @@ class SampleTests(unittest.TestCase):
         self.matrix = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
         self.allowance = self.matrix['profiles']['python']['evidence']['januaryAlphaAllowance']
 
-    def test_revision_11_adds_only_dotnet_and_refreshes_the_shared_recipes(self):
+    def test_revision_12_changes_only_the_compiler_digests(self):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '11')
+        self.assertEqual(self.matrix['matrixVersion'], '12')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
-        # Reconstruct revision 10: only .NET's allowance and shared compiler digests change.
+        # Reconstruct revision 11: plain settings (#548) change only the builders' recipes.
         previous = json.loads(owner)
-        previous['matrixVersion'] = '10'
-        self.assertEqual(list(previous['profiles']['dotnet']['evidence']), ['dotnetBuildAllowance'])
-        previous['profiles']['dotnet']['evidence'] = {}
+        previous['matrixVersion'] = '11'
         for language, key, recipe, digest in (
                 ('javascript', 'javascriptBuildAllowance',
-                 'sha256:133528532825cef072e25bd589a6b64d954263118e4e303d0f7b8ee7d02868ac',
-                 'sha256:a9fa3a3b63eab07db1bade44ab75b67dc7a873a1319b328e5bccd02891816cf6'),
+                 'sha256:135b9d3b1cdf5104ee8819e880a1110b37849790f3cc04ff6522b13b488e9433',
+                 'sha256:3615193ef66bfa77c8d6af17c7d72f5f7c27ca888c1bb7c9903607275e745dad'),
                 ('go', 'goBuildAllowance',
-                 'sha256:0c6a30bd186d787bc00ac8b5ab0fe93a8e60237b82da49e507635247e7ab7eb6',
-                 'sha256:e4a170dff3b30d48c34c936d54839edd6c51813207192d1cdf7148241acef10b'),
+                 'sha256:f852cfaeb7bb9c3c05cbc91322b20bebb908d98ed854d5e4de577c8424e8e82e',
+                 'sha256:5dc159fbb152b1b39186213ea0302b6a5458a995ffbede8b9163c12c2f55524f'),
                 ('java', 'javaBuildAllowance',
-                 'sha256:a7b42014c09eacc675090a017135422f2bd18fe887abc84529d23e386f4030eb',
-                 'sha256:b120d565f06fa8f7391881caaa834b165ea5109862a71686c49b66abe6418945'),
+                 'sha256:f525aa13ac37691f3758d53d779aca007faa452279586ab63f581ba769fc9542',
+                 'sha256:b0bbb1ac32213407128526e69ab1962484aea4d1a10a914ac24fab3002a243f6'),
+                ('dotnet', 'dotnetBuildAllowance',
+                 'sha256:3d6e763bcdc771fbcaec09ca4756963f4376e6d71eb5e1d4ed76db80a0db479a',
+                 'sha256:a425c9d2db900c62e320a7284529c63aa617425a590b95f085a02aa1caae739d'),
         ):
             compiler = previous['profiles'][language]['evidence'][key]['compiler']
             compiler['recipeDigest'] = recipe
             compiler['digest'] = digest
         self.assertEqual(hashlib.sha256((json.dumps(previous, indent=2) + '\n').encode()).hexdigest(),
-                         '4405bb639485e4ed0e65f9423bcd947398c0cd3072661bcdc635d4f40de7b561')
+                         '70b3e34115d2cd7694344580a17c85d96eeaa2e00e3d2d5910b974b33d7919a3')
 
     def test_measured_component_is_rejected_without_widening_allowance(self):
         result = inspect_wit((HERE / 'evidence/sample.wit').read_text(), self.allowance)
@@ -55,7 +56,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '11')
+        self.assertEqual(self.matrix['matrixVersion'], '12')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)

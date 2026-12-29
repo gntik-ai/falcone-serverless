@@ -36,11 +36,16 @@ class QualificationTests(unittest.TestCase):
                 if name in ('js-syntax', 'ts-syntax'): result['line'] = 2
             else:
                 result = dict(status='succeeded', artifactDigest='sha256:' + hashlib.sha256(data).hexdigest(),
-                              componentSize=len(data), build={})
+                              componentSize=len(data), build={}, manifest=dict(imports=[]))
                 if language in ('javascript', 'go', 'dotnet'):
                     result['build']['compiler'] = owner['profiles'][language]['evidence'][language + 'BuildAllowance']['compiler']
                 if request['name'] == 'settings':
                     result['build']['environment'] = dict(names=['APP_NAME'], digest='sha256:' + hashlib.sha256('{"APP_NAME":"café"}'.encode()).hexdigest())
+                if request['name'].startswith('settings-') and request['language'] != 'python' and request['environment']:
+                    encoded = json.dumps(request['environment'], sort_keys=True, ensure_ascii=False,
+                                         separators=(',', ':')).encode()
+                    result['build']['environment'] = dict(names=sorted(request['environment']),
+                                                          digest='sha256:' + hashlib.sha256(encoded).hexdigest())
                 (output / 'component.wasm').write_bytes(data)
             (output / 'result.json').write_text(json.dumps(result))
 
