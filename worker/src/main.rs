@@ -7,6 +7,13 @@ mod checkpoint;
 
 mod config;
 
+// SECRETS-R4: every heap block of the worker is zeroed before it is released (ADR 0015).
+mod wiping_alloc;
+
+#[global_allocator]
+static ALLOCATOR: wiping_alloc::Wiping<std::alloc::System> =
+    wiping_alloc::Wiping(std::alloc::System);
+
 // Not wired into the running worker yet (OBS-02.t1); emission lands in later tasks.
 // Test-only so the release image context (worker/src only) need not contain docs/.
 #[cfg(test)]
@@ -133,6 +140,11 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
     )));
     server_config.cache_unused_after = config.cache_unused_after();
     server_config.cache_max_bytes = config.cache_max_bytes();
+    server_config.secrets_endpoint = config.secrets_endpoint();
+    if server_config.secrets_endpoint.is_some() {
+        // Before the listeners, and so before any value is fetched.
+        protect_secret_memory()?;
+    }
     server_config.interactive_profiles = config.interactive_profiles.clone();
     server_config.job_profiles = config.job_profiles.clone();
     server_config.service_identity = Some(
@@ -150,6 +162,25 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
     loop {
         std::thread::park();
     }
+}
+
+/// Secret values are kept in memory only: a crash must not write them out. A process that is
+/// not dumpable is dumped neither to a file nor to a `core_pattern` pipe, whose collector the
+/// core file limit does not stop. The limit is set to zero as well.
+fn protect_secret_memory() -> Result<(), String> {
+    use rustix::process::{
+        DumpableBehavior, Resource, Rlimit, dumpable_behavior, set_dumpable_behavior, setrlimit,
+    };
+    const FAILED: &str = "secrets_endpoint: cannot protect secret memory from core dumps";
+    set_dumpable_behavior(DumpableBehavior::NotDumpable).map_err(|_| FAILED)?;
+    if dumpable_behavior().map_err(|_| FAILED)? != DumpableBehavior::NotDumpable {
+        return Err(FAILED.into());
+    }
+    let none = Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    setrlimit(Resource::Core, none).map_err(|_| FAILED.into())
 }
 
 fn execute_command(
@@ -269,7 +300,23 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::version;
+    use super::{protect_secret_memory, version};
+
+    #[test]
+    fn a_process_that_holds_secrets_is_not_dumpable() {
+        use rustix::process::{DumpableBehavior, dumpable_behavior};
+        protect_secret_memory().unwrap();
+        assert!(dumpable_behavior().unwrap() == DumpableBehavior::NotDumpable);
+        // The process still reads itself and starts its compile child.
+        for own in ["status", "stat", "maps", "mountinfo", "cgroup", "limits"] {
+            let read = std::fs::read_to_string(format!("/proc/self/{own}"));
+            assert!(!read.unwrap().is_empty(), "{own}");
+        }
+        assert!(std::fs::read_dir("/proc/self/fd").unwrap().count() > 0);
+        std::env::current_exe().unwrap();
+        let child = std::process::Command::new("/bin/true").status();
+        assert!(child.unwrap().success());
+    }
 
     #[test]
     fn version_is_the_crate_version() {

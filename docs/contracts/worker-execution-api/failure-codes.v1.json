@@ -175,5 +175,15 @@
     ],
     "retryable": false,
     "class": "non_retryable"
+  },
+  {
+    "code": "SECRET_UNAVAILABLE",
+    "origin": "worker",
+    "status": 503,
+    "reasons": [
+      "secret_unavailable"
+    ],
+    "retryable": true,
+    "class": "retryable"
   }
 ]

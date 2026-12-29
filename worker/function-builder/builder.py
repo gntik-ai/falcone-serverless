@@ -187,11 +187,41 @@ def settings(request):
     return environment, dict(names=sorted(environment), digest=digest(encoded))
 
 
-def uses_http(source):
+def falcone_helpers(source):
+    """Which helpers of the `falcone` module the source uses: (http, secret).
+
+    A use that does not name its helper keeps the HTTP helper, and takes the secret helper too
+    when the source mentions `secret` anywhere.
+    """
     tree = ast.parse(source)
-    return any((isinstance(node, ast.Import) and any(alias.name == 'falcone' for alias in node.names))
-               or (isinstance(node, ast.ImportFrom) and node.module == 'falcone')
-               for node in ast.walk(tree))
+    imports, names, aliases = False, set(), set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name == 'falcone':
+                    imports = True
+                    aliases.add(alias.asname or 'falcone')
+        elif isinstance(node, ast.ImportFrom) and node.module == 'falcone':
+            imports = True
+            names.update(alias.name for alias in node.names)
+    if not imports:
+        return False, False
+    attributes = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in aliases:
+            attributes[node.value] = node.attr
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in aliases:
+            names.add(attributes.get(node, '*'))
+    mentioned = any((isinstance(node, ast.Constant) and node.value == 'secret')
+                    or (isinstance(node, ast.Attribute) and node.attr == 'secret') for node in ast.walk(tree))
+    secret = 'secret' in names or ('*' in names and mentioned)
+    # A source that imports the module and names nothing keeps the HTTP helper, as before.
+    return not (secret and names <= {'secret'}), secret
+
+
+def uses_http(source):
+    return falcone_helpers(source)[0]
 
 
 HTTP_HELPER = """
@@ -220,31 +250,69 @@ sys.modules['falcone'] = _falcone
 """
 
 
-def source_world(work, use_http):
-    if not use_http:
+SECRET_HELPER = """
+from wit_world.imports import secrets as _secrets
+import types as _types
+_falcone_values = {}
+def _falcone_secret(name):
+    # One host read per name and invocation: every invocation runs in a fresh instance.
+    if name not in _falcone_values:
+        try:
+            _falcone_values[name] = _secrets.get(name)
+        except Err as error:
+            value = error.value
+            tag = (value if isinstance(value, str) else getattr(value, 'name', type(value).__name__))
+            tag = tag.removeprefix('HostError_').lower()
+            raise RuntimeError('SECRET_DENIED' if tag == 'denied' else 'SECRET_FAILED') from None
+        except Exception:
+            raise RuntimeError('SECRET_FAILED') from None
+    return _falcone_values[name]
+_falcone = sys.modules.get('falcone') or _types.ModuleType('falcone')
+_falcone.secret = _falcone_secret
+sys.modules['falcone'] = _falcone
+"""
+
+
+def source_world(work, use_http, use_secret=False):
+    if not (use_http or use_secret):
         return ROOT / 'host.wit'
-    interfaces = {'logging', 'http'}
+    interfaces = {'logging', 'http'} if use_http else {'logging'}
     text = (ROOT / 'host.wit').read_text()
     text = re.sub(r'^    import ([a-z-]+);\n',
                   lambda match: match[0] if match[1] in interfaces else '', text, flags=re.M)
+    if use_secret:
+        # The interface lives beside host.wit, outside world `function`.
+        declared = (ROOT / 'secrets.wit').read_text().split('\n', 1)
+        if not declared[0].startswith('package ') or text.count('    import logging;\n') != 1:
+            raise RuntimeError('WIT anchor changed')
+        text = text.replace('    import logging;\n', '    import logging;\n    import secrets;\n') + declared[1]
     path = work / 'source-host.wit'
     path.write_text(text)
     return path
 
 
-def expected_imports(allowance, use_http):
+def expected_imports(allowance, use_http, use_secret=False):
     imports = list(allowance['imports'])
-    if use_http:
-        imports = allowance['sourceImports'] + allowance['httpHelperImports']
+    if use_http or use_secret:
+        imports = (allowance['sourceImports']
+                   + (allowance['httpHelperImports'] if use_http else [])
+                   + (allowance['secretsHelperImports'] if use_secret else []))
     return dict(allowance, imports=imports)
 
 
-def wrapper(entrypoint, is_class, environment=None, use_logging=True, use_http=False):
+def max_host_calls(use_http, use_secret):
+    """201 for the log lines and handler; more only for the helpers the source uses: 20 HTTP
+    calls, and one read for each of the 16 secrets a call may name."""
+    return 201 + (20 if use_http else 0) + (16 if use_secret else 0)
+
+
+def wrapper(entrypoint, is_class, environment=None, use_logging=True, use_http=False, use_secret=False):
     values = dict(ENTRYPOINT=entrypoint, IS_CLASS=is_class, ENVIRONMENT=environment or {}, USE_LOGGING=use_logging)
     generated = re.sub(r'\b(?:ENTRYPOINT|IS_CLASS|ENVIRONMENT|USE_LOGGING)\b',
                   lambda match: repr(values[match[0]]), (ROOT / 'wrapper.py.in').read_text())
-    if use_http:
-        generated = generated.replace('import source\n', HTTP_HELPER + '\nimport source\n')
+    helpers = (HTTP_HELPER if use_http else '') + (SECRET_HELPER if use_secret else '')
+    if helpers:
+        generated = generated.replace('import source\n', helpers + '\nimport source\n')
     return generated
 
 
@@ -299,11 +367,11 @@ def build_python(args, out, deadline):
         (isinstance(node, ast.Import) and any(alias.name.split('.')[0] == 'logging' for alias in node.names))
         or (isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[0] == 'logging')
         for node in ast.walk(ast.parse(source)))
-    use_http = uses_http(source)
-    generated = wrapper(entrypoint, is_class, environment, use_logging, use_http)
+    use_http, use_secret = falcone_helpers(source)
+    generated = wrapper(entrypoint, is_class, environment, use_logging, use_http, use_secret)
     with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
         work = Path(directory)
-        world = source_world(work, use_http)
+        world = source_world(work, use_http, use_secret)
         app = work / 'app'
         app.mkdir()
         run(['componentize-py', '-d', str(world), '-w', 'function',
@@ -331,7 +399,7 @@ def build_python(args, out, deadline):
                       deadline, work, capture=True)
             from component_metadata import inspect_wit
             profile = json.loads((ROOT / 'owner.json').read_text())
-            allowance = expected_imports(profile['evidence']['januaryAlphaAllowance'], use_http)
+            allowance = expected_imports(profile['evidence']['januaryAlphaAllowance'], use_http, use_secret)
             inspection = inspect_wit(wit, allowance)
             if (not inspection['compatible'] or sorted(inspection['imports'])
                     != sorted(allowance['imports'])):
@@ -350,7 +418,7 @@ def build_python(args, out, deadline):
                             engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                             interfaceVersion='0.2.0', imports=inspection['imports'],
                             budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024,
-                                         timeoutMs=30_000, maxHostCalls=221 if use_http else 201),
+                                         timeoutMs=30_000, maxHostCalls=max_host_calls(use_http, use_secret)),
                             grants=[], effectiveConfiguration={},
                             provenance=dict(ref='urn:falcone:build-result:build',
                                             digest=digest(json.dumps(build_record, sort_keys=True,

@@ -97,9 +97,8 @@ PARAMS = '''const params = input !== null && typeof input === 'object' && !Array
       '''
 
 
-HTTP_HELPER = """import { request as __falcone_request } from 'falcone:host/http@0.2.0';
-Object.defineProperty(globalThis, 'falcone', {value: Object.freeze({
-  http(method, url, {headers = [], body = new Uint8Array()} = {}) {
+HTTP_IMPORT = "import { request as __falcone_request } from 'falcone:host/http@0.2.0';\n"
+HTTP_MEMBER = """  http(method, url, {headers = [], body = new Uint8Array()} = {}) {
     try {
       const pairs = Array.isArray(headers) ? headers : Object.entries(headers);
       const response = __falcone_request(url, method, pairs.map(([name, value]) => ({name, value})),
@@ -109,9 +108,32 @@ Object.defineProperty(globalThis, 'falcone', {value: Object.freeze({
       const tag = error?.payload?.tag ?? error?.tag;
       throw new Error(({denied: 'HTTP_DENIED', timeout: 'HTTP_TIMEOUT', 'limit-exceeded': 'HTTP_LIMIT'})[tag] ?? 'HTTP_FAILED');
     }
-  }
-}), writable: false, configurable: false});
-"""
+  }"""
+SECRET_IMPORT = "import { get as __falcone_get } from 'falcone:host/secrets@0.2.0';\n"
+# One host read per name and invocation: every invocation runs in a fresh instance.
+SECRET_MEMBER = """  secret: (values => name => {
+    if (!values.has(name)) {
+      try {
+        values.set(name, __falcone_get(name));
+      } catch (error) {
+        const tag = error?.payload?.tag ?? error?.tag;
+        throw new Error(tag === 'denied' ? 'SECRET_DENIED' : 'SECRET_FAILED');
+      }
+    }
+    return values.get(name);
+  })(new Map())"""
+
+
+def falcone_helper(use_http, use_secret):
+    """The imports and the immutable global `falcone` with the helpers the source uses."""
+    used = [(HTTP_IMPORT, HTTP_MEMBER)] * use_http + [(SECRET_IMPORT, SECRET_MEMBER)] * use_secret
+    if not used:
+        return ''
+    return (''.join(line for line, _ in used) + "Object.defineProperty(globalThis, 'falcone', {value: Object.freeze({\n"
+            + ',\n'.join(member for _, member in used) + "\n}), writable: false, configurable: false});\n")
+
+
+HTTP_HELPER = falcone_helper(True, False)
 
 
 def once(pattern, replacement, text, flags=0):
@@ -208,8 +230,9 @@ def analyze(host, language, source, entrypoint, work, deadline):
         raise Rejected('IMPORT_NOT_AVAILABLE', 'Module not available: ' + found['import'])
     if found['export'] is None:
         raise Rejected('ENTRYPOINT_NOT_FOUND', 'Entrypoint is not defined')
-    if found.get('httpHelper'):
-        (work / 'http-helper').write_text('1')
+    for helper in ('http', 'secret'):
+        if found.get(helper + 'Helper'):
+            (work / (helper + '-helper')).write_text('1')
     return found['export']
 
 
@@ -223,8 +246,9 @@ def bundle(host, work, export, deadline, allowance, environment=None):
     # 3. Generated wrapper + user module -> one self-contained module.
     template = (ROOT / 'wrapper.mjs').read_text()
     use_http = (work / 'http-helper').exists()
-    console = console_module(template, environment) + (HTTP_HELPER if use_http else '')
-    world = host.source_world(work, use_http) if 'sourceImports' in allowance else ROOT / 'host.wit'
+    use_secret = (work / 'secret-helper').exists()
+    console = console_module(template, environment) + falcone_helper(use_http, use_secret)
+    world = host.source_world(work, use_http, use_secret) if 'sourceImports' in allowance else ROOT / 'host.wit'
     generated = derive_wrapper(template, export)
     (work / 'falcone-console.mjs').write_text(console)
     (work / 'entry.mjs').write_text(generated)
@@ -252,7 +276,7 @@ def bundle(host, work, export, deadline, allowance, environment=None):
         raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
     wit = host.run(['wasm-tools', 'component', 'wit', 'component.wasm'], deadline, work, capture=True)
     from component_metadata import inspect_wit
-    allowance = host.expected_imports(allowance, use_http)
+    allowance = host.expected_imports(allowance, use_http, use_secret)
     inspection = inspect_wit(wit, allowance)
     if not inspection['compatible'] or sorted(inspection['imports']) != sorted(allowance['imports']):
         raise Rejected('UNSUPPORTED_IMPORTS', 'Component imports or exports are not allowed')
@@ -283,6 +307,7 @@ def build(host, args, out, deadline):
         work = Path(directory)
         export = analyze(host, args.language, source, entrypoint, work, deadline)
         use_http = (work / 'http-helper').exists()
+        use_secret = (work / 'secret-helper').exists()
         component, wrapper, imports = bundle(host, work, export, deadline, allowance, environment)
     artifact_digest = digest(component)
     build_record = dict(profile=profile['id'], language=args.language, engine=allowance['engine'],
@@ -296,7 +321,7 @@ def build(host, args, out, deadline):
                     languageProfile=dict(name='javascript', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                     interfaceVersion='0.2.0', imports=imports,
-                    budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=221 if use_http else 201),
+                    budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=host.max_host_calls(use_http, use_secret)),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build',
                                     digest=digest(json.dumps(build_record, sort_keys=True,

@@ -4,6 +4,7 @@ fn audited(path: &Path) -> bool {
     path == Path::new("compiler/src/isolate/fd_hygiene.rs")
         || path == Path::new("worker/src/cache/load.rs")
         || path == Path::new("worker/src/qualification/counting_alloc.rs")
+        || path == Path::new("worker/src/wiping_alloc.rs")
 }
 
 #[test]
@@ -13,6 +14,7 @@ fn audited_exceptions_are_exact_paths() {
     assert!(audited(Path::new(
         "worker/src/qualification/counting_alloc.rs"
     )));
+    assert!(audited(Path::new("worker/src/wiping_alloc.rs")));
     for path in [
         "worker/src/qualification/capability_invocations.rs",
         "worker/src/qualification/counting_alloc.rs.bak",
@@ -21,6 +23,8 @@ fn audited_exceptions_are_exact_paths() {
         "worker/src/cache/sibling.rs",
         "worker/src/cache/nested/load.rs",
         "worker/src/artifact/load.rs",
+        "worker/src/wiping_alloc.rs.bak",
+        "worker/src/host/wiping_alloc.rs",
         "compiler/src/isolate/load.rs",
     ] {
         assert!(!audited(Path::new(path)), "{path}");
@@ -28,7 +32,7 @@ fn audited_exceptions_are_exact_paths() {
 }
 
 #[test]
-fn only_the_three_audited_boundaries_are_exceptions() {
+fn only_the_four_audited_boundaries_are_exceptions() {
     fn check(root: &Path, repository: &Path) {
         for entry in std::fs::read_dir(root).unwrap() {
             let path = entry.unwrap().path();

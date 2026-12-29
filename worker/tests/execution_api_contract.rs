@@ -1040,6 +1040,7 @@ fn every_functions_api_code_matches_the_pinned_error_fixtures() {
     assert_eq!(
         worker_only,
         [
+            "SECRET_UNAVAILABLE",
             "artifact_signature_invalid",
             "busy",
             "cancelled",

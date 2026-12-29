@@ -169,6 +169,50 @@ function exported(program) {
   return names;
 }
 
+// Which helpers of the global `falcone` the module uses. A use that does not name its helper
+// keeps the HTTP helper, and takes the secret helper too when the module mentions `secret`.
+function helpers(program, { references }) {
+  const used = new Set();
+  for (const [node, link, scope] of references) {
+    if (!free(node.name, scope)) continue;
+    let value = node, up = link;
+    if (GLOBALS.has(node.name)) {
+      const parent = up.node;
+      if (parent.type !== 'MemberExpression' || parent.object !== node
+        || fixed(parent.property, parent.computed) !== 'falcone') continue;
+      value = parent;
+      up = up.up;
+    } else if (node.name !== 'falcone') {
+      continue;
+    }
+    const parent = up?.node;
+    let names = [null];
+    if (parent?.type === 'MemberExpression' && parent.object === value) {
+      names = [fixed(parent.property, parent.computed)];
+    } else if (parent?.type === 'VariableDeclarator' && parent.init === value && parent.id.type === 'ObjectPattern') {
+      names = parent.id.properties.map(property => property.key ? fixed(property.key, property.computed) : null);
+    }
+    for (const name of names) used.add(name === 'http' || name === 'secret' ? name : 'other');
+  }
+  if (used.has('other')) {
+    used.add('http');
+    const pending = [program];
+    while (pending.length) {
+      const node = pending.pop();
+      if ((node.type === 'Identifier' && node.name === 'secret') || (node.type === 'Literal' && node.value === 'secret')) {
+        used.add('secret');
+        break;
+      }
+      for (const value of Object.values(node)) {
+        for (const child of Array.isArray(value) ? value : [value]) {
+          if (child && typeof child.type === 'string') pending.push(child);
+        }
+      }
+    }
+  }
+  return { httpHelper: used.has('http'), secretHelper: used.has('secret') };
+}
+
 function check() {
   // A module acorn refuses (esbuild has already parsed it) exits nonzero: BUILD_FAILED.
   const program = parse(readFileSync(file, 'utf8'), { ecmaVersion: 'latest', sourceType: 'module' });
@@ -180,9 +224,7 @@ function check() {
   }
   const names = exported(program);
   return {
-    httpHelper: found.references.some(([node, link, scope]) => free(node.name, scope) && (node.name === 'falcone'
-      || (GLOBALS.has(node.name) && link.node.type === 'MemberExpression'
-          && link.node.object === node && fixed(link.node.property, link.node.computed) === 'falcone'))),
+    ...helpers(program, found),
     export: names.has(entrypoint) ? entrypoint : entrypoint === 'main' && names.has('default') ? 'default' : null
   };
 }

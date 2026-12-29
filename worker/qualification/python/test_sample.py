@@ -15,11 +15,11 @@ class SampleTests(unittest.TestCase):
         self.matrix = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
         self.allowance = self.matrix['profiles']['python']['evidence']['januaryAlphaAllowance']
 
-    def test_revision_14_adds_only_conditional_http_and_refreshes_shared_recipes(self):
+    def test_revision_15_adds_only_conditional_helpers_and_refreshes_shared_recipes(self):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '14')
+        self.assertEqual(self.matrix['matrixVersion'], '15')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
         previous = json.loads(owner)
@@ -28,6 +28,8 @@ class SampleTests(unittest.TestCase):
             allowance = previous['profiles'][language]['evidence'][key]
             self.assertEqual(allowance.pop('sourceImports'), ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0'])
             self.assertEqual(allowance.pop('httpHelperImports'), ['falcone:host/http@0.2.0'])
+            self.assertEqual(allowance.pop('secretsHelperImports'), ['falcone:host/secrets@0.2.0'])
+            previous['profiles'][language]['allowedInterfaces'].remove('falcone:host/secrets@0.2.0')
         for language, key, recipe, digest in [('javascript', 'javascriptBuildAllowance', 'sha256:135b9d3b1cdf5104ee8819e880a1110b37849790f3cc04ff6522b13b488e9433', 'sha256:3615193ef66bfa77c8d6af17c7d72f5f7c27ca888c1bb7c9903607275e745dad'), ('go', 'goBuildAllowance', 'sha256:f852cfaeb7bb9c3c05cbc91322b20bebb908d98ed854d5e4de577c8424e8e82e', 'sha256:5dc159fbb152b1b39186213ea0302b6a5458a995ffbede8b9163c12c2f55524f'), ('java', 'javaBuildAllowance', 'sha256:f525aa13ac37691f3758d53d779aca007faa452279586ab63f581ba769fc9542', 'sha256:b0bbb1ac32213407128526e69ab1962484aea4d1a10a914ac24fab3002a243f6'), ('dotnet', 'dotnetBuildAllowance', 'sha256:3d6e763bcdc771fbcaec09ca4756963f4376e6d71eb5e1d4ed76db80a0db479a', 'sha256:a425c9d2db900c62e320a7284529c63aa617425a590b95f085a02aa1caae739d')]:
             compiler = previous['profiles'][language]['evidence'][key]['compiler']
             compiler['recipeDigest'] = recipe
@@ -46,7 +48,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '14')
+        self.assertEqual(self.matrix['matrixVersion'], '15')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)

@@ -32,7 +32,7 @@ pub struct AttemptUsage {
 }
 
 impl AttemptUsage {
-    pub(super) fn new(plan: &Plan, result: &Result<Vec<u8>, Refusal>, timing: &Timing) -> Self {
+    pub(super) fn new<T>(plan: &Plan, result: &Result<T, Refusal>, timing: &Timing) -> Self {
         Self {
             event: "wasm_attempt_usage.v1",
             activation_id: plan.activation_id.clone(),

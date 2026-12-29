@@ -484,5 +484,56 @@ for (const [tag, code] of [['denied','HTTP_DENIED'], ['timeout','HTTP_TIMEOUT'],
                 self.assertEqual(found['httpHelper'], expected)
 
 
+class SecretHelperTests(unittest.TestCase):
+    @unittest.skipUnless(NODE, 'needs Node.js')
+    def test_value_is_read_once_per_name_and_errors_are_sanitized(self):
+        text = js_builder.falcone_helper(False, True).split('\n', 1)[1]
+        code = """const reads = [];
+const __falcone_get = name => {
+  reads.push(name);
+  if (name === 'OTHER') throw Object.assign(new Error('detail'), {payload: {tag: 'denied'}});
+  if (name === 'BROKEN') throw new Error('internal detail');
+  return 'value of ' + name;
+};
+""" + text + """
+const got = [falcone.secret('A'), falcone.secret('A'), falcone.secret('B')];
+if (got.join() !== 'value of A,value of A,value of B' || reads.join() !== 'A,B') throw new Error('reads');
+for (const [name, code] of [['OTHER', 'SECRET_DENIED'], ['BROKEN', 'SECRET_FAILED']]) {
+  let message = 'accepted';
+  try { falcone.secret(name); } catch (error) { message = error.message; }
+  if (message !== code) throw new Error(message);
+}
+if (falcone.http !== undefined) throw new Error('unused helper');
+"""
+        subprocess.run([NODE, '--input-type=module', '-e', code], check=True, capture_output=True)
+
+    def test_both_helpers_share_one_frozen_global(self):
+        both = js_builder.falcone_helper(True, True)
+        self.assertEqual(both.count("defineProperty(globalThis, 'falcone'"), 1)
+        self.assertIn(js_builder.HTTP_IMPORT, both)
+        self.assertIn(js_builder.SECRET_IMPORT, both)
+        self.assertNotIn('secrets', js_builder.HTTP_HELPER)
+        self.assertEqual(js_builder.falcone_helper(False, False), '')
+
+    @unittest.skipUnless(NODE and ACORN, 'needs the pinned Acorn from the builder image')
+    def test_each_helper_is_selected_only_by_its_use(self):
+        cases = [
+            ('export function main() { return falcone.secret("A"); }', (False, True)),
+            ('export function main() { const {secret} = falcone; return secret("A"); }', (False, True)),
+            ('export function main() { return globalThis.falcone["secret"]("A"); }', (False, True)),
+            ('export function main() { return falcone.http("GET", falcone.secret("A")); }', (True, True)),
+            ('export function main() { const f = falcone; return f.secret("A"); }', (True, True)),
+            ('export function main() { const f = falcone; return f.http(); }', (True, False)),
+            ('export function main(falcone) { return falcone.secret("A"); }', (False, False)),
+        ]
+        for source, expected in cases:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'source.mjs'
+                path.write_text(source)
+                found = json.loads(subprocess.check_output([NODE, str(js_builder.ROOT / 'check_source.mjs'),
+                                                            ACORN, str(path), 'main']))
+                self.assertEqual((found['httpHelper'], found['secretHelper']), expected)
+
+
 if __name__ == '__main__':
     unittest.main()

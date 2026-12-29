@@ -23,6 +23,17 @@ Design and implementation backlog. Option A selects Wasmtime/WASI execution insi
 
 The design preserves Falcone-specific contracts and integrates with Keycloak, SeaweedFS and Temporal. Untrusted code runs through qualified Wasm profiles; long-running work uses checkpoint/resume orchestration.
 
+## Workspace secrets in worker memory
+
+A Function's [secret values](docs/contracts/worker-execution-api/execution-api-v1.md#workspace-secrets) are kept for one attempt only, never on disk, in the cache, logs, metrics or core settings. The worker binary's global allocator (`worker/src/wiping_alloc.rs`, [ADR 0015](docs/adr/0015-wiping-global-allocator.md)) overwrites every heap block with zeros before it is released, and reallocates by copying, wiping and freeing. That covers every heap copy the worker's Rust code makes and releases, on success, cancellation, deadline, panic unwinding and thread start failure.
+
+Not covered:
+
+- thread stacks and processor registers;
+- kernel and TLS buffers (a buffer that a library allocates through the Rust allocator is wiped; anything allocated by other means is not);
+- the guest's own memory, which is mapped directly and unmapped with the instance;
+- a killed process, which releases no blocks. A worker with a secret endpoint is not dumpable and has a core file limit of zero.
+
 ## Releasing images
 
 The official images are published to Docker Hub by `.github/workflows/release-images.yml`:

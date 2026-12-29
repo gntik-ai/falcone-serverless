@@ -109,6 +109,10 @@ fn add_production(pod: &mut serde_json::Value, image: &str, production: &str) {
     });
     let work = serde_json::json!([{"name": "work", "mountPath": "/work"}]);
     let spec = &mut pod["spec"];
+    // A cluster service name for the pod's own loopback, where the workspace secret suite's
+    // Falcone listens: the worker sends a signed credential in the clear only to such a name.
+    spec["hostAliases"] =
+        serde_json::json!([{"ip": "127.0.0.1", "hostnames": ["falcone-double.svc"]}]);
     spec["initContainers"] = serde_json::json!([
         {
             "name": "prepare", "image": image,

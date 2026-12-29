@@ -15,7 +15,8 @@ use super::redact::{Logs, Redactor};
 use super::supervise::{self, Left};
 use super::{Permit, Shared};
 use crate::api::{self, Code, ExecutionLimits, Reason, Refusal};
-use crate::host::{self, outcome::InvocationOutcome};
+use crate::host::secrets::Scrubbed;
+use crate::host::{self, outcome::InvocationOutcome, secrets::SecretValues};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -139,7 +140,7 @@ fn run(
     cancel: &Arc<AtomicBool>,
     logs: &Arc<Mutex<Logs>>,
     timing: &mut super::usage::Timing,
-) -> Result<Vec<u8>, Refusal> {
+) -> Result<Scrubbed<u8>, Refusal> {
     // The prepared component is not removed before this execution ends.
     let _held = super::sweep::Held::new(shared, &plan.artifact_digest);
     // 1. The artifact, from the platform.
@@ -251,7 +252,14 @@ fn run(
     })
     .map_err(left)?
     .map_err(|_| failed(Reason::InternalError))?;
-    // 4. The guest. Its host carries `until`, the cancel flag and the revision's budgets.
+    // 4. The values of the secrets the revision names, fetched for this attempt only and
+    // handed to the redactor before any guest code runs.
+    let secrets = if plan.secret_refs.is_empty() {
+        None
+    } else {
+        Some(secrets(shared, plan, until, cancel, logs)?)
+    };
+    // 5. The guest. Its host carries `until`, the cancel flag and the revision's budgets.
     let capturing = Arc::new(Capturing {
         inner: bindings,
         logs: logs.clone(),
@@ -261,6 +269,9 @@ fn run(
     host.set_until(until);
     host.set_fuel(limits.fuel);
     host.set_max_host_calls(limits.max_host_calls);
+    if let Some(secrets) = secrets {
+        host.set_secrets(secrets);
+    }
     // No guest starts at or after `until`, or after a cancel.
     if let Some(stop) = supervise::expired(until, cancel) {
         return Err(left(stop));
@@ -268,7 +279,7 @@ fn run(
     timing.execution_started = Some(Instant::now());
     let prepared = match host::Prepared::new(&loaded, host) {
         Ok(prepared) => prepared,
-        Err(execution) => return outcome(execution, logs, until, cancel),
+        Err(execution) => return redacted(outcome(execution, logs, until, cancel), logs),
     };
     // Instantiation is done and the handler is about to be invoked: the last point at which
     // `until` or a cancel keeps guest code from starting.
@@ -277,7 +288,65 @@ fn run(
     }
     #[cfg(any(test, feature = "qualification-hooks"))]
     shared.hooks.guest_start();
-    outcome(prepared.call(&plan.params), logs, until, cancel)
+    redacted(
+        outcome(prepared.call(&plan.params), logs, until, cancel),
+        logs,
+    )
+}
+
+/// The handler result without the attempt's secret values.
+fn redacted(
+    ended: Result<Scrubbed<u8>, Refusal>,
+    logs: &Arc<Mutex<Logs>>,
+) -> Result<Scrubbed<u8>, Refusal> {
+    ended.map(|bytes| {
+        logs.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .redact_result(bytes)
+    })
+}
+
+/// Fetches the attempt's secret values and protects them in its output. Every failure is the
+/// one `SECRET_UNAVAILABLE`, which names no secret.
+fn secrets(
+    shared: &Arc<Shared>,
+    plan: &api::Plan,
+    until: Instant,
+    cancel: &Arc<AtomicBool>,
+    logs: &Arc<Mutex<Logs>>,
+) -> Result<SecretValues, Refusal> {
+    let unavailable = || Refusal::new(Code::SecretUnavailable, Reason::SecretUnavailable);
+    let endpoint = shared
+        .config
+        .secrets_endpoint
+        .clone()
+        .ok_or_else(unavailable)?;
+    // Without the signed form there is nothing Falcone could authenticate.
+    let token = Secret::new(plan.signed_credential.clone().ok_or_else(unavailable)?);
+    let claims = Secret::new(plan.credential.clone());
+    let refs = plan.secret_refs.clone();
+    let protected = logs.clone();
+    supervise::step(&shared.abandoned, until, cancel, move |abandoned| {
+        let values = super::secrets::fetch(
+            &endpoint,
+            claims.expose(),
+            token.expose(),
+            &refs,
+            until,
+            &abandoned,
+        )
+        .ok_or_else(unavailable)?;
+        // A value the redactor cannot protect is never handed to the guest.
+        protected
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .protect(values.values(), until, &abandoned)
+            .then_some(values)
+            .ok_or_else(unavailable)
+    })
+    .map_err(left)?
+    // The deadline and a cancel outrank what the fetch returned.
+    .map_err(|refusal| supervise::expired(until, cancel).map_or(refusal, left))
 }
 
 /// Maps what the guest did to the handler bytes or the failure.
@@ -290,7 +359,9 @@ fn outcome(
     logs: &Arc<Mutex<Logs>>,
     until: Instant,
     cancel: &AtomicBool,
-) -> Result<Vec<u8>, Refusal> {
+) -> Result<Scrubbed<u8>, Refusal> {
+    // A result that a failure discards is overwritten too.
+    let result = execution.result.map(Scrubbed);
     match execution.outcome {
         InvocationOutcome::GuestInterrupted => return Err(left(Left::Timeout)),
         InvocationOutcome::Cancelled => return Err(left(Left::Cancelled)),
@@ -306,14 +377,14 @@ fn outcome(
         }
         InvocationOutcome::Success | InvocationOutcome::Failed => {}
     }
-    match execution.result {
+    match result {
         Ok(bytes) => Ok(bytes),
         Err(error) => {
             // The guest's own message is a log line, redacted like every other.
             if let Some(message) = &error.message {
                 logs.lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(&format!("handler error: {message}"));
+                    .push_guest("handler error: ", message);
             }
             Err(failed(match error.code {
                 "handler_failed" => Reason::HandlerFailed,

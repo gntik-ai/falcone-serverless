@@ -548,6 +548,20 @@
         },
         "retryable": false
       }
+    },
+    {
+      "code": "SECRET_UNAVAILABLE",
+      "reason": "secret_unavailable",
+      "http_status": 503,
+      "body": {
+        "status": 503,
+        "code": "SECRET_UNAVAILABLE",
+        "message": "A secret of this function is not available.",
+        "detail": {
+          "reason": "secret_unavailable"
+        },
+        "retryable": true
+      }
     }
   ]
 }

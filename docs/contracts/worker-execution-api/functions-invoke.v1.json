@@ -819,6 +819,27 @@
           "redacted diagnostic"
         ]
       }
+    },
+    {
+      "code": "SECRET_UNAVAILABLE",
+      "reason": "secret_unavailable",
+      "http_status": 503,
+      "delivery_class": "retryable",
+      "envelope": {
+        "status": "failure",
+        "result": {
+          "status": 503,
+          "code": "SECRET_UNAVAILABLE",
+          "message": "A secret of this function is not available.",
+          "detail": {
+            "reason": "secret_unavailable"
+          },
+          "retryable": true
+        },
+        "logs": [
+          "redacted diagnostic"
+        ]
+      }
     }
   ],
   "handlers": [

@@ -3,7 +3,7 @@
 //! The restricted fs-test pod runs the digest-pinned production worker image next to this
 //! runner: an init step (`--execute-api-prepare`) writes the production worker's configuration
 //! into a shared pod-local directory, the production image's own `falcone-serverless-worker
-//! serve` runs as a sidecar, and this runner drives it over the pod's loopback. Two suites run,
+//! serve` runs as a sidecar, and this runner drives it over the pod's loopback. Three suites run,
 //! one evidence record per case next to the saturation cases:
 //!
 //! - `execute_api_production`: the black-box suite against the production worker. It builds
@@ -14,6 +14,9 @@
 //!   blocked host calls, connection and slow-reader deadlines). Its hooks exist only in this
 //!   test build; the production image never contains them. It starts its own servers with the
 //!   trusted compile child that this image ships.
+//! - `workspace_secrets`: the workspace secret cases (issue #550) against a fake Falcone on the
+//!   pod's loopback: isolation, denial, redaction, unavailability and the marker search, with
+//!   the image's own worker binary and compile child.
 //!
 //! The runner never reads a credential: the suites' credential is a synthetic fixture.
 
@@ -81,6 +84,10 @@ fn run_suite(name: &str, record: &str, env: &[(&str, String)]) -> Option<Suite> 
     command
         .arg("--test-threads=1")
         .env(
+            "EXECUTE_API_WORKER",
+            this.with_file_name("falcone-serverless-worker"),
+        )
+        .env(
             "EXECUTE_API_COMPILER",
             this.with_file_name("artifact-compile-child"),
         )
@@ -138,10 +145,11 @@ pub fn main() -> ExitCode {
         ],
     );
     let hooks = run_suite("execute_api_local", "execute_api_case", &[]);
-    let (Some(production), Some(hooks)) = (production, hooks) else {
+    let secrets = run_suite("workspace_secrets", "workspace_secrets_case", &[]);
+    let (Some(production), Some(hooks), Some(secrets)) = (production, hooks, secrets) else {
         return fail("suite_not_started");
     };
-    let passed = [&production, &hooks]
+    let passed = [&production, &hooks, &secrets]
         .iter()
         .all(|suite| suite.clean_exit && suite.failures == 0 && suite.cases > 0);
     println!(

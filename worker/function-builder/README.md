@@ -716,10 +716,29 @@ Deployment draft for the administrator: after #551 and before the runtime
 secrets change, build the worker and builder from this commit, record both
 immutable image digests, and run their qualification checks. Before rendering,
 the administrator must update `deploy/alpha/allowance-pin.json` to the approved
-revision 14 matrix digest (issue #555 refreshed revision 13) and set its `matrix_version` to `14`. Until the pin is updated the default renderer
+revision 15 matrix digest (which includes the revision 14 refresh of issue #555)
+and set its `matrix_version` to `15`. Until the pin is updated the default renderer
 intentionally refuses this matrix. Deploy to
 falcone-staging only after the separate Falcone and falcone-charts changes and
 administrator approval. Verify one granted and one ungranted host from a
 Function. Roll back using the previous two image digests; a contract rollback
 requires a higher matrix revision. This change does not start or queue a build,
 publication, or deployment, and does not provide new image digests.
+
+### Workspace secrets (RC 1, issue #550)
+
+Python sources may `import falcone` and call `falcone.secret(name)`. JavaScript and
+TypeScript sources call `falcone.secret(name)` on the global. Both return the value as a
+string, synchronously. A name the verified revision does not name for this attempt raises
+`SECRET_DENIED`; any other failure raises `SECRET_FAILED`. The helper keeps a value for the
+current invocation only, so reading the same name again costs no host call.
+
+Static analysis selects the helpers a source uses: `secret`, `http` or both. A source that
+uses the secret helper is built against `sourceImports` plus `secretsHelperImports`
+(`falcone:host/secrets`), and its manifest host-call budget grows by 16. A source that does
+not use it keeps its world, imports and budget. A component with the import runs only when
+the revision declares it in its imports and the execute request carries the names; see
+[workspace secrets](../../docs/contracts/worker-execution-api/execution-api-v1.md#workspace-secrets).
+
+Do not build a value into source or settings. The worker redacts the value, its base64 and
+its URL-encoded forms from results and logs, not other transformations of it.

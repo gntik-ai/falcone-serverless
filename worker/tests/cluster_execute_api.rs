@@ -76,6 +76,11 @@ fn the_pod_runs_the_digest_pinned_production_image_beside_the_runner_with_the_sa
         sidecar["args"],
         serde_json::json!(["serve", "/work/worker.toml"])
     );
+    // The workspace secret suite's Falcone has a cluster service name on the pod's loopback.
+    assert_eq!(
+        spec["hostAliases"],
+        serde_json::json!([{"ip": "127.0.0.1", "hostnames": ["falcone-double.svc"]}])
+    );
     // The runner names the image under qualification; the init step writes the configuration.
     assert_eq!(spec["containers"][0]["image"], qualification);
     assert_eq!(

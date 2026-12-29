@@ -5,6 +5,7 @@ mod execute;
 pub mod https;
 pub mod net;
 pub mod outcome;
+pub mod secrets;
 pub use execute::{ExecuteError, Execution, Prepared, execute};
 mod runtime;
 pub use runtime::{BUFFER_BYTES, GUEST_MEMORY_BYTES, Host, StreamError, WasiError, instantiate};

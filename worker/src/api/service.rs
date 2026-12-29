@@ -64,11 +64,15 @@ pub struct Plan {
     pub artifact_digest: String,
     pub imports: Vec<String>,
     pub context: crate::host::Context,
-    /// Claim strings of the credential. They stay in the host binding layer.
+    /// Claim strings of the credential and its signed form. They stay in the host binding layer.
     pub secrets: Vec<String>,
+    /// The secrets to fetch before the guest starts: names and pinned versions, never values.
+    pub secret_refs: Vec<(String, Option<String>)>,
     pub params: Vec<u8>,
     /// The credential claims as JSON. They go to the host binding layer and nowhere else.
     pub credential: String,
+    /// The signed form of the credential. It goes to the secret fetch and nowhere else.
+    pub signed_credential: Option<String>,
     /// The request's absolute `deadline` in milliseconds since the Unix epoch.
     pub request_deadline_millis: u64,
 }
@@ -91,8 +95,10 @@ impl ExecuteRequest {
             imports: self.projection.declared_imports(),
             context: self.host_context(),
             secrets: self.credential_secrets(),
+            secret_refs: self.secret_refs(),
             params: self.params_json(),
             credential: self.credential_json(),
+            signed_credential: self.signed_credential(),
             request_deadline_millis: self.request_deadline_millis(),
         }
     }
@@ -244,6 +250,9 @@ impl Subject<'_> {
 
 /// The legacy handler result of the guest's bytes, or `None` when they are not one.
 pub(crate) fn legacy_result(bytes: &[u8]) -> Option<Value> {
+    // Bytes that are not JSON are refused before any copy of their strings is made: raw
+    // guest bytes can hold a secret value, and a partly built `Value` is not overwritten.
+    serde_json::from_slice::<serde::de::IgnoredAny>(bytes).ok()?;
     let value: Value = serde_json::from_slice(bytes).ok()?;
     let result = match value {
         Value::Object(object) if object.contains_key("statusCode") => {

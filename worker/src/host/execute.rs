@@ -6,6 +6,7 @@ use super::{
 };
 use crate::artifact::validate::HANDLER_EXPORT;
 use crate::cache::Loaded;
+use crate::host::secrets::{Scrubbed, wipe};
 use std::sync::atomic::Ordering;
 use std::time::Instant;
 use wasmtime::component::{ComponentType, Lift, TypedFunc};
@@ -25,6 +26,15 @@ type Handler = TypedFunc<(&'static [u8],), (Result<Vec<u8>, HandlerError>,)>;
 pub struct ExecuteError {
     pub code: &'static str,
     pub message: Option<String>,
+}
+/// The message is the guest's own text and can hold a secret value: it is overwritten on
+/// every path that discards it.
+impl Drop for ExecuteError {
+    fn drop(&mut self) {
+        if let Some(message) = self.message.take() {
+            wipe(message);
+        }
+    }
 }
 #[derive(Debug)]
 pub struct Execution {
@@ -179,6 +189,8 @@ fn finish(
     result: Result<Vec<u8>, ExecuteError>,
     trap: Option<&wasmtime::Error>,
 ) -> Execution {
+    // Guest bytes that classification replaces are overwritten.
+    let result = result.map(Scrubbed);
     // Every execution ends here, so stdout leaves even on a trap. It goes through the
     // supervised path before classification, so a deadline or cancellation reached while
     // flushing is still classified.
@@ -204,7 +216,9 @@ fn finish(
         },
     );
     let result = match outcome {
-        InvocationOutcome::Success | InvocationOutcome::Failed => result,
+        InvocationOutcome::Success | InvocationOutcome::Failed => {
+            result.map(|mut bytes| std::mem::take(&mut bytes.0))
+        }
         InvocationOutcome::Uncertain => Err(error("uncertain")),
         InvocationOutcome::GuestInterrupted => Err(error("deadline_exceeded")),
         InvocationOutcome::GuestMemoryLimit => Err(error("guest_memory_limit_exceeded")),

@@ -166,7 +166,11 @@ fn the_production_image_ships_the_compile_child_beside_the_worker() {
     // one beside the runner, and the black-box one that drives the production image.
     let qualification =
         std::fs::read_to_string(root().join("worker/qualification/Containerfile")).unwrap();
-    for suite in ["execute_api_local", "execute_api_production"] {
+    for suite in [
+        "execute_api_local",
+        "execute_api_production",
+        "workspace_secrets",
+    ] {
         assert!(
             qualification.contains(&format!("/usr/local/bin/{suite}")),
             "{suite}"

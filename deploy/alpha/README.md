@@ -149,7 +149,9 @@ Python alpha start to that day (owner revision 7). Revision 8 (#524) only adds t
 JavaScript build allowance; the Python allowance and this rendering are unchanged, and
 the worker config still admits only `python@1`. Revision 9 (#531) adds the Go build
 allowance and refreshes the shared JavaScript recipe digests; Python admission and
-this renderer remain unchanged apart from the owner revision and hash pin.
+this renderer remain unchanged apart from the owner revision and hash pin. Revision 15
+(#550) adds the source secret helper's imports; the pin stays the administrator's to update, so
+the default renderer refuses this matrix until then.
 Falcone must enforce its allowance window (2026-12-23 through 2027-01-31 UTC) and trusted admission policy;
 installing an idle pool before the window does not authorize an invocation.
 
@@ -351,7 +353,7 @@ artifact was unavailable, so execution, readiness, both timings, failures,
 recovery and wrong-digest checks were explicitly SKIPPED, with a saved report at
 `target/alpha-python-proof.json`. This run is not successful Python qualification.
 
-Issue #549 introduced matrix revision 13 and issue #555 refreshes it as revision 14. Administrator approval changes only
+Issue #549 introduced matrix revision 13 and issue #555 refreshed it as revision 14; issue #550 publishes revision 15. Administrator approval changes only
 `allowance-pin.json`: set `matrix_version` and `matrix_sha256` to the approved
 revision and final matrix digest. The renderer compares both against the pin.
 No deployment or pin approval is performed by this change.
