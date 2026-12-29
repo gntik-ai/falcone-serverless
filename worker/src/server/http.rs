@@ -229,6 +229,8 @@ fn reason(status: u16) -> &'static str {
     }
 }
 
+const JSON: &str = "application/json";
+
 /// Writes the whole response within `deadline` from now, then closes. One absolute deadline
 /// covers every partial write, so a peer that reads a byte at a time is cut off.
 pub fn respond(
@@ -237,25 +239,37 @@ pub fn respond(
     body: &[u8],
     deadline: Duration,
 ) -> io::Result<()> {
-    write_response(stream, status, body, deadline)?;
+    respond_as(stream, status, JSON, body, deadline)
+}
+
+/// As [`respond`], with a body that is not JSON.
+pub fn respond_as(
+    stream: &mut TcpStream,
+    status: u16,
+    content_type: &str,
+    body: &[u8],
+    deadline: Duration,
+) -> io::Result<()> {
+    write_response(stream, status, content_type, body, deadline)?;
     linger(stream);
     Ok(())
 }
 
 /// Answers a connection the listener has no capacity for: one short write, no waiting.
 pub fn respond_now(stream: &mut TcpStream, status: u16, body: &[u8]) -> io::Result<()> {
-    write_response(stream, status, body, Duration::from_millis(50))
+    write_response(stream, status, JSON, body, Duration::from_millis(50))
 }
 
 fn write_response(
     stream: &mut TcpStream,
     status: u16,
+    content_type: &str,
     body: &[u8],
     deadline: Duration,
 ) -> io::Result<()> {
     let limit = Instant::now() + deadline;
     let mut response = format!(
-        "HTTP/1.1 {status} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status} {}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         reason(status),
         body.len()
     )

@@ -516,3 +516,40 @@ fn controller_revision_negative_records_and_unknown_pools_are_bounded() {
     tight["series_budgets"]["controller"] = json!(4329);
     assert_eq!(load(&tight), Err(CatalogueError::BudgetExceeded));
 }
+
+fn cache_revision() -> Catalogue {
+    Catalogue::parse(include_str!(
+        "../../../docs/contracts/runtime-metrics/v1.2/catalogue.json"
+    ))
+    .unwrap()
+}
+
+#[test]
+fn cache_revision_preserves_v1_1_and_bounds_the_new_worker_families() {
+    let old = controller_revision();
+    let new = cache_revision();
+    for spec in old.metrics() {
+        assert_eq!(new.metric(&spec.name), Some(spec));
+    }
+    assert_eq!(new.domains(), old.domains());
+    assert_eq!(new.max_pools(), old.max_pools());
+    assert_eq!(new.metrics().len(), old.metrics().len() + 2);
+    for (name, kind) in [
+        ("code_cache_size_bytes", MetricKind::Gauge),
+        ("code_cache_removals_total", MetricKind::Counter),
+    ] {
+        let spec = new.metric(name).unwrap();
+        assert_eq!(spec.component, Component::Worker);
+        assert_eq!(spec.kind, kind);
+        assert_eq!(spec.labels, ["runtime_mode"]);
+        assert_eq!(new.metric_series(spec), Ok(2));
+    }
+    for (component, total) in [
+        (Component::Worker, 302),
+        (Component::Controller, 4330),
+        (Component::Falcone, 110),
+    ] {
+        assert_eq!(new.worst_case_series(component), Ok(total));
+        assert_eq!(new.budget(component), old.budget(component));
+    }
+}

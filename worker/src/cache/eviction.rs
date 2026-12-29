@@ -67,7 +67,7 @@ impl Decision {
     }
 }
 
-fn owned_key(root: &Path, path: &Path) -> Option<[u8; 32]> {
+pub(super) fn owned_key(root: &Path, path: &Path) -> Option<[u8; 32]> {
     // Reject traversal even when a lexical parent happens to equal the configured root.
     if !root.is_absolute()
         || path

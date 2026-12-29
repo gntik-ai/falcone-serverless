@@ -7,6 +7,10 @@ COPY worker/Cargo.toml worker/Cargo.toml
 COPY worker/src worker/src
 COPY worker/wit worker/wit
 COPY worker/tests worker/tests
+# Contracts that execute_api_local embeds; Containerfile.dockerignore re-includes exactly these.
+COPY docs/contracts/runtime-metrics/v1.1/catalogue.json docs/contracts/runtime-metrics/v1.1/catalogue.json
+COPY docs/contracts/runtime-metrics/v1.2/catalogue.json docs/contracts/runtime-metrics/v1.2/catalogue.json
+COPY docs/contracts/wasm-attempt-usage/v1.schema.json docs/contracts/wasm-attempt-usage/v1.schema.json
 RUN cargo build --release --locked -p falcone-serverless-worker --bin qualification_runner --bin compile-cache-qualification --bin artifact-compile-child --bin falcone-serverless-worker
 # Preserve the production build before cargo test unifies qualification-hook features.
 RUN cp /build/target/release/falcone-serverless-worker /build/was03-worker

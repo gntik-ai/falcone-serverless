@@ -167,6 +167,36 @@ artifact storage. No private signing keys belong in worker configuration. The
 worker fails closed when evidence or a trusted root is unavailable; there is no
 unsigned execution switch. See the [artifact authentication wire format](worker-execution-api/execution-api-v1.md#function-artifact-authentication).
 
+## Removal of prepared components (#545, #547)
+
+Versions 2 and 3 additionally accept two optional non-negative integers. Version 1
+rejects them and uses the defaults.
+
+| key | unit | default | meaning |
+| --- | --- | --- | --- |
+| cache_unused_after_ms | ms | 3600000 | A prepared component is removed once its source has been gone from `artifact_path` this long. `0` switches this off. |
+| cache_max_bytes | bytes | 0 | Size limit of the compiled code cache. `0` sets none. |
+
+A source is gone only when `artifact_path` is a readable directory without
+`<hex digest>.wasm`. A component that is still in the directory, whether active,
+pinned or retained, is never removed, and neither is one that is running or being
+compiled. Components that are due are removed longest unused first.
+`cache_max_bytes` never shortens `cache_unused_after_ms` and never removes anything
+while that is `0`. Because every due component is removed in any case, the limit
+removes nothing more: when the cache stays above it, the worker logs
+`compiled_code_cache_over_limit` once until the size is back within it. Only regular
+files named like cache entries directly in `cache_path` are removed. The time
+counts from when the running worker first sees the source gone. A failed removal
+is logged once as `compiled_code_cache_removal_failed` and retried. Setting
+`cache_unused_after_ms` to `0` switches removal off. The check runs about once a
+second, between compilations, also while compilations are queued.
+
+`serve` answers unauthenticated `GET /metrics` on `metrics_port` with
+`code_cache_size_bytes` and `code_cache_removals_total`, both labelled
+`runtime_mode="wasm"`, as defined by the
+[runtime metric catalogue revision 1.2](runtime-metrics/v1.2/README.md). If the port cannot be bound, the worker logs
+`metrics_unavailable` and serves without it.
+
 ## Dispatcher identity (#508)
 
 Versions 2 and 3 additionally accept the closed `service_identity` table described

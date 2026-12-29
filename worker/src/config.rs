@@ -67,6 +67,10 @@ pub struct ExecuteApiConfig {
     pub artifact_path: String,
     /// Operator-owned public trust roots, separate from tenant artifact storage.
     pub artifact_trust_roots_path: String,
+    /// How long a prepared component whose source is gone is kept; 0 keeps it.
+    pub cache_unused_after_ms: u64,
+    /// The compiled code cache's size limit; 0 sets none.
+    pub cache_max_bytes: u64,
 }
 
 impl Default for ExecuteApiConfig {
@@ -75,6 +79,8 @@ impl Default for ExecuteApiConfig {
             control_port: 8082,
             artifact_path: artifact_path(),
             artifact_trust_roots_path: artifact_trust_roots_path(),
+            cache_unused_after_ms: 3_600_000,
+            cache_max_bytes: 0,
         }
     }
 }
@@ -97,6 +103,22 @@ impl RuntimeConfig {
         self.execute_api.clone().unwrap_or_default().artifact_path
     }
 
+    /// The `version = 2` key `cache_unused_after_ms`, or its default; `None` when 0.
+    pub fn cache_unused_after(&self) -> Option<std::time::Duration> {
+        let ms = self
+            .execute_api
+            .clone()
+            .unwrap_or_default()
+            .cache_unused_after_ms;
+        (ms != 0).then(|| std::time::Duration::from_millis(ms))
+    }
+
+    /// The `version = 2` key `cache_max_bytes`; `None` when absent or 0.
+    pub fn cache_max_bytes(&self) -> Option<u64> {
+        let bytes = self.execute_api.clone().unwrap_or_default().cache_max_bytes;
+        (bytes != 0).then_some(bytes)
+    }
+
     /// The effective configuration as JSON: version 2 adds its keys to the v1 fields.
     pub fn effective(&self) -> Result<serde_json::Value, String> {
         let mut value = serde_json::to_value(self).map_err(|error| error.to_string())?;
@@ -110,6 +132,11 @@ impl RuntimeConfig {
                 "artifact_path".into(),
                 extension.artifact_path.clone().into(),
             );
+            object.insert(
+                "cache_unused_after_ms".into(),
+                extension.cache_unused_after_ms.into(),
+            );
+            object.insert("cache_max_bytes".into(), extension.cache_max_bytes.into());
         }
         if let Some(profiles) = &self.interactive_profiles {
             value["interactive_profiles"] =
@@ -244,6 +271,20 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
                 .as_str()
                 .ok_or("artifact_trust_roots_path: must be a string")?
                 .to_owned();
+        }
+        for (field, target) in [
+            (
+                "cache_unused_after_ms",
+                &mut extension.cache_unused_after_ms,
+            ),
+            ("cache_max_bytes", &mut extension.cache_max_bytes),
+        ] {
+            if let Some(value) = table.remove(field) {
+                *target = value
+                    .as_integer()
+                    .and_then(|number| u64::try_from(number).ok())
+                    .ok_or_else(|| format!("{field}: must be a non-negative integer"))?;
+            }
         }
         table.insert("version".into(), toml::Value::Integer(1));
         Some(extension)
@@ -853,6 +894,40 @@ mod job_config_tests {
 
 fn artifact_trust_roots_path() -> String {
     "/etc/falcone/artifact-trust-roots".into()
+}
+
+#[cfg(test)]
+mod cache_removal_config_tests {
+    use std::time::Duration;
+
+    const MINIMAL: &str = "pool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'\n";
+
+    #[test]
+    fn removal_defaults_to_one_hour_without_a_size_limit_and_can_be_switched_off() {
+        for version in [1, 2] {
+            let config = super::load_from_str(&format!("version = {version}\n{MINIMAL}")).unwrap();
+            assert_eq!(config.cache_unused_after(), Some(Duration::from_secs(3600)));
+            assert_eq!(config.cache_max_bytes(), None);
+        }
+        let config = super::load_from_str(&format!(
+            "version = 2\ncache_unused_after_ms = 0\ncache_max_bytes = 1024\n{MINIMAL}"
+        ))
+        .unwrap();
+        assert_eq!(
+            (config.cache_unused_after(), config.cache_max_bytes()),
+            (None, Some(1024))
+        );
+        let effective = config.effective().unwrap();
+        assert_eq!(effective["cache_unused_after_ms"], 0);
+        assert_eq!(effective["cache_max_bytes"], 1024);
+        for key in ["cache_unused_after_ms", "cache_max_bytes"] {
+            for bad in [format!("{key} = -1"), format!("{key} = 'x'")] {
+                let text = format!("version = 2\n{bad}\n{MINIMAL}");
+                assert!(super::load_from_str(&text).unwrap_err().contains(key));
+            }
+            assert!(super::load_from_str(&format!("{key} = 1\n{MINIMAL}")).is_err());
+        }
+    }
 }
 
 #[cfg(test)]
