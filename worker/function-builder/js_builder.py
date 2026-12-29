@@ -97,6 +97,23 @@ PARAMS = '''const params = input !== null && typeof input === 'object' && !Array
       '''
 
 
+HTTP_HELPER = """import { request as __falcone_request } from 'falcone:host/http@0.2.0';
+Object.defineProperty(globalThis, 'falcone', {value: Object.freeze({
+  http(method, url, {headers = [], body = new Uint8Array()} = {}) {
+    try {
+      const pairs = Array.isArray(headers) ? headers : Object.entries(headers);
+      const response = __falcone_request(url, method, pairs.map(([name, value]) => ({name, value})),
+        typeof body === 'string' ? new TextEncoder().encode(body) : body);
+      return {status: response.status, headers: response.headers.map(h => [h.name, h.value]), body: response.body};
+    } catch (error) {
+      const tag = error?.payload?.tag ?? error?.tag;
+      throw new Error(({denied: 'HTTP_DENIED', timeout: 'HTTP_TIMEOUT', 'limit-exceeded': 'HTTP_LIMIT'})[tag] ?? 'HTTP_FAILED');
+    }
+  }
+}), writable: false, configurable: false});
+"""
+
+
 def once(pattern, replacement, text, flags=0):
     text, count = re.subn(pattern, lambda _: replacement, text, flags=flags)
     if count != 1:
@@ -191,6 +208,8 @@ def analyze(host, language, source, entrypoint, work, deadline):
         raise Rejected('IMPORT_NOT_AVAILABLE', 'Module not available: ' + found['import'])
     if found['export'] is None:
         raise Rejected('ENTRYPOINT_NOT_FOUND', 'Entrypoint is not defined')
+    if found.get('httpHelper'):
+        (work / 'http-helper').write_text('1')
     return found['export']
 
 
@@ -203,7 +222,9 @@ def bundle(host, work, export, deadline, allowance, environment=None):
     esbuild = str(TOOLS / 'esbuild')
     # 3. Generated wrapper + user module -> one self-contained module.
     template = (ROOT / 'wrapper.mjs').read_text()
-    console = console_module(template, environment)
+    use_http = (work / 'http-helper').exists()
+    console = console_module(template, environment) + (HTTP_HELPER if use_http else '')
+    world = host.source_world(work, use_http) if 'sourceImports' in allowance else ROOT / 'host.wit'
     generated = derive_wrapper(template, export)
     (work / 'falcone-console.mjs').write_text(console)
     (work / 'entry.mjs').write_text(generated)
@@ -212,7 +233,7 @@ def bundle(host, work, export, deadline, allowance, environment=None):
     # 4. Componentize against the fixed world; no WASI import may remain.
     tools = TOOLS / 'js-tools/node_modules'
     host.run(node_command() + [str(tools / '@bytecodealliance/jco/dist/jco.js'), 'componentize', 'bundle.mjs',
-              '--wit', str(ROOT / 'host.wit'), '--world-name', 'function', '--disable', 'all',
+              '--wit', str(world), '--world-name', 'function', '--disable', 'all',
               '--wizer-bin', str(TOOLS / 'wizer'), '-o', 'raw.wasm'], deadline, work)
     # componentize-js is asked for no WASI feature (--disable all), so the raw component normally
     # imports none. Should any WASI import remain, wasi-virt encapsulates all of it (its default,
@@ -231,6 +252,7 @@ def bundle(host, work, export, deadline, allowance, environment=None):
         raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')
     wit = host.run(['wasm-tools', 'component', 'wit', 'component.wasm'], deadline, work, capture=True)
     from component_metadata import inspect_wit
+    allowance = host.expected_imports(allowance, use_http)
     inspection = inspect_wit(wit, allowance)
     if not inspection['compatible'] or sorted(inspection['imports']) != sorted(allowance['imports']):
         raise Rejected('UNSUPPORTED_IMPORTS', 'Component imports or exports are not allowed')
@@ -260,6 +282,7 @@ def build(host, args, out, deadline):
     with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
         work = Path(directory)
         export = analyze(host, args.language, source, entrypoint, work, deadline)
+        use_http = (work / 'http-helper').exists()
         component, wrapper, imports = bundle(host, work, export, deadline, allowance, environment)
     artifact_digest = digest(component)
     build_record = dict(profile=profile['id'], language=args.language, engine=allowance['engine'],
@@ -273,7 +296,7 @@ def build(host, args, out, deadline):
                     languageProfile=dict(name='javascript', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                     interfaceVersion='0.2.0', imports=imports,
-                    budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=201),
+                    budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=221 if use_http else 201),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build',
                                     digest=digest(json.dumps(build_record, sort_keys=True,

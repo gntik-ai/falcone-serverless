@@ -205,12 +205,84 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
     (validated.imports, loaded, dir)
 }
 
+// Match builder.expected_imports: plain sources retain the owner's full world;
+// only helper sources select sourceImports plus httpHelperImports.
+fn source_case_imports(case: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    let matrix: serde_json::Value = serde_json::from_str(include_str!(
+        "../../docs/contracts/language-profile-matrix.json"
+    ))
+    .unwrap();
+    let (language, name) = match case["language"].as_str() {
+        None | Some("python") => ("python", "januaryAlphaAllowance"),
+        Some("javascript" | "typescript") => ("javascript", "javascriptBuildAllowance"),
+        other => panic!("not a source case: {other:?}"),
+    };
+    let allowance = &matrix["profiles"][language]["evidence"][name];
+    let fields = if case["httpHelper"] == true {
+        &["sourceImports", "httpHelperImports"][..]
+    } else {
+        &["imports"][..]
+    };
+    fields
+        .iter()
+        .flat_map(|field| allowance[field].as_array().unwrap())
+        .map(|value| value.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn source_case_imports_follow_owner_matrix() {
+    let matrix: serde_json::Value = serde_json::from_str(include_str!(
+        "../../docs/contracts/language-profile-matrix.json"
+    ))
+    .unwrap();
+    for language in [None, Some("python"), Some("javascript"), Some("typescript")] {
+        let (profile, name) = match language {
+            None | Some("python") => ("python", "januaryAlphaAllowance"),
+            _ => ("javascript", "javascriptBuildAllowance"),
+        };
+        let allowance = &matrix["profiles"][profile]["evidence"][name];
+        for http_helper in [false, true] {
+            let case = serde_json::json!({"language": language, "httpHelper": http_helper});
+            let expected: std::collections::BTreeSet<String> = if http_helper {
+                allowance["sourceImports"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .chain(allowance["httpHelperImports"].as_array().unwrap())
+                    .map(|value| value.as_str().unwrap().to_owned())
+                    .collect()
+            } else {
+                allowance["imports"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|value| value.as_str().unwrap().to_owned())
+                    .collect()
+            };
+            assert_eq!(source_case_imports(&case), expected);
+            assert_eq!(expected.len(), if http_helper { 3 } else { 8 });
+        }
+    }
+}
+
 fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value) {
     let context = sample_context();
     let go = case["language"] == "go";
     let dotnet = case["language"] == "dotnet";
     if !go && !dotnet {
-        assert_eq!(imports.len(), 8);
+        let source = case["language"].is_null()
+            || matches!(
+                case["language"].as_str(),
+                Some("python" | "javascript" | "typescript")
+            );
+        if source {
+            let expected = source_case_imports(case);
+            let actual: std::collections::BTreeSet<_> = imports.iter().cloned().collect();
+            assert_eq!(actual, expected);
+        } else {
+            assert_eq!(imports.len(), 8);
+        }
     }
     for import in imports {
         assert!(host::import_allowed(import, &context.grants));

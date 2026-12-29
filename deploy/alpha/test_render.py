@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Cluster-free alpha render regression checks, also run by cargo test."""
+import hashlib
 import contextlib
 import io
 import json
@@ -24,7 +25,33 @@ def parameters():
     return p
 
 
-class RenderTests(unittest.TestCase):
+class ApprovedMatrixTests(unittest.TestCase):
+    def setUp(self):
+        # The alpha deployment pin remains an operator decision. Exercise its
+        # historical approved input while the current matrix awaits a new review.
+        fixture = render.ROOT / 'docs/contracts/fixtures/language-profile-matrix/valid/revision-12.json'
+        defaults = patch.object(render.render, '__defaults__', (fixture, render.PIN))
+        defaults.start()
+        self.addCleanup(defaults.stop)
+
+
+class RenderTests(ApprovedMatrixTests):
+    def test_current_matrix_requires_a_new_operator_pin(self):
+        with self.assertRaisesRegex(ValueError, 'operator review required'):
+            render.render(parameters(), matrix_path=render.MATRIX)
+
+    def test_approved_pin_selects_matrix_version(self):
+        with tempfile.TemporaryDirectory() as directory:
+            pin_path = Path(directory) / 'pin.json'
+            pin = json.loads(render.PIN.read_text())
+            pin.update(matrix_version='13', matrix_sha256=hashlib.sha256(render.MATRIX.read_bytes()).hexdigest())
+            pin_path.write_text(json.dumps(pin))
+            render.render(parameters(), matrix_path=render.MATRIX, pin_path=pin_path)
+            pin['matrix_version'] = '11'
+            pin_path.write_text(json.dumps(pin))
+            with self.assertRaisesRegex(ValueError, 'allowance unavailable'):
+                render.render(parameters(), matrix_path=render.MATRIX, pin_path=pin_path)
+
     def test_refusals(self):
         for key, value in [('namespace', ''), ('namespace', None),
                            ('worker_image', 'registry.invalid/worker:latest'),
@@ -156,8 +183,9 @@ class RenderTests(unittest.TestCase):
                 self.assertEqual(obj['spec']['template']['metadata']['labels']['falcone.test/run'], 'unit-test')
 
 
-class InstallSafetyTests(unittest.TestCase):
+class InstallSafetyTests(ApprovedMatrixTests):
     def setUp(self):
+        super().setUp()
         self.output = contextlib.redirect_stdout(io.StringIO())
         self.output.__enter__()
         self.addCleanup(self.output.__exit__, None, None, None)

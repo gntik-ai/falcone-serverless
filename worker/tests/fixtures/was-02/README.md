@@ -23,12 +23,12 @@ embedded in the existing `compile-cache-qualification` binary. Its
 and `capability_http.rs`, then the compile/cache CPU, memory and recovery cases
 above. No image or Containerfile change is part of this task.
 
-The host links exact versioned world interfaces, with storage, HTTP, events and
-workflows selected from verified grants. External bindings receive the host's
+The host links exact versioned world interfaces, with storage, events and
+workflows selected from verified grants. HTTP is always linked; ungranted calls
+return denied. External bindings receive the host's
 verified tenant/workspace context. The HTTP transport is trusted host code: it
 must use `PinnedRequest::connect`, retain the authority only for Host/TLS SNI,
-and neither resolve again nor follow redirects. Each redirect returns to the
-host gate. No real platform bindings are supplied by this qualification.
+and neither resolve again nor follow redirects. Redirect responses return to the guest without following the location. No real platform bindings are supplied by this qualification.
 
 Argument preflight uses `WasmStr` and derived lazy records in `WasmList`, checks
 the complete 1 MiB aggregate before UTF-8 host copies, and stops at first excess.
@@ -73,17 +73,16 @@ opens repeated near-1 MiB keys from a 2 MiB guest, observes limit-exceeded and
 zero binding calls, and checks growth against the same 256 KiB bound. The prior
 implementation retained about 64 MiB for the 64-key reproduction.
 
-HTTP redirects never downgrade HTTPS to HTTP. Authorization and cookie headers
-supplied by guests stay only on the same origin (host, scheme and port), even
-when the next origin is also allow-listed. Other headers retain their values.
-Checkpoint read/write/progress, structured log redaction, redirect hop limits and
+HTTP redirects are returned and never followed. Guest headers are never forwarded
+to a redirect destination.
+Checkpoint read/write/progress, structured log redaction, unfollowed redirects and
 the pinned connection helper have explicit regression coverage. The public
 instantiation helper is qualification-only: future runtime integration must
 compile tenant sources through the supervised trusted compiler first.
 Its store limiter also caps each of at most four guest tables to 65,536 elements,
 independently of the linear-memory cap. Workflow start reserves handle capacity
 before calling the binding, so exhaustion cannot start untracked workflows.
-Mixed public/private DNS answers are denied in either order, also on redirects.
+Mixed public/private DNS answers are denied in either order.
 
 Operator qualification (not run by agents): with the runner's `KUBECONFIG` and
 an operator-built, digest-pinned `FS_TEST_WAS02_IMAGE` already set, run exactly:

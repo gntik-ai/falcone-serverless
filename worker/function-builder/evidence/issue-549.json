@@ -1,0 +1,18 @@
+{
+  "issue": 549,
+  "matrixVersion": "13",
+  "scope": "non-production",
+  "sourceBuilds": false,
+  "securityQualified": false,
+  "contractChange": "Plain Python and JavaScript/TypeScript sources retain the original host.wit world and imports. Only helper users select cancellation+logging+HTTP.",
+  "digests": {
+    "docs/contracts/language-profile-matrix.json": "sha256:76c452370ba6145f34b4349dc33e46085ee3ad080e80bbdc4d0f72c90aad6135",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:76c452370ba6145f34b4349dc33e46085ee3ad080e80bbdc4d0f72c90aad6135",
+    "docs/contracts/language-profile-matrix.schema.json": "sha256:9846df6dbc3625da194a93f08be54cbff59d7bca2535c1437416a8207e7d7e8e",
+    "worker/function-builder/builder.py": "sha256:ef3a86a035228311b49f6ded3a199fd6ae095779ebe20757cb621c91eea1aebf",
+    "worker/function-builder/js_builder.py": "sha256:e3e6fbd9da62cdcccddfdd51133d95ce1f9e3908b9f327fb7089daed6439e962",
+    "worker/function-builder/qualify.py": "sha256:f48b9a2fb9ddb2ca3abbd0d9d2106fd21e35578daa1d2f200d11e1a7ed1dc82b"
+  },
+  "qualification": "Generated WIT worlds are resolved with wit-parser in language_profile_matrix::generated_source_world_imports_are_transitively_closed; helper and plain image cases are in qualify.py. Image build and cluster qualification remain administrator steps; no new image digest is claimed.",
+  "deployment": "Administrator must approve revision 13 and update matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json before rendering."
+}

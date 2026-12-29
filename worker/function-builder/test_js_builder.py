@@ -147,6 +147,7 @@ class ComponentSizeTests(unittest.TestCase):
                 (root / 'out/component.wasm').write_bytes(b'stale')
                 (root / 'image').mkdir()
                 (root / 'image/wrapper.mjs').write_text(WRAPPER.read_text())
+                (root / 'image/host.wit').write_text((WRAPPER.parents[3] / 'wit/host.wit').read_text())
                 (root / 'image/owner-javascript.json').write_text(json.dumps(
                     {'evidence': {'javascriptBuildAllowance': {}}}))
                 args = ['builder', 'build', '--language', language, '--in', str(root / 'in'),
@@ -154,6 +155,7 @@ class ComponentSizeTests(unittest.TestCase):
                 work = tempfile.TemporaryDirectory
                 with patch.object(sys, 'argv', args), patch.object(builder, 'run', run), \
                         patch.object(js_builder, 'ROOT', root / 'image'), \
+                        patch.object(builder, 'ROOT', root / 'image'), \
                         patch.object(js_builder, 'analyze', return_value='main'), \
                         patch.object(js_builder.tempfile, 'TemporaryDirectory',
                                      lambda **_: work(dir=directory)):
@@ -269,6 +271,7 @@ class ToolchainIdentityTests(unittest.TestCase):
                 (root / 'out').mkdir()
                 (root / 'image').mkdir()
                 (root / 'image/wrapper.mjs').write_text(WRAPPER.read_text())
+                (root / 'image/host.wit').write_text((WRAPPER.parents[3] / 'wit/host.wit').read_text())
                 (root / 'image/javascript-versions.toml').write_text('')
                 (root / 'image/owner-javascript.json').write_text(json.dumps(self.matrix['profiles']['javascript']))
                 args = ['builder', 'build', '--language', language, '--in', str(root / 'in'),
@@ -277,6 +280,7 @@ class ToolchainIdentityTests(unittest.TestCase):
                 with patch.object(sys, 'argv', args), patch.object(builder, 'run', run), \
                         patch.dict(sys.modules, component_metadata=inspection), \
                         patch.object(js_builder, 'ROOT', root / 'image'), \
+                        patch.object(builder, 'ROOT', root / 'image'), \
                         patch.object(js_builder, 'analyze', return_value='main'), \
                         patch.object(js_builder.tempfile, 'TemporaryDirectory',
                                      lambda **_: work(dir=directory)):
@@ -440,6 +444,44 @@ class GeneratedModuleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory():
             result = self.invoke(b'export function main(p) { return p; }', 'not json at all')
             self.assertEqual(result['out']['ok'], '"not json at all"')
+
+
+
+class HttpHelperTests(unittest.TestCase):
+    @unittest.skipUnless(NODE, 'needs Node.js')
+    def test_error_mapping_and_results(self):
+        text = js_builder.HTTP_HELPER.split('\n', 1)[1]
+        code = "let reply; const __falcone_request = () => { if (reply instanceof Error) throw reply; return reply; };\n" + text + '''
+reply = {status: 200, headers: [{name: 'x', value: 'y'}], body: new Uint8Array([111, 107])};
+if (falcone.http('GET', 'https://allowed.test/').status !== 200) throw new Error('status');
+for (const [tag, code] of [['denied','HTTP_DENIED'], ['timeout','HTTP_TIMEOUT'],
+                         ['limit-exceeded','HTTP_LIMIT'], ['cancelled','HTTP_FAILED']]) {
+  reply = Object.assign(new Error('resolver certificate private address detail'), {payload: {tag}});
+  try { falcone.http('GET', 'https://allowed.test/'); throw new Error('accepted'); }
+  catch (error) { if (error.message !== code) throw error; }
+}
+'''
+        subprocess.run([NODE, '--input-type=module', '-e', code], check=True, capture_output=True)
+
+    @unittest.skipUnless(NODE and ACORN, 'needs the pinned Acorn from the builder image')
+    def test_only_a_reference_to_the_global_helper_adds_http(self):
+        cases = [
+            ('export function main() { const {http} = falcone; return http(); }', True),
+            ('export function main() { const f = falcone; return f.http(); }', True),
+            ('export function main() { return globalThis.falcone.http(); }', True),
+            ('export function main() { return falcone.http("GET", "https://allowed.test/"); }', True),
+            ('export function main() { return falcone["http"]("GET", "https://allowed.test/"); }', True),
+            ('// falcone.http\nexport function main() { return "falcone.http"; }', False),
+            ('export function main(falcone) { return falcone.http(); }', False),
+            ('const falcone = {http() {}}; export function main() { return falcone.http(); }', False),
+        ]
+        for source, expected in cases:
+            with self.subTest(source=source), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / 'source.mjs'
+                path.write_text(source)
+                found = json.loads(subprocess.check_output([NODE, str(js_builder.ROOT / 'check_source.mjs'),
+                                                            ACORN, str(path), 'main']))
+                self.assertEqual(found['httpHelper'], expected)
 
 
 if __name__ == '__main__':

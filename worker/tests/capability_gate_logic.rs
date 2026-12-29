@@ -3,13 +3,19 @@ use falcone_serverless_worker::host::{Grants, import_allowed};
 #[test]
 fn only_exact_world_interfaces_with_required_grants_are_linked() {
     let grants = Grants::default();
-    for name in ["storage", "http", "events", "workflows"] {
+    for name in ["storage", "events", "workflows"] {
         assert!(!import_allowed(
             &format!("falcone:host/{name}@0.2.0"),
             &grants
         ));
     }
-    for name in ["logging", "cancellation", "progress", "invocation-context"] {
+    for name in [
+        "http",
+        "logging",
+        "cancellation",
+        "progress",
+        "invocation-context",
+    ] {
         assert!(import_allowed(
             &format!("falcone:host/{name}@0.2.0"),
             &grants
@@ -51,6 +57,7 @@ fn egress_classification_covers_nat64_and_its_prefix_boundaries() {
         "fc00::1",
         "fe80::1",
         "::ffff:127.0.0.1",
+        "::ffff:8.8.8.8",
         "64:ff9b:1::",
         "64:ff9b:1:ffff:ffff:ffff:ffff:ffff",
         "64:ff9b:1::a9fe:a9fe",
@@ -66,7 +73,6 @@ fn egress_classification_covers_nat64_and_its_prefix_boundaries() {
         "8.8.8.8",
         "1.1.1.1",
         "2606:4700:4700::1111",
-        "::ffff:8.8.8.8",
         "64:ff9b::808:808",
     ] {
         assert!(public_address(address.parse().unwrap()), "{address}");

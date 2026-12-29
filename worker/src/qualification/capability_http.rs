@@ -130,6 +130,24 @@ pub fn allow_list_resolution_pinning_and_every_redirect_are_enforced() {
         1,
         "transport must not re-resolve"
     );
+    // Importing the helper without grants is valid; the call itself is denied.
+    let engine = wasmtime::Engine::default();
+    let (mut store, instance) = host::instantiate(
+        &engine,
+        include_str!("fixtures/capability-http.wat"),
+        Host::new(Context::default(), binding.clone()),
+    )
+    .unwrap();
+    let run = instance
+        .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+        .unwrap();
+    assert_eq!(run.call(&mut store, (0,)).unwrap(), (1,));
+    assert_eq!(
+        host::outcome::classify(store.data(), Ok(())),
+        host::outcome::InvocationOutcome::Success
+    );
+    assert_eq!(binding.resolved.lock().unwrap().len(), 1);
+    assert_eq!(binding.connected.lock().unwrap().len(), 1);
     // An unlisted host is denied before resolution, even though a public answer is scripted.
     let (result, binding) = invoke(1, vec![vec!["8.8.4.4"]], vec![response(None)], vec![]);
     assert_eq!(result, 1);
@@ -138,55 +156,38 @@ pub fn allow_list_resolution_pinning_and_every_redirect_are_enforced() {
         "the resolver must not be consulted for an unlisted host"
     );
     assert!(binding.connected.lock().unwrap().is_empty());
-    // Every address in an answer must be public, including on a redirect hop.
+    // Reject the whole answer even when its first address is public.
     for mixed in [vec!["8.8.8.8", "10.0.0.1"], vec!["10.0.0.1", "8.8.8.8"]] {
-        let (result, binding) = invoke(0, vec![mixed.clone()], vec![response(None)], vec![]);
+        let (result, binding) = invoke(0, vec![mixed], vec![], vec![]);
         assert_eq!(result, 1);
         assert!(binding.connected.lock().unwrap().is_empty());
+    }
+    for location in [
+        "https://unlisted.test/",
+        "http://allowed.test/",
+        "/again",
+        "https://allowed.test:444/",
+        "https://allowed.test/",
+    ] {
         let (result, binding) = invoke(
             0,
-            vec![vec!["8.8.8.8"], mixed],
-            vec![response(Some("/redirect")), response(None)],
+            vec![vec!["8.8.8.8"], vec!["127.0.0.1"]],
+            vec![response(Some(location))],
             vec![],
         );
-        assert_eq!(result, 1);
+        assert_eq!(result, 99, "the guest received the 302 response");
+        assert_eq!(*binding.resolved.lock().unwrap(), ["allowed.test"]);
         assert_eq!(binding.connected.lock().unwrap().len(), 1);
+        assert_eq!(binding.answers.lock().unwrap().len(), 1);
     }
-    // A redirect to an unlisted host is denied on the hop itself: its answer is public, so
-    // only the allow-list can stop it, and the resolver is consulted for allowed.test only.
-    let (result, binding) = invoke(
-        0,
-        vec![vec!["8.8.8.8"], vec!["8.8.4.4"]],
-        vec![response(Some("http://unlisted.test/")), response(None)],
-        vec![],
-    );
-    assert_eq!(result, 1);
-    assert_eq!(*binding.resolved.lock().unwrap(), ["allowed.test"]);
-    assert_eq!(binding.connected.lock().unwrap().len(), 1);
-    // A redirect to a listed host whose answer is loopback is denied by the address check.
-    let (result, binding) = invoke(
-        0,
-        vec![vec!["8.8.8.8"], vec!["127.0.0.1"]],
-        vec![response(Some("http://allowed.test/redirect"))],
-        vec![],
-    );
-    assert_eq!(result, 1);
-    assert_eq!(binding.connected.lock().unwrap().len(), 1);
-    let (result, binding) = invoke(
-        0,
-        vec![vec!["8.8.8.8"]; 6],
-        (0..6).map(|_| response(Some("/again"))).collect(),
-        vec![],
-    );
-    assert_eq!(result, 2, "redirect hop limit");
-    assert_eq!(binding.connected.lock().unwrap().len(), 6);
-    assert!(binding.answers.lock().unwrap().is_empty());
 }
 
 #[cfg_attr(test, test)]
 pub fn private_dns_and_nat64_answers_and_redirects_never_reach_transport() {
     let _case = crate::capability_support::serial_case();
     for address in [
+        "::ffff:8.8.8.8",
+        "::ffff:127.0.0.1",
         "127.0.0.1",
         "10.0.0.1",
         "172.16.0.1",
@@ -212,7 +213,7 @@ pub fn private_dns_and_nat64_answers_and_redirects_never_reach_transport() {
             vec![response(Some(&location))],
             vec![address],
         );
-        assert_eq!(result, 1, "redirect {address}");
+        assert_eq!(result, 99, "redirect {address} must be returned");
         assert_eq!(binding.connected.lock().unwrap().len(), 1);
     }
     let (result, binding) = invoke(
@@ -325,7 +326,7 @@ pub fn socket_rebinding_and_redirects_accept_no_forbidden_connections() {
     let run = instance
         .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
         .unwrap();
-    assert_eq!(run.call(&mut store, (0,)).unwrap(), (1,));
+    assert_eq!(run.call(&mut store, (0,)).unwrap(), (99,));
     listener.join().unwrap();
     assert_eq!(
         forbidden.accept().unwrap_err().kind(),
@@ -353,9 +354,6 @@ pub fn redirects_preserve_tls_and_scope_guest_credentials_to_the_origin() {
         }
     }
     let source = include_str!("fixtures/capability-http.wat")
-        .replace("http://allowed.test/pathGET", "https://allowed.test/pathGET")
-        .replace("(i32.const 24)", "(i32.const 25)")
-        .replace("(i32.const 1048)", "(i32.const 1049)")
         .replace("(data (i32.const 1280)", "(data (i32.const 2048) \"AuthorizationtokenCookiesessionX-Traceok\")\n    (data (i32.const 1280)")
         .replace("(call $request", r#"
           (local.set $headers (i32.const 3))
@@ -367,11 +365,11 @@ pub fn redirects_preserve_tls_and_scope_guest_credentials_to_the_origin() {
           (i32.store (i32.const 4136) (i32.const 2086)) (i32.store (i32.const 4140) (i32.const 2))
           (call $request"#);
     let engine = wasmtime::Engine::default();
-    for (location, expected, retained) in [
-        ("http://allowed.test/again", 1, 0),
-        ("https://other.test/again", 0, 1),
-        ("https://allowed.test:444/again", 0, 1),
-        ("https://allowed.test/again", 0, 3),
+    for location in [
+        "http://allowed.test/again",
+        "https://other.test/again",
+        "https://allowed.test:444/again",
+        "https://allowed.test/again",
     ] {
         let binding = Arc::new(Redirect {
             location,
@@ -389,24 +387,54 @@ pub fn redirects_preserve_tls_and_scope_guest_credentials_to_the_origin() {
         let run = instance
             .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
             .unwrap();
-        assert_eq!(
-            run.call(&mut store, (0,)).unwrap(),
-            (expected,),
-            "{location}"
-        );
+        assert_eq!(run.call(&mut store, (0,)).unwrap(), (99,), "{location}");
         let headers = binding.headers.lock().unwrap();
         assert_eq!(headers[0].len(), 3);
-        if retained == 0 {
-            assert_eq!(headers.len(), 1);
-        } else {
-            assert_eq!(headers.len(), 2);
-            assert_eq!(headers[1].len(), retained);
-            if retained == 1 {
-                assert_eq!(
-                    (&*headers[1][0].name, &*headers[1][0].value),
-                    ("X-Trace", "ok")
-                );
-            }
-        }
+        assert_eq!(headers.len(), 1, "redirects never forward credentials");
     }
+}
+
+#[cfg_attr(test, test)]
+pub fn http_call_budget_is_per_attempt() {
+    let _case = crate::capability_support::serial_case();
+    let binding = Arc::new(Script {
+        answers: Mutex::new(vec![vec!["8.8.8.8".parse().unwrap()]; 21].into()),
+        responses: Mutex::new((0..21).map(|_| response(None)).collect()),
+        resolved: Mutex::new(Vec::new()),
+        connected: Mutex::new(Vec::new()),
+        unexpected: Mutex::new(Vec::new()),
+    });
+    let context = Context {
+        grants: Grants {
+            hosts: vec!["allowed.test".into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let engine = wasmtime::Engine::default();
+    for _ in 0..2 {
+        let (mut store, instance) = host::instantiate(
+            &engine,
+            include_str!("fixtures/capability-http.wat"),
+            Host::new(context.clone(), binding.clone()),
+        )
+        .unwrap();
+        let run = instance
+            .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+            .unwrap();
+        // Refresh scripted replies for this fresh attempt.
+        *binding.answers.lock().unwrap() = vec![vec!["8.8.8.8".parse().unwrap()]; 20].into();
+        *binding.responses.lock().unwrap() = (0..20).map(|_| response(None)).collect();
+        for _ in 0..20 {
+            assert_eq!(run.call(&mut store, (0,)).unwrap(), (0,));
+        }
+        assert_eq!(run.call(&mut store, (0,)).unwrap(), (2,));
+        assert_eq!(
+            host::outcome::classify(store.data(), Ok(())),
+            host::outcome::InvocationOutcome::Success
+        );
+        assert!(binding.answers.lock().unwrap().is_empty());
+        assert!(binding.unexpected.lock().unwrap().is_empty());
+    }
+    assert_eq!(binding.connected.lock().unwrap().len(), 40);
 }

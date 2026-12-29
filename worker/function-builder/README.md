@@ -47,11 +47,12 @@ Explicit low-level I/O is unsupported. Exceptions during a call become WIT
 `handler-error.failed` with the exception type and message, truncated to 2048
 UTF-8 bytes. Import-time exceptions fail the build.
 
-The approved sequence is bindings for `worker/wit/host.wit`'s `function` world,
+The approved sequence is bindings for the source-specific `function` world derived
+from `worker/wit/host.wit`,
 componentization with `--stub-wasi`, then the unchanged `sample.wac` composition
 that hides the extra initialization export. The shared `component_metadata.py`
 checker is the same checker used by `check_sample.py`; the builder additionally
-requires the complete owner import list, with no duplicates or missing imports.
+requires the source-specific owner import list, with no duplicates or missing imports.
 Only the owner handler export is allowed.
 
 Success writes `component.wasm` (at most 18 MiB, the deployment validator's
@@ -165,7 +166,7 @@ encapsulation of every WASI interface is its default, and it refuses (`no matchi
 imports`) a component that imports no WASI. With `--disable all` the raw component imports
 none, so the builder runs `wasi-virt` (default encapsulation, no `--allow-*`) only if the
 raw component still declares a `wasi:` import. The result is checked in both cases exactly
-as for Python: `component_metadata.inspect_wit` and an exact comparison with the eight
+as for Python: `component_metadata.inspect_wit` and an exact comparison with the source-specific
 `falcone:host/*@0.2.0` imports of the allowance and the single handler export.
 
 The tools are pinned in `worker/qualification/javascript/versions.toml` (jco 1.41.0,
@@ -639,3 +640,60 @@ The GitHub **Beta function builder** check must prove the complete pinned image 
 local-only NativeAOT restore, real component imports and memory count, and all engine cases.
 The sandbox's closed Microsoft experimental feed prevents those image/runtime measurements
 locally; the local Roslyn and stand-in tests do not establish them.
+
+### Granted HTTPS calls (RC 1, issue #549)
+
+Python sources may `import falcone` and call
+`falcone.http(method, url, headers=None, body=None)`. JavaScript and TypeScript
+sources use `falcone.http(method, url, {headers, body})`; awaiting the result is
+also supported. Headers may be a mapping/object or a list of name/value pairs.
+Bodies may be UTF-8 strings or bytes (`Uint8Array` in JavaScript). The returned
+record has `status`, `headers` (name/value pairs, retaining duplicates), and
+`body` (bytes). Only sources that reference the helper receive its wrapper and HTTP-specific world.
+Plain Python and JavaScript/TypeScript sources retain the existing host.wit world,
+imports and build behavior, including the existing HTTP import. Only helper users
+select the HTTP-specific world: its exact imports are `sourceImports` plus
+`httpHelperImports` (cancellation, logging and HTTP). An import alone grants no
+network access. The manifest host-call budget remains 201 for plain sources and
+rises to 221 only for helper users. Other language worlds stay unchanged.
+
+The worker permits HTTPS on port 443 to an exactly granted DNS host only. All
+DNS answers must be public, the connection is pinned to a checked answer, and
+the pod's native CA roots verify the certificate and host name. There is no
+private-address exception. Native root discovery honours `SSL_CERT_FILE` and
+`SSL_CERT_DIR`; these are trusted deployment settings and can replace the roots. Redirect responses are returned;
+they are never followed. `Host`, `Connection`, `Content-Length`,
+`Transfer-Encoding`, and every `Proxy-*` header are reserved.
+
+Each attempt permits 20 calls, with aggregate 1 MiB request and response ceilings.
+Each call ends within 10 seconds or the remaining attempt deadline, and attempt
+cancellation closes its connection. Failures contain only `HTTP_DENIED`,
+`HTTP_TIMEOUT`, `HTTP_LIMIT`, or `HTTP_FAILED`; cancellation and failed exchanges
+use the existing aborted (`cancelled`) WIT result and become `HTTP_FAILED` in
+these helpers. Exceeding the 1 MiB request or response ceiling fails the entire
+attempt as `buffer_limit_exceeded`, even if the Function catches `HTTP_LIMIT`.
+Catching `HTTP_LIMIT` from the 21st call can leave the attempt successful.
+An HTTP operation that may have sent application bytes and is unacknowledged preserves the worker's uncertain
+outcome, even if source code catches its error. HTTP records contain method,
+host, status (zero for a failed exchange), and duration in milliseconds; the
+worker adds no URL path, query, headers, or body to those records.
+These transport records cover calls that reached the binding after the destination
+gate and DNS checks. Gate refusals, DNS failures and exhausted call budgets do not
+produce a transport record. A detached timed-out binding may finish its record
+after the attempt log has been collected. Denial audit events remain in #152.
+
+Production dependency: `rustls-native-certs = "=0.8.5"`, administrator-approved
+for #549 and already present in Cargo.lock. Native roots are loaded once; an
+empty root store fails closed. The worker image supplies Debian's CA bundle.
+
+Deployment draft for the administrator: after #551 and before the runtime
+secrets change, build the worker and builder from this commit, record both
+immutable image digests, and run their qualification checks. Before rendering,
+the administrator must update `deploy/alpha/allowance-pin.json` to the approved
+revision 13 matrix digest and set its `matrix_version` to `13`. Until the pin is updated the default renderer
+intentionally refuses this matrix. Deploy to
+falcone-staging only after the separate Falcone and falcone-charts changes and
+administrator approval. Verify one granted and one ungranted host from a
+Function. Roll back using the previous two image digests; a contract rollback
+requires a higher matrix revision. This change does not start or queue a build,
+publication, or deployment, and does not provide new image digests.

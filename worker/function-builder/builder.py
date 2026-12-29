@@ -139,7 +139,7 @@ def validate_source(source, entrypoint):
             if node.level:
                 modules = ['relative']
         for module in modules:
-            if module.split('.')[0] not in sys.stdlib_module_names:
+            if module.split('.')[0] not in sys.stdlib_module_names and module != 'falcone':
                 raise Rejected('IMPORT_NOT_AVAILABLE', 'Module not available: ' + module[:160])
     return is_class
 
@@ -162,10 +162,65 @@ def settings(request):
     return environment, dict(names=sorted(environment), digest=digest(encoded))
 
 
-def wrapper(entrypoint, is_class, environment=None, use_logging=True):
+def uses_http(source):
+    tree = ast.parse(source)
+    return any((isinstance(node, ast.Import) and any(alias.name == 'falcone' for alias in node.names))
+               or (isinstance(node, ast.ImportFrom) and node.module == 'falcone')
+               for node in ast.walk(tree))
+
+
+HTTP_HELPER = """
+from wit_world.imports import http as _http
+import types as _types
+_falcone = _types.ModuleType('falcone')
+def _falcone_http(method, url, headers=None, body=None):
+    try:
+        pairs = headers.items() if isinstance(headers, dict) else (headers or [])
+        pairs = [_http.Header(name, value) for name, value in pairs]
+        payload = body.encode('utf-8') if isinstance(body, str) else bytes(body or b'')
+        result = _http.request(url, method, pairs, payload)
+        return {'status': result.status, 'headers': [(h.name, h.value) for h in result.headers],
+                'body': bytes(result.body)}
+    except Err as error:
+        value = error.value
+        tag = (value if isinstance(value, str) else getattr(value, 'name', type(value).__name__))
+        tag = tag.removeprefix('HostError_').lower().replace('_', '-')
+        code = {'denied': 'HTTP_DENIED', 'timeout': 'HTTP_TIMEOUT',
+                'limitexceeded': 'HTTP_LIMIT', 'limit-exceeded': 'HTTP_LIMIT'}.get(tag, 'HTTP_FAILED')
+        raise RuntimeError(code) from None
+    except Exception:
+        raise RuntimeError('HTTP_FAILED') from None
+_falcone.http = _falcone_http
+sys.modules['falcone'] = _falcone
+"""
+
+
+def source_world(work, use_http):
+    if not use_http:
+        return ROOT / 'host.wit'
+    interfaces = {'logging', 'http'}
+    text = (ROOT / 'host.wit').read_text()
+    text = re.sub(r'^    import ([a-z-]+);\n',
+                  lambda match: match[0] if match[1] in interfaces else '', text, flags=re.M)
+    path = work / 'source-host.wit'
+    path.write_text(text)
+    return path
+
+
+def expected_imports(allowance, use_http):
+    imports = list(allowance['imports'])
+    if use_http:
+        imports = allowance['sourceImports'] + allowance['httpHelperImports']
+    return dict(allowance, imports=imports)
+
+
+def wrapper(entrypoint, is_class, environment=None, use_logging=True, use_http=False):
     values = dict(ENTRYPOINT=entrypoint, IS_CLASS=is_class, ENVIRONMENT=environment or {}, USE_LOGGING=use_logging)
-    return re.sub(r'\b(?:ENTRYPOINT|IS_CLASS|ENVIRONMENT|USE_LOGGING)\b',
+    generated = re.sub(r'\b(?:ENTRYPOINT|IS_CLASS|ENVIRONMENT|USE_LOGGING)\b',
                   lambda match: repr(values[match[0]]), (ROOT / 'wrapper.py.in').read_text())
+    if use_http:
+        generated = generated.replace('import source\n', HTTP_HELPER + '\nimport source\n')
+    return generated
 
 
 def build(args):
@@ -219,12 +274,14 @@ def build_python(args, out, deadline):
         (isinstance(node, ast.Import) and any(alias.name.split('.')[0] == 'logging' for alias in node.names))
         or (isinstance(node, ast.ImportFrom) and (node.module or '').split('.')[0] == 'logging')
         for node in ast.walk(ast.parse(source)))
-    generated = wrapper(entrypoint, is_class, environment, use_logging)
+    use_http = uses_http(source)
+    generated = wrapper(entrypoint, is_class, environment, use_logging, use_http)
     with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
         work = Path(directory)
+        world = source_world(work, use_http)
         app = work / 'app'
         app.mkdir()
-        run(['componentize-py', '-d', str(ROOT / 'host.wit'), '-w', 'function',
+        run(['componentize-py', '-d', str(world), '-w', 'function',
              'bindings', str(app)], deadline, work)
         (app / 'source.py').write_bytes(source)
         (app / 'sample_app.py').write_text(generated)
@@ -234,7 +291,7 @@ def build_python(args, out, deadline):
             path.chmod(0o555 if path.is_dir() else 0o444)
         app.chmod(0o555)
         try:
-            run(['componentize-py', '-d', str(ROOT / 'host.wit'), '-w', 'function',
+            run(['componentize-py', '-d', str(world), '-w', 'function',
                  'componentize', '--stub-wasi', '-p', str(app), 'sample_app',
                  '-o', 'inner.wasm'], deadline, work)
             run(['wac', 'compose', str(ROOT / 'sample.wac'), '--dep',
@@ -249,7 +306,7 @@ def build_python(args, out, deadline):
                       deadline, work, capture=True)
             from component_metadata import inspect_wit
             profile = json.loads((ROOT / 'owner.json').read_text())
-            allowance = profile['evidence']['januaryAlphaAllowance']
+            allowance = expected_imports(profile['evidence']['januaryAlphaAllowance'], use_http)
             inspection = inspect_wit(wit, allowance)
             if (not inspection['compatible'] or sorted(inspection['imports'])
                     != sorted(allowance['imports'])):
@@ -268,7 +325,7 @@ def build_python(args, out, deadline):
                             engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                             interfaceVersion='0.2.0', imports=inspection['imports'],
                             budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024,
-                                         timeoutMs=30_000, maxHostCalls=201),
+                                         timeoutMs=30_000, maxHostCalls=221 if use_http else 201),
                             grants=[], effectiveConfiguration={},
                             provenance=dict(ref='urn:falcone:build-result:build',
                                             digest=digest(json.dumps(build_record, sort_keys=True,

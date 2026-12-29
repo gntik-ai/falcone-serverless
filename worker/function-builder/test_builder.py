@@ -148,6 +148,7 @@ class BuilderTests(unittest.TestCase):
             profile = json.loads((repository / 'docs/contracts/language-profile-matrix.json').read_text())['profiles']['python']
             (root / 'owner.json').write_text(json.dumps(profile))
             shutil.copyfile(builder.ROOT / 'wrapper.py.in', root / 'wrapper.py.in')
+            shutil.copyfile(repository / 'worker/wit/host.wit', root / 'host.wit')
             source = b'def main(p): return p'
             (root / 'source.py').write_bytes(source)
             (root / 'request.json').write_text(json.dumps(dict(version=1, language='python', sourceDigest=builder.digest(source))))
@@ -426,5 +427,63 @@ class ClusterHarnessTests(unittest.TestCase):
         self.assertFalse(any(call[0] == 'delete' for call in calls))
 
 
-if __name__ == "__main__":
+
+class HttpHelperTests(unittest.TestCase):
+    def test_only_helper_sources_select_the_http_specific_world(self):
+        for source in [b'import falcone\ndef main(p): return p',
+                       b'from falcone import *\ndef main(p): return http',
+                       b'import falcone\ndef main(p): f = falcone; return f.http(p)',
+                       b'import falcone\ndef main(p): return getattr(falcone, "http")',
+                       b'from falcone import nope\ndef main(p): return p',
+                       b'import falcone\ndef main(p): return falcone.http("GET", "https://allowed.test/")',
+                       b'import falcone as f\ndef main(p): return f.http("GET", p)',
+                       b'from falcone import http as fetch\ndef main(p): return fetch("GET", p)']:
+            builder.validate_source(source, 'main')
+            self.assertTrue(builder.uses_http(source))
+        for source in [b'def main(p): return "falcone.http"', b'# falcone.http\ndef main(p): return p']:
+            self.assertFalse(builder.uses_http(source))
+        allowance = {'imports': ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0', 'falcone:host/http@0.2.0', 'falcone:host/storage@0.2.0'],
+                     'sourceImports': ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0'],
+                     'httpHelperImports': ['falcone:host/http@0.2.0']}
+        self.assertEqual(builder.expected_imports(allowance, False)['imports'], allowance['imports'])
+        self.assertEqual(builder.expected_imports(allowance, True)['imports'], allowance['sourceImports'] + allowance['httpHelperImports'])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'host.wit').write_text((Path(__file__).resolve().parents[1] / 'wit/host.wit').read_text())
+            with patch.object(builder, 'ROOT', root):
+                plain = builder.source_world(root, False).read_text()
+                http = builder.source_world(root, True).read_text()
+            self.assertIn('    import logging;', plain)
+            self.assertEqual(plain, (root / 'host.wit').read_text())
+            self.assertIn('    import http;', http)
+            for name in ['storage', 'events', 'workflows', 'invocation-context', 'cancellation', 'progress']:
+                self.assertNotIn('    import ' + name + ';', http)
+        self.assertNotIn('from wit_world.imports import http', builder.wrapper('main', False))
+        self.assertIn('from wit_world.imports import http', builder.wrapper('main', False, use_http=True))
+
+    def test_http_result_and_errors_are_sanitized(self):
+        import types
+        class Err(Exception):
+            def __init__(self, value):
+                self.value = value
+        http = types.SimpleNamespace(Header=lambda name, value: (name, value))
+        imported = types.ModuleType('wit_world.imports')
+        imported.http = http
+        modules = {'wit_world': types.ModuleType('wit_world'), 'wit_world.imports': imported}
+        namespace = {'Err': Err, 'sys': types.SimpleNamespace(modules={})}
+        with patch.dict(sys.modules, modules):
+            exec(builder.HTTP_HELPER, namespace)
+        http.request = lambda *args: types.SimpleNamespace(status=200, headers=[types.SimpleNamespace(name='x', value='y')], body=b'ok')
+        self.assertEqual(namespace['_falcone_http']('GET', 'https://allowed.test/'),
+                         {'status': 200, 'headers': [('x', 'y')], 'body': b'ok'})
+        for tag, code in [('denied', 'HTTP_DENIED'), ('timeout', 'HTTP_TIMEOUT'),
+                          ('limit-exceeded', 'HTTP_LIMIT'), ('cancelled', 'HTTP_FAILED')]:
+            def fail(*args):
+                raise Err(tag)
+            http.request = fail
+            with self.assertRaisesRegex(RuntimeError, '^' + code + '$'):
+                namespace['_falcone_http']('GET', 'https://allowed.test/')
+
+
+if __name__ == '__main__':
     unittest.main()

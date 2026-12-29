@@ -2,6 +2,7 @@
 //! guest data never supplies a tenant, workspace, binding or grant.
 
 mod execute;
+pub mod https;
 pub mod net;
 pub mod outcome;
 pub use execute::{ExecuteError, Execution, Prepared, execute};
@@ -167,7 +168,7 @@ impl Grants {
 pub fn import_allowed(import: &str, grants: &Grants) -> bool {
     match import {
         "falcone:host/storage@0.2.0" => !grants.prefixes.is_empty(),
-        "falcone:host/http@0.2.0" => !grants.hosts.is_empty(),
+        "falcone:host/http@0.2.0" => true,
         "falcone:host/events@0.2.0" => !grants.topics.is_empty(),
         "falcone:host/workflows@0.2.0" => !grants.targets.is_empty(),
         // Keep runtime admission aligned with the raw-component gate. Scoped Falcone
