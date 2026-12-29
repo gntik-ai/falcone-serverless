@@ -5,6 +5,7 @@
 //! capability host reaches the platform through [`Bindings`], which a [`Platform`] builds per
 //! execution and which alone retains the credential.
 
+use crate::host::secrets::wipe;
 use crate::host::{Bindings, Context, HostError, Level, Operation, Reply};
 use std::fmt;
 use std::sync::{Arc, Mutex};
@@ -351,14 +352,26 @@ impl Bindings for Capturing {
                 message,
                 fields,
             } => {
-                let mut line = format!("{} {message}", level(severity));
-                for field in &fields {
-                    line.push_str(&format!(" {}={}", field.name, field.value));
+                // The guest's text in one buffer of its full size; it and its parts are
+                // overwritten once the record holds it.
+                let length = fields.iter().fold(message.len(), |length, field| {
+                    length + field.name.len() + field.value.len() + 2
+                });
+                let mut text = String::with_capacity(length);
+                text.push_str(&message);
+                wipe(message);
+                for field in fields {
+                    for part in [" ", &field.name, "=", &field.value] {
+                        text.push_str(part);
+                    }
+                    wipe(field.name);
+                    wipe(field.value);
                 }
                 self.logs
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .push(&line);
+                    .push_guest(&format!("{} ", level(severity)), &text);
+                wipe(text);
                 Ok(Reply::Empty)
             }
             // The invocation's whole stdout joins the same record, redacted before it is
@@ -370,6 +383,7 @@ impl Bindings for Capturing {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push_stdout(&text);
+                wipe(text);
                 if kept {
                     Ok(Reply::Empty)
                 } else {

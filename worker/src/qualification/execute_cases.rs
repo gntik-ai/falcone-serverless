@@ -173,7 +173,7 @@ pub fn configured_output_limit() {
                         "handler_failed"
                     }
                 );
-                assert_eq!(error.message.unwrap().len(), limit);
+                assert_eq!(error.message.as_ref().unwrap().len(), limit);
             }
             let over = execute(&compiler, adversarial(), host(), &params(mode, limit + 1));
             let error = over.result.unwrap_err();

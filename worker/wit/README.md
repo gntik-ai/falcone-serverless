@@ -10,8 +10,16 @@ a ceiling is compatible; lowering one breaks guests.
 World `function` imports exactly `storage`, `http`, `events`, `workflows`,
 `logging`, `cancellation`, `progress` and `invocation-context`. Linking is
 deny-by-default: only these versioned Falcone interfaces are permitted. This
-package grants no WASI filesystem, sockets, generic HTTP, environment or secret
+package grants no WASI filesystem, sockets, generic HTTP or environment
 interface. WAS-03 profiles must use these Falcone imports only.
+
+One further interface, `secrets` (`secrets.wit`), is outside world `function`: a
+source build adds its import only for a source that uses the secret helper. Its
+single operation `get(name)` answers for the secrets the verified revision names
+for the attempt, whose values the host fetched before the guest started, and is
+otherwise `denied`. It can neither list nor write secrets.
+A value that, with four bytes of overhead, exceeds the host-to-guest byte limit is
+`limit-exceeded`.
 
 ## Per-call ceilings
 

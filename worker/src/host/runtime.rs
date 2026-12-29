@@ -3,7 +3,9 @@
 //! memory. UTF-16 and Latin-1 decoding allocates inside Wasmtime; that allocation
 //! is bounded by the guest linear memory capped by the store limiter. UTF-8
 //! validation still takes CPU proportional to the guest range. No raw ABI lifting.
+use super::secrets::SecretValues;
 use super::{Bindings, Context, HostError, Level, Operation, Pair, Reply, import_allowed};
+use crate::host::secrets::Scrubbed;
 use std::collections::BTreeMap;
 use std::sync::{
     Arc, Condvar, Mutex, OnceLock, Weak,
@@ -318,6 +320,8 @@ fn preflight(
 
 pub struct Host {
     pub context: Context,
+    /// The values `falcone:host/secrets` answers from; empty denies every name.
+    secrets: SecretValues,
     pub bindings: Arc<dyn Bindings>,
     limits: StoreLimits,
     contract: Limits,
@@ -363,15 +367,16 @@ impl Host {
     /// it into lines. Returns false when the record did not keep all of it; nothing is
     /// retried.
     pub fn flush_stdout(&self) -> bool {
-        let bytes = std::mem::take(
+        let bytes = Scrubbed(std::mem::take(
             &mut *self
                 .stdout
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
-        );
+        ));
         if bytes.is_empty() {
             return true;
         }
+        // The record overwrites the text it is given.
         let text = String::from_utf8_lossy(&bytes).into_owned();
         self.call(Operation::Stdout { text })
             .and_then(empty)
@@ -385,6 +390,7 @@ impl Host {
     pub fn with_limits(context: Context, bindings: Arc<dyn Bindings>, contract: Limits) -> Self {
         Self {
             context,
+            secrets: SecretValues::default(),
             bindings,
             limits: StoreLimitsBuilder::new()
                 .memory_size(contract.value(Field::GuestMemoryBytes) as usize)
@@ -416,6 +422,11 @@ impl Host {
             stdout_truncated: false,
             stdout: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The secret values of this attempt, fetched before the guest starts.
+    pub fn set_secrets(&mut self, secrets: SecretValues) {
+        self.secrets = secrets;
     }
 
     /// Pins the absolute deadline of this execution. Instantiation, the store's epoch
@@ -792,12 +803,16 @@ fn link_stdout(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
                 let accepted = length
                     .min(host.input_limit())
                     .min(WASI_BYTES - host.stdout_bytes);
-                let kept = slice[..accepted].to_vec();
+                let kept = Scrubbed(slice[..accepted].to_vec());
                 let host = store.data_mut();
-                host.stdout
+                // Grows without leaving a copy of earlier output behind.
+                let stdout = host
+                    .stdout
                     .get_mut()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .extend_from_slice(&kept);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let mut buffer = Scrubbed(std::mem::take(stdout));
+                buffer.append(&kept);
+                *stdout = std::mem::take(&mut buffer.0);
                 host.stdout_bytes += accepted;
                 host.stdout_truncated |= accepted < length;
                 Ok((Ok::<(), StreamError>(()),))
@@ -990,6 +1005,25 @@ pub(super) fn instantiate_in_store(
             let result: Result<(), HostError> = (|| {
                 let key = store.data().key(handle.rep(), true)?;
                 empty(store.data().call(Operation::ProgressCheckpoint { key })?)
+            })();
+            store.data().record(&result);
+            Ok((result,))
+        },
+    )?;
+    // Always linked: a name the attempt was not given is denied.
+    linker.instance("falcone:host/secrets@0.2.0")?.func_wrap(
+        "get",
+        |mut store: StoreContextMut<'_, Host>, (name,): (WasmStr,)| {
+            store.data().enter()?;
+            let result: Result<Arc<String>, HostError> = (|| {
+                preflight(&mut store, &[&name], &[], None, 0)?;
+                let name = name.to_str(&store).map_err(|_| HostError::Denied)?;
+                let value = store.data().secrets.get(&name).ok_or(HostError::Denied)?;
+                // Checked before lowering copies the value into guest memory.
+                let mut bytes = Bytes::new(store.data().output_limit());
+                bytes.add(4)?;
+                bytes.add(value.len())?;
+                Ok(value)
             })();
             store.data().record(&result);
             Ok((result,))

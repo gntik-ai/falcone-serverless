@@ -97,7 +97,11 @@ const FALLIBLE: &[&str] = &[
     "workflows",
     "logging",
     "progress",
+    "secrets",
 ];
+// The one secret interface: a source build may add it to the world, and it only reads.
+const SECRETS: &str = "secrets";
+const SECRETS_GET: &str = "(name: string) -> result<string, host-error>";
 const LIMITS: &[(&str, u64)] = &[
     ("max-guest-to-host-bytes", 1_048_576),
     ("max-host-to-guest-bytes", 1_048_576),
@@ -204,13 +208,10 @@ fn check(resolve: &Resolve, package: PackageId) -> Vec<String> {
         };
         let interface = &resolve.interfaces[*id];
         let name = interface.name.as_deref().unwrap_or("<inline>");
-        if name.contains("secret") {
-            violations.push(format!("secret interface: {name}"));
-        }
         if interface.package != Some(package) {
             violations.push(format!("non-falcone:host import: {name}"));
         }
-        if !INTERFACES.contains(&name) || !imports.insert(name) {
+        if !(INTERFACES.contains(&name) || name == SECRETS) || !imports.insert(name) {
             violations.push(format!("unexpected interface: {name}"));
         }
     }
@@ -256,6 +257,34 @@ fn check(resolve: &Resolve, package: PackageId) -> Vec<String> {
     }
     for (name, id) in &package_data.interfaces {
         let interface = &resolve.interfaces[*id];
+        if name.contains("secret") && name != SECRETS {
+            violations.push(format!("secret interface: {name}"));
+        }
+        if name == SECRETS {
+            if interface.functions.keys().ne(["get"]) {
+                violations.push("secrets must offer only get".into());
+            }
+            if interface.types.keys().ne(["host-error"]) {
+                violations.push("secrets must declare no type of its own".into());
+            }
+            if let Some(function) = interface.functions.get("get") {
+                let params = function
+                    .params
+                    .iter()
+                    .map(|param| format!("{}: {}", param.name, render_type(resolve, param.ty)))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let actual = format!(
+                    "({params}) -> {}",
+                    render_optional_type(resolve, function.result)
+                );
+                if actual != SECRETS_GET {
+                    violations.push(format!(
+                        "secrets.get: wrong signature, expected {SECRETS_GET}, got {actual}"
+                    ));
+                }
+            }
+        }
         for (owner, resource) in RESOURCES {
             if owner == name
                 && !interface
@@ -496,6 +525,63 @@ fn package_version_is_required() {
     rejects(
         &fixture().replace("@0.2.0", "@0.1.0"),
         "package must be falcone:host@0.2.0",
+    );
+}
+
+const SECRETS_FIXTURE: &str = "interface secrets {
+    use cancellation.{host-error};
+    get: func(name: string) -> result<string, host-error>;
+}
+";
+
+#[test]
+fn the_secrets_import_is_optional_and_only_reads() {
+    let base = fixture();
+    let with_secrets = format!("{base}{FIXTURE_DOCS}{SECRETS_FIXTURE}")
+        .replace("world function {", "world function { import secrets;");
+    let (resolve, package) = resolve_fixture(&with_secrets);
+    assert_eq!(check(&resolve, package), Vec::<String>::new());
+    for (before, after, expected) in [
+        (
+            "get: func(name: string) -> result<string, host-error>;",
+            "get: func(name: string) -> result<string, host-error>; put: func(name: string, value: string);",
+            "secrets must offer only get",
+        ),
+        (
+            "get: func(name: string) -> result<string, host-error>;",
+            "list-names: func() -> list<string>;",
+            "secrets must offer only get",
+        ),
+        (
+            "get: func(name: string) -> result<string, host-error>;",
+            "get: func(workspace: string, name: string) -> result<string, host-error>;",
+            "secrets.get: wrong signature",
+        ),
+        (
+            "get: func(name: string) -> result<string, host-error>;",
+            "get: func(name: string) -> string;",
+            "secrets.get: must return result with shared host-error",
+        ),
+    ] {
+        let source = with_secrets.replace(before, after);
+        assert_ne!(source, with_secrets);
+        rejects(&source, expected);
+    }
+}
+
+#[test]
+fn canonical_package_declares_the_secrets_interface_outside_the_world() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("wit");
+    let mut resolve = Resolve::default();
+    let (package, _) = resolve.push_dir(&root).expect("resolve worker/wit");
+    let package = &resolve.packages[package];
+    let secrets = package.interfaces[SECRETS];
+    let world = &resolve.worlds[package.worlds["function"]];
+    assert!(
+        !world
+            .imports
+            .values()
+            .any(|item| { matches!(item, WorldItem::Interface { id, .. } if *id == secrets) })
     );
 }
 

@@ -176,8 +176,8 @@ fn interfaces_ok(list: &[String], wit: &BTreeSet<String>) -> Result<(), String> 
 fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
-    // Revisions 9–13 add build allowances and source HTTP; qualification still describes revision 8.
-    assert_eq!(matrix["matrixVersion"], "13");
+    // Revisions 9–15 add build allowances, source HTTP and source secrets; qualification still describes revision 8.
+    assert_eq!(matrix["matrixVersion"], "15");
     assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("8"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),
@@ -218,10 +218,18 @@ fn manifest_and_both_matrix_copies_agree_with_the_wit() {
         .map(|entry| entry.as_str().unwrap().to_owned())
         .collect();
     let wit = wit_interfaces();
-    interfaces_ok(&allowed, &wit).unwrap();
-    assert_eq!(allowed, strings(&manifest["wit"]["interfaces"]));
+    // The qualification manifest predates the secrets interface, which only a source
+    // using the helper imports and the function world does not list.
+    let function_world: Vec<String> = allowed
+        .iter()
+        .filter(|entry| *entry != "falcone:host/secrets@0.2.0")
+        .cloned()
+        .collect();
+    assert_eq!(function_world.len() + 1, allowed.len());
+    interfaces_ok(&function_world, &wit).unwrap();
+    assert_eq!(function_world, strings(&manifest["wit"]["interfaces"]));
     assert_eq!(
-        allowed.iter().cloned().collect::<BTreeSet<_>>(),
+        function_world.iter().cloned().collect::<BTreeSet<_>>(),
         wit,
         "every function-world import of host.wit, and nothing else"
     );

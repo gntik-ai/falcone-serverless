@@ -9,6 +9,7 @@
 !worker/qualification/python/requirements.lock
 !worker/wit/
 !worker/wit/host.wit
+!worker/wit/secrets.wit
 !docs/
 !docs/contracts/
 !docs/contracts/language-profile-matrix.json

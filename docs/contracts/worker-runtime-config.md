@@ -205,6 +205,22 @@ in [mandatory dispatcher verification](worker-execution-api/dispatcher-identity.
 There is no authentication disable switch. The service-identity-v2 commit and hash
 are pinned in [worker-execution-api](worker-execution-api/execution-api-v1.md).
 
+## Workspace secrets
+
+Versions 2 and 3 additionally accept the optional string `secrets_endpoint`: the full URL the
+worker posts to for the [workspace secrets](worker-execution-api/execution-api-v1.md#workspace-secrets)
+of an execution. It is one cluster-internal `http` or `https` URL without user information,
+query or fragment; `https` is verified against the system's roots. Version 1 refuses the key.
+The [egress] allow list does not apply to it and it grants guests no destination. Without it an
+execution that names secrets ends `SECRET_UNAVAILABLE` and every other execution is unchanged.
+The signed execution credential travels to this address, so `http` is accepted only for a
+`*.svc` or `*.svc.cluster.local` host; anything else needs `https`, and the worker refuses to
+start otherwise. With the key set it makes its process not dumpable and sets its core file limit
+to zero before it serves, or does not start. The pod's network policy must let the worker reach
+that address.
+
+For example: `secrets_endpoint = "http://falcone.example.svc.cluster.local:8080/internal/host-secrets"`.
+
 ## Interactive admission and probes (#513)
 
 Version 2 and 3 additionally accept optional `interactive_profiles` (array of

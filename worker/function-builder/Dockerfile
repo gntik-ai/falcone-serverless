@@ -64,13 +64,13 @@ RUN python /opt/function-builder/install_java_tools.py /opt/function-builder/jav
 COPY worker/src/adapters/javascript/wrapper.mjs /opt/function-builder/wrapper.mjs
 COPY worker/function-builder/builder.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs worker/function-builder/wrapper.py.in /opt/function-builder/
 COPY worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac worker/qualification/python/requirements.lock /opt/function-builder/
-COPY worker/wit/host.wit /opt/function-builder/host.wit
+COPY worker/wit/host.wit worker/wit/secrets.wit /opt/function-builder/
 COPY docs/contracts/language-profile-matrix.json /opt/function-builder/matrix.json
 # The owner record's toolchain identity must describe exactly this image's pins, base and recipe.
 COPY worker/function-builder/Dockerfile worker/function-builder/install_tools.py worker/function-builder/install_js_tools.py worker/function-builder/toolchain.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs /tmp/recipe/worker/function-builder/
 COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/recipe/worker/function-builder/js-tools/
 COPY worker/src/adapters/javascript/wrapper.mjs /tmp/recipe/worker/src/adapters/javascript/
-COPY worker/wit/host.wit /tmp/recipe/worker/wit/
+COPY worker/wit/host.wit worker/wit/secrets.wit /tmp/recipe/worker/wit/
 RUN python -I -B /tmp/recipe/worker/function-builder/toolchain.py /opt/function-builder/matrix.json /opt/function-builder/javascript-versions.toml /tmp/recipe \
     && rm -rf /tmp/recipe
 # Go's recipe includes its source checker, wrapper, stubs and metadata gate.

@@ -214,6 +214,13 @@ class BuilderTests(unittest.TestCase):
                     os, 'getpid', side_effect=AssertionError('guest process metadata unavailable')):
                 namespace['Handler']().handle(b'{}')
             self.assertEqual(records, ['hello', 'WARNING:root:warning', 'partial'])
+            # One record per line: the worker's redaction test reads the same file.
+            printed = json.loads((Path(__file__).resolve().parents[1]
+                                  / 'tests/fixtures/multiline-secret-print.json').read_text())
+            records.clear()
+            namespace['_call'] = lambda _: print(printed['value'])
+            namespace['Handler']().handle(b'{}')
+            self.assertEqual(records, printed['records'])
             records.clear()
             namespace['_call'] = lambda _: print('é' * 10000)
             namespace['Handler']().handle(b'{}')
@@ -483,6 +490,74 @@ class HttpHelperTests(unittest.TestCase):
             http.request = fail
             with self.assertRaisesRegex(RuntimeError, '^' + code + '$'):
                 namespace['_falcone_http']('GET', 'https://allowed.test/')
+
+
+class SecretHelperTests(unittest.TestCase):
+    def test_each_helper_is_selected_only_by_its_use(self):
+        for source, expected in [
+                (b'import falcone\ndef main(p): return falcone.secret("A")', (False, True)),
+                (b'import falcone as f\ndef main(p): return f.secret("A")', (False, True)),
+                (b'from falcone import secret\ndef main(p): return secret("A")', (False, True)),
+                (b'import falcone\ndef main(p): return falcone.http("GET", falcone.secret("A"))', (True, True)),
+                (b'import falcone\ndef main(p): return getattr(falcone, "secret")("A")', (True, True)),
+                (b'from falcone import *\ndef main(p): return secret("A")', (True, False)),
+                (b'import falcone\ndef main(p): return falcone.http("GET", p)', (True, False)),
+                (b'def main(secret): return "falcone.secret"', (False, False))]:
+            with self.subTest(source=source):
+                builder.validate_source(source, 'main')
+                self.assertEqual(builder.falcone_helpers(source), expected)
+
+    def test_world_imports_and_host_call_budget_follow_the_helpers(self):
+        allowance = {'imports': ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0',
+                                 'falcone:host/http@0.2.0', 'falcone:host/storage@0.2.0'],
+                     'sourceImports': ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0'],
+                     'httpHelperImports': ['falcone:host/http@0.2.0'],
+                     'secretsHelperImports': ['falcone:host/secrets@0.2.0']}
+        source = allowance['sourceImports']
+        self.assertEqual(builder.expected_imports(allowance, False, True)['imports'],
+                         source + allowance['secretsHelperImports'])
+        self.assertEqual(builder.expected_imports(allowance, True, True)['imports'],
+                         source + allowance['httpHelperImports'] + allowance['secretsHelperImports'])
+        self.assertEqual([builder.max_host_calls(*helpers) for helpers in
+                          [(False, False), (True, False), (False, True), (True, True)]], [201, 221, 217, 237])
+        wit = Path(__file__).resolve().parents[1] / 'wit'
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with patch.object(builder, 'ROOT', wit):
+                self.assertEqual(builder.source_world(work, False, False), wit / 'host.wit')
+                secret = builder.source_world(work, False, True).read_text()
+            self.assertIn('    import secrets;', secret)
+            self.assertIn('interface secrets {', secret)
+            self.assertNotIn('    import http;', secret)
+        self.assertNotIn('import secrets', builder.wrapper('main', False, use_http=True))
+        self.assertIn('import secrets as _secrets', builder.wrapper('main', False, use_secret=True))
+
+    def test_value_is_read_once_per_name_and_errors_are_sanitized(self):
+        import types
+        class Err(Exception):
+            def __init__(self, value):
+                self.value = value
+        reads = []
+        def get(name):
+            reads.append(name)
+            if name == 'OTHER':
+                raise Err('denied')
+            if name == 'BROKEN':
+                raise ValueError('internal detail')
+            return 'value of ' + name
+        imported = types.ModuleType('wit_world.imports')
+        imported.secrets = types.SimpleNamespace(get=get)
+        modules = {'wit_world': types.ModuleType('wit_world'), 'wit_world.imports': imported}
+        loaded = {}
+        namespace = {'Err': Err, 'sys': types.SimpleNamespace(modules=loaded)}
+        with patch.dict(sys.modules, modules):
+            exec(builder.SECRET_HELPER, namespace)
+        secret = loaded['falcone'].secret
+        self.assertEqual([secret('A'), secret('A'), secret('B')], ['value of A', 'value of A', 'value of B'])
+        self.assertEqual(reads, ['A', 'B'])
+        for name, code in [('OTHER', 'SECRET_DENIED'), ('BROKEN', 'SECRET_FAILED')]:
+            with self.assertRaisesRegex(RuntimeError, '^' + code + '$'):
+                secret(name)
 
 
 if __name__ == '__main__':

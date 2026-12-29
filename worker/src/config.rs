@@ -67,6 +67,9 @@ pub struct ExecuteApiConfig {
     pub artifact_path: String,
     /// Operator-owned public trust roots, separate from tenant artifact storage.
     pub artifact_trust_roots_path: String,
+    /// Where the secrets a call names are fetched (`https`, or `http` to a cluster service);
+    /// without it such a call is `SECRET_UNAVAILABLE`.
+    pub secrets_endpoint: Option<String>,
     /// How long a prepared component whose source is gone is kept; 0 keeps it.
     pub cache_unused_after_ms: u64,
     /// The compiled code cache's size limit; 0 sets none.
@@ -79,6 +82,7 @@ impl Default for ExecuteApiConfig {
             control_port: 8082,
             artifact_path: artifact_path(),
             artifact_trust_roots_path: artifact_trust_roots_path(),
+            secrets_endpoint: None,
             cache_unused_after_ms: 3_600_000,
             cache_max_bytes: 0,
         }
@@ -91,6 +95,12 @@ impl RuntimeConfig {
             .clone()
             .unwrap_or_default()
             .artifact_trust_roots_path
+    }
+
+    /// The `version = 2` key `secrets_endpoint`, parsed; `None` when absent.
+    pub fn secrets_endpoint(&self) -> Option<falcone_serverless_worker::server::SecretsEndpoint> {
+        let url = self.execute_api.as_ref()?.secrets_endpoint.as_deref()?;
+        falcone_serverless_worker::server::SecretsEndpoint::parse(url)
     }
 
     /// The control listener's port: the `version = 2` key, or its default.
@@ -137,6 +147,9 @@ impl RuntimeConfig {
                 extension.cache_unused_after_ms.into(),
             );
             object.insert("cache_max_bytes".into(), extension.cache_max_bytes.into());
+            if let Some(endpoint) = &extension.secrets_endpoint {
+                object.insert("secrets_endpoint".into(), endpoint.clone().into());
+            }
         }
         if let Some(profiles) = &self.interactive_profiles {
             value["interactive_profiles"] =
@@ -271,6 +284,19 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
                 .as_str()
                 .ok_or("artifact_trust_roots_path: must be a string")?
                 .to_owned();
+        }
+        if let Some(value) = table.remove("secrets_endpoint") {
+            let url = value.as_str().ok_or("secrets_endpoint: must be a string")?;
+            let endpoint = falcone_serverless_worker::server::SecretsEndpoint::parse(url).ok_or(
+                "secrets_endpoint: must be an http or https URL without user, query or fragment",
+            )?;
+            if !endpoint.protects_credential() {
+                return Err(
+                    "secrets_endpoint: http is allowed only to a *.svc or *.svc.cluster.local host"
+                        .into(),
+                );
+            }
+            extension.secrets_endpoint = Some(url.to_owned());
         }
         for (field, target) in [
             (
@@ -932,6 +958,38 @@ mod cache_removal_config_tests {
 
 #[cfg(test)]
 mod artifact_trust_config_tests {
+    #[test]
+    fn the_secrets_endpoint_is_optional_versioned_and_validated() {
+        let minimal =
+            "pool_id = \"p\"\nfalcone_api_endpoint = \"a\"\nfalcone_dispatcher_endpoint = \"d\"";
+        let parse = |line: &str, version: u32| {
+            super::load_from_str(&format!("version = {version}\n{line}\n{minimal}"))
+        };
+        let absent = parse("", 2).unwrap();
+        assert!(absent.secrets_endpoint().is_none());
+        assert!(
+            absent
+                .effective()
+                .unwrap()
+                .get("secrets_endpoint")
+                .is_none()
+        );
+        let set = parse("secrets_endpoint = \"http://falcone.svc:8080/grant\"", 2).unwrap();
+        assert!(set.secrets_endpoint().is_some());
+        assert_eq!(
+            set.effective().unwrap()["secrets_endpoint"],
+            "http://falcone.svc:8080/grant"
+        );
+        assert!(parse("secrets_endpoint = \"falcone.svc\"", 2).is_err());
+        assert!(parse("secrets_endpoint = \"https://falcone.example/g\"", 2).is_ok());
+        for clear in ["http://falcone.example/g", "http://127.0.0.1:8080/g"] {
+            let error = parse(&format!("secrets_endpoint = \"{clear}\""), 2).unwrap_err();
+            assert!(error.contains("*.svc"), "{error}");
+        }
+        assert!(parse("secrets_endpoint = 1", 2).is_err());
+        assert!(parse("secrets_endpoint = \"http://falcone.svc\"", 1).is_err());
+    }
+
     #[test]
     fn trust_roots_are_versioned_and_never_accepted_as_blank() {
         let minimal = "pool_id = \"pool-test\"\nfalcone_api_endpoint = \"https://api.invalid\"\nfalcone_dispatcher_endpoint = \"https://dispatcher.invalid\"";

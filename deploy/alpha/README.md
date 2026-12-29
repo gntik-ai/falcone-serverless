@@ -149,7 +149,9 @@ Python alpha start to that day (owner revision 7). Revision 8 (#524) only adds t
 JavaScript build allowance; the Python allowance and this rendering are unchanged, and
 the worker config still admits only `python@1`. Revision 9 (#531) adds the Go build
 allowance and refreshes the shared JavaScript recipe digests; Python admission and
-this renderer remain unchanged apart from the owner revision and hash pin.
+this renderer remain unchanged apart from the owner revision and hash pin. Revision 15
+(#550) adds the source secret helper's imports; the pin stays the administrator's to update, so
+the default renderer refuses this matrix until then.
 Falcone must enforce its allowance window (2026-12-23 through 2027-01-31 UTC) and trusted admission policy;
 installing an idle pool before the window does not authorize an invocation.
 

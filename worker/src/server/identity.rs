@@ -422,7 +422,7 @@ fn fetch(issuer: &Issuer) -> Option<Vec<Jwk>> {
 
 /// One resolver thread and a bounded queue. A stuck OS resolver cannot accumulate threads
 /// or hold connection handlers beyond the fetch deadline.
-fn resolve(host: &str, port: u16, deadline: Instant) -> Option<std::net::SocketAddr> {
+pub(super) fn resolve(host: &str, port: u16, deadline: Instant) -> Option<std::net::SocketAddr> {
     type Query = (
         String,
         u16,
@@ -453,9 +453,9 @@ fn resolve(host: &str, port: u16, deadline: Instant) -> Option<std::net::SocketA
         .ok()?
 }
 
-struct TimedStream {
-    stream: TcpStream,
-    deadline: Instant,
+pub(super) struct TimedStream {
+    pub(super) stream: TcpStream,
+    pub(super) deadline: Instant,
 }
 impl TimedStream {
     fn remaining(&self) -> std::io::Result<Duration> {

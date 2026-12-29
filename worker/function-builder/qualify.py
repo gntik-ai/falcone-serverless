@@ -229,6 +229,16 @@ def qualify(image, destination, backend="docker", settings_only=False):
         build(source, name, language=language)
         cases.append(dict(language=language, component=name + '.wasm', input={}, expected=42, logs=[], httpHelper=True))
         cases.append(dict(language=language, component=name + '.wasm', input={'call': True}, expected='HTTP_DENIED', logs=[], httpHelper=True))
+    # The secret helper, on a call that names no secret: the read is denied.
+    for language, source in [
+        ('python', b'import falcone\ndef main(p):\n    if p.get("call"):\n        try:\n            falcone.secret("NOT_NAMED")\n        except RuntimeError as error:\n            return str(error)\n    return 42\n'),
+        ('javascript', b'export function main(p) { if (p.call) { try { falcone.secret("NOT_NAMED"); } catch (error) { return error.message; } } return 42; }'),
+        ('typescript', b'export function main(p: any) { if (p.call) { try { falcone.secret("NOT_NAMED"); } catch (error) { return error.message; } } return 42; }'),
+    ]:
+        name = language + '-secret-helper'
+        build(source, name, language=language)
+        cases.append(dict(language=language, component=name + '.wasm', input={}, expected=42, logs=[], secretHelper=True))
+        cases.append(dict(language=language, component=name + '.wasm', input={'call': True}, expected='SECRET_DENIED', logs=[], secretHelper=True))
 
     sample = ROOT / 'worker/qualification/profiles/python/examples/json-transform/handler.py'
     build(sample.read_bytes(), 'json-transform')

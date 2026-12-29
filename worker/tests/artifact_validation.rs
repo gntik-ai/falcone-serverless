@@ -46,13 +46,16 @@ fn raw_component_accepts_exact_world_function_interfaces() {
         })
         .collect();
     assert_eq!(expected.len(), 8);
+    // The secrets import is admitted beside the world: only a source using the helper has it.
+    let mut admitted = expected.clone();
+    admitted.insert("falcone:host/secrets@0.2.0".to_owned());
     assert_eq!(
         artifact::validate::ALLOWED_IMPORTS
             .iter()
             .filter(|name| name.starts_with("falcone:host/"))
             .map(|s| s.to_string())
             .collect::<BTreeSet<_>>(),
-        expected
+        admitted
     );
     let bytes = small();
     let validated = artifact::validate::validate(&bytes, bytes.len()).unwrap();

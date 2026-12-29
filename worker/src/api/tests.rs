@@ -350,3 +350,34 @@ fn durable_revision_pin_is_required_and_cannot_be_null_or_empty() {
         assert!(parse_request(&bytes(&document)).is_err());
     }
 }
+
+#[test]
+fn the_signed_credential_is_an_optional_bounded_field_that_is_redacted() {
+    let plain = parse_request(&bytes(&request("wasm", None)))
+        .unwrap()
+        .plan();
+    assert!(plain.signed_credential.is_none());
+    for token in ["Zq7".to_owned(), "é".repeat(16 * 1024)] {
+        let mut signed = request("wasm", None);
+        signed["signed_credential"] = json!(token);
+        let parsed = parse_request(&bytes(&signed)).unwrap();
+        assert!(!format!("{parsed:?}").contains(&token));
+        let plan = parsed.plan();
+        assert_eq!(plan.signed_credential.as_deref(), Some(token.as_str()));
+        assert!(plan.secrets.contains(&token));
+        assert_eq!(plan.credential, plain.credential);
+    }
+    for refused in [
+        json!(""),
+        json!("t".repeat(16 * 1024 + 1)),
+        json!(7),
+        Value::Null,
+    ] {
+        let mut signed = request("wasm", None);
+        signed["signed_credential"] = refused.clone();
+        assert!(
+            matches!(parse_request(&bytes(&signed)), Err(Rejection::Malformed(_))),
+            "{refused}"
+        );
+    }
+}

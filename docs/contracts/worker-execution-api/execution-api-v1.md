@@ -54,6 +54,8 @@ consume this shape.
 | `admitted_revision` | Required immutable revision ID from the first durable admission, on every attempt. Must equal `projection.revision`. |
 | `projection` | The pinned revision projection below. |
 | `params` | The legacy `main(params)` object: `__ow_*` request fields beside the action parameters. |
+| `signed_credential` | Optional string of 1 to 16384 characters: the signed form of the same `credential`, sent when the message names secrets. Used only to authenticate the [secret fetch](#workspace-secrets). `null` is malformed. A message without it is unchanged; one that names secrets without it ends `SECRET_UNAVAILABLE`. |
+| `secrets` | Optional `{"version": "1", "refs": [{"name", "version"?}]}`: the [workspace secrets](#workspace-secrets) the verified revision names, 1 to 16 entries with unique names, `name` and `version` of 1 to 256 characters. References only, never values. Unknown fields, `null` and another version are malformed. A message without it is unchanged. |
 
 The credential must be bound to the request: `credential.activation`, `credential.attempt` and
 `credential.revision` equal `activation_id`, `attempt_id` and `projection.revision`. A mismatch is
@@ -163,6 +165,7 @@ the same activation gets the same status, reason and class. The machine-readable
 | `not_found` | 404 | `unknown_operation` or `unknown_execution` | non_retryable | worker only |
 | `artifact_signature_invalid` | 422 | `artifact_signature_invalid` | non_retryable | worker only |
 | `stale_update` | 409 | `sequence_not_newer` | non_retryable | worker only |
+| `SECRET_UNAVAILABLE` | 503 | `secret_unavailable` | retryable | worker only |
 
 The three `GW_` codes are referenced, not defined: their names, statuses and reasons are those of
 the pinned error fixtures (below). ctr-functions-api v1 defines no other base error code. This
@@ -386,6 +389,58 @@ The revision's budgets are limits, not observations:
 A budget the worker cannot honour is refused `400 invalid_request` with reason
 `budget_above_worker_ceiling`; it is never replaced by a default. Calls already made are not
 rolled back.
+
+## Workspace secrets
+
+**Authentication.** Falcone signs each attempt's credential (compact JWS, EdDSA) and sends the
+worker both its claims (`credential`) and, when the message names secrets, its signed form
+(`signed_credential`). The worker forwards the signed form unchanged, and that token is the whole
+authentication of the fetch: Falcone verifies its own signature, expiry, scope and attempt. The
+request has no `Authorization` header, client certificate or worker identity, and `aud` stays as
+issued. The worker does not read or verify the token. It treats it as a secret: it never reaches a
+guest, a log, an error, a metric or debug output, and it is redacted like the claims.
+
+Before it sends anything the worker also checks the claims: `aud` is `falcone-host-capabilities`,
+`iat <= now < exp` and `exp - iat <= 300`, as the
+[credential profile](../execution-credential/v1/README.md) requires. That only limits what leaves
+the worker; it is not authentication.
+
+A request that names `secrets` makes the worker fetch every value before the guest starts, with
+the attempt's execution credential, from the one address in the worker's `secrets_endpoint`
+setting (see [worker runtime configuration](../worker-runtime-config.md#workspace-secrets)).
+The request follows Falcone's `host-secret-grant-api` v1:
+
+- `POST` with a JSON body of exactly `credential` (the `signed_credential` string as received)
+  and `secret_ref` (the name). No tenant, workspace, version or other field is sent.
+- The address is `https`, or `http` to a `*.svc` or `*.svc.cluster.local` host.
+- Success is `200` with exactly `value` and `version`. A reference that pins a `version` is
+  satisfied only by that version.
+- One request per name, at most 4 at once, 2 seconds each and 5 seconds for all, never beyond
+  the execution's deadline. A redirect is not followed and a body over 64 KiB is refused.
+- The request is the worker's own: it does not use the guest's HTTPS path or its host list.
+
+Any other answer, a value shorter than 8 characters, values too large to redact, a request
+without `signed_credential`, or a worker without the setting ends the execution as `503 SECRET_UNAVAILABLE` before guest code runs. The
+message never says which name or why. A deadline or cancel outranks it.
+
+The guest reads a value with `falcone:host/secrets@0.2.0` `get(name)`, which answers only for
+the names of this request and is otherwise `denied`. Each call counts against `max_host_calls`.
+The component must declare the import in `projection.imports` like any other.
+
+Values live in memory for one attempt: they are fetched again by the next call, so a changed
+secret needs no new build, and they are never written to disk, the component cache, settings,
+metrics or debug output. Buffers the worker owns are zeroed when the attempt ends; copies made
+by the TLS library, the engine and the guest's linear memory are released with them but cannot
+all be overwritten. A worker with the setting makes its process not
+dumpable before it listens, which also stops dumps to a `core_pattern` collector, sets its core
+file limit to zero, and does not start if it cannot.
+
+Every fetched value, its base64 forms and its URL-encoded form are redacted from the result,
+logs and error texts with the marker `[REDACTED]`, under the matching rule below (each line of
+a multi-line value also counts as a secret). A result that still holds a value after its strings
+are redacted is replaced by the string `[REDACTED]`. Redaction matches these forms only: a
+function that transforms a value in another way (reverses, encrypts or splits it) is not caught.
+A function reads its own workspace's secrets, and what it does with them is its own.
 
 ## The execution credential and logs
 

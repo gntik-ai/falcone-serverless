@@ -2,6 +2,7 @@
 use super::{
     HostError, Pair,
     net::{PinnedRequest, Response},
+    secrets::Scrubbed,
 };
 use std::{
     io::{self, BufRead, BufReader, Read, Write},
@@ -17,7 +18,7 @@ pub fn resolve(host: &str) -> Result<Vec<std::net::IpAddr>, HostError> {
         .map_err(|_| HostError::Cancelled)
 }
 
-fn configuration() -> Result<Arc<rustls::ClientConfig>, HostError> {
+pub(crate) fn configuration() -> Result<Arc<rustls::ClientConfig>, HostError> {
     static CONFIG: OnceLock<Option<Arc<rustls::ClientConfig>>> = OnceLock::new();
     CONFIG
         .get_or_init(|| {
@@ -157,26 +158,52 @@ fn exchange_with(
 }
 
 const LIMIT: usize = 1024 * 1024;
-fn line(reader: &mut impl BufRead, remaining: &mut usize) -> Result<String, HostError> {
-    let mut bytes = Vec::new();
-    reader
-        .take((*remaining as u64) + 1)
-        .read_until(b'\n', &mut bytes)
-        .map_err(|_| HostError::Cancelled)?;
+/// One CRLF line without its end. A misframed response can put body bytes where a line is
+/// expected, so it is read into storage that is overwritten.
+fn line(reader: &mut impl BufRead, remaining: &mut usize) -> Result<Scrubbed<u8>, HostError> {
+    let mut bytes = Scrubbed(Vec::new());
+    while !bytes.ends_with(b"\n") && bytes.len() <= *remaining {
+        let available = match reader.fill_buf() {
+            Ok(available) => available,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => return Err(HostError::Cancelled),
+        };
+        if available.is_empty() {
+            break;
+        }
+        let count = available
+            .iter()
+            .position(|byte| *byte == b'\n')
+            .map_or(available.len(), |at| at + 1)
+            .min(*remaining + 1 - bytes.len());
+        bytes.append(&available[..count]);
+        reader.consume(count);
+    }
     *remaining = remaining
         .checked_sub(bytes.len())
         .ok_or(HostError::LimitExceeded)?;
     if !bytes.ends_with(b"\r\n") {
         return Err(HostError::Cancelled);
     }
-    bytes.truncate(bytes.len() - 2);
-    Ok(String::from_utf8_lossy(&bytes).into_owned())
+    let length = bytes.len() - 2;
+    bytes.truncate(length);
+    Ok(bytes)
 }
 fn response(reader: &mut impl BufRead, method: &str) -> Result<Response, HostError> {
-    let mut remaining = LIMIT;
+    response_within(reader, method, LIMIT)
+}
+
+/// One response of at most `limit` bytes, interim responses, headers and framing included.
+pub(crate) fn response_within(
+    reader: &mut impl BufRead,
+    method: &str,
+    limit: usize,
+) -> Result<Response, HostError> {
+    let mut remaining = limit;
     let mut interim = 0;
     loop {
         let status_line = line(reader, &mut remaining)?;
+        let status_line = String::from_utf8_lossy(&status_line);
         let mut words = status_line.splitn(3, ' ');
         if !matches!(words.next(), Some("HTTP/1.1" | "HTTP/1.0")) {
             return Err(HostError::Cancelled);
@@ -194,6 +221,7 @@ fn response(reader: &mut impl BufRead, method: &str) -> Result<Response, HostErr
             if text.is_empty() {
                 break;
             }
+            let text = String::from_utf8_lossy(&text);
             let (name, value) = text.split_once(':').ok_or(HostError::Cancelled)?;
             if name.is_empty()
                 || !name
@@ -230,13 +258,17 @@ fn response(reader: &mut impl BufRead, method: &str) -> Result<Response, HostErr
             }
             continue;
         }
-        let mut body = Vec::new();
+        // Overwritten on every path but the one that hands it to the caller.
+        let mut body = Scrubbed(Vec::new());
         if method != "HEAD" && status != 204 && status != 304 {
             if chunked {
                 loop {
                     let size = line(reader, &mut remaining)?;
-                    let size = usize::from_str_radix(size.split(';').next().unwrap_or(""), 16)
-                        .map_err(|_| HostError::Cancelled)?;
+                    let size = size.split(|byte| *byte == b';').next().unwrap_or_default();
+                    let size = std::str::from_utf8(size)
+                        .ok()
+                        .and_then(|size| usize::from_str_radix(size, 16).ok())
+                        .ok_or(HostError::Cancelled)?;
                     if size == 0 {
                         while !line(reader, &mut remaining)?.is_empty() {}
                         break;
@@ -249,25 +281,39 @@ fn response(reader: &mut impl BufRead, method: &str) -> Result<Response, HostErr
             } else if let Some(size) = length {
                 read_exact(reader, &mut body, size, &mut remaining)?;
             } else {
-                reader
-                    .take(remaining as u64 + 1)
-                    .read_to_end(&mut body)
-                    .map_err(|_| HostError::Cancelled)?;
-                if body.len() > remaining {
-                    return Err(HostError::LimitExceeded);
-                }
+                read_to_close(reader, &mut body, remaining)?;
             }
         }
         return Ok(Response {
             status,
             headers,
-            body,
+            body: std::mem::take(&mut body.0),
         });
+    }
+}
+fn read_to_close(
+    reader: &mut impl Read,
+    body: &mut Scrubbed<u8>,
+    limit: usize,
+) -> Result<(), HostError> {
+    let mut chunk = Scrubbed(vec![0; 4096]);
+    loop {
+        // One byte past the limit tells a body that is too long.
+        let wanted = chunk.len().min(limit + 1 - body.len());
+        match reader.read(&mut chunk[..wanted]) {
+            Ok(0) => return Ok(()),
+            Ok(count) => body.append(&chunk[..count]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(_) => return Err(HostError::Cancelled),
+        }
+        if body.len() > limit {
+            return Err(HostError::LimitExceeded);
+        }
     }
 }
 fn read_exact(
     reader: &mut impl Read,
-    body: &mut Vec<u8>,
+    body: &mut Scrubbed<u8>,
     size: usize,
     remaining: &mut usize,
 ) -> Result<(), HostError> {
@@ -275,6 +321,7 @@ fn read_exact(
         .checked_sub(size)
         .ok_or(HostError::LimitExceeded)?;
     let start = body.len();
+    body.reserve(size);
     body.resize(start + size, 0);
     reader
         .read_exact(&mut body[start..])
@@ -293,6 +340,72 @@ mod tests {
         process::{Command, Stdio},
         sync::atomic::{AtomicBool, Ordering},
     };
+
+    /// Gives `bytes`, then fails as a read that timed out does.
+    struct TimesOut(io::Cursor<Vec<u8>>);
+    impl Read for TimesOut {
+        fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+            match self.0.read(out)? {
+                0 => Err(io::ErrorKind::TimedOut.into()),
+                count => Ok(count),
+            }
+        }
+    }
+
+    #[test]
+    fn what_a_failed_response_had_read_is_overwritten() {
+        use crate::host::secrets::observed;
+        const MARKER: &str = "partial-secret-marker";
+        let filler = "x".repeat(9000);
+        let head = "HTTP/1.1 200 OK\r\n";
+        let chunked = format!("{head}Transfer-Encoding: chunked\r\n\r\n");
+        let first = format!("{chunked}15\r\n{MARKER}\r\n");
+        for (case, bytes, timed_out) in [
+            (
+                "length, truncated",
+                format!("{head}Content-Length: 99\r\n\r\n{MARKER}"),
+                false,
+            ),
+            (
+                "length, timeout",
+                format!("{head}Content-Length: 99\r\n\r\n{MARKER}"),
+                true,
+            ),
+            (
+                "close, timeout",
+                format!("{head}\r\n{MARKER}{filler}"),
+                true,
+            ),
+            ("chunked, truncated", first.clone(), false),
+            (
+                "chunked, grown",
+                format!("{first}2328\r\n{filler}\r\n"),
+                true,
+            ),
+            (
+                "chunk too short",
+                format!("{chunked}1\r\nx{MARKER}\r\n"),
+                false,
+            ),
+            ("unfinished line", format!("{chunked}{MARKER}"), true),
+        ] {
+            observed::take();
+            let cursor = io::Cursor::new(bytes.into_bytes());
+            let failed = if timed_out {
+                response(&mut BufReader::new(TimesOut(cursor)), "GET").is_err()
+            } else {
+                response(&mut BufReader::new(cursor), "GET").is_err()
+            };
+            assert!(failed, "{case}");
+            let dropped = observed::take();
+            assert!(
+                dropped
+                    .iter()
+                    .any(|buffer| buffer.windows(MARKER.len()).any(|w| w == MARKER.as_bytes())),
+                "{case}"
+            );
+        }
+    }
 
     #[test]
     fn bounded_interim_responses() {

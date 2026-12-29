@@ -1,6 +1,6 @@
 //! The execute message and the checks that admit it to the Wasm worker.
 
-use super::grants::{Grant, GrantVersion, all_valid};
+use super::grants::{Grant, GrantVersion, SecretRef, all_valid};
 use super::projection::Projection;
 use super::refusal::{Code, Reason, Refusal};
 use super::types::{Deadline, Id, NonEmpty, Positive, RuntimeMode, Seconds, Version};
@@ -14,6 +14,50 @@ constant!(ExecuteType, "execute");
 
 /// The size budget of a request body: `max-host-to-guest-bytes` in `worker/wit/host.wit`.
 const MAX_BODY_BYTES: usize = 1_048_576;
+
+/// The most secrets one attempt may name.
+pub const MAX_SECRETS: usize = 16;
+/// The most characters of a secret name or version.
+const MAX_SECRET_REF_CHARS: usize = 256;
+
+/// The secrets the verified revision names for this attempt: references, never values. The
+/// object is closed and carries its own version.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Secrets {
+    version: Version,
+    refs: Vec<SecretRef>,
+}
+redacted!(Secrets);
+
+impl Secrets {
+    fn valid(&self) -> bool {
+        let short = |text: &str| text.chars().count() <= MAX_SECRET_REF_CHARS;
+        let mut names = std::collections::HashSet::new();
+        (1..=MAX_SECRETS).contains(&self.refs.len())
+            && self.refs.iter().all(|reference| {
+                short(reference.name())
+                    && reference.version().is_none_or(short)
+                    && names.insert(reference.name())
+            })
+    }
+}
+
+/// The most characters of a signed credential.
+const MAX_SIGNED_CREDENTIAL_CHARS: usize = 16 * 1024;
+
+/// The signed form of the attempt's credential, as Falcone issued it. It authenticates the
+/// worker's secret fetch: the worker forwards it unchanged and never reads it.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SignedCredential(String);
+redacted!(SignedCredential);
+
+impl SignedCredential {
+    fn valid(&self) -> bool {
+        !self.0.is_empty() && self.0.chars().count() <= MAX_SIGNED_CREDENTIAL_CHARS
+    }
+}
 
 /// The ctr-execution-credential v1 claims. The signed encoding belongs to that contract.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -167,6 +211,18 @@ pub struct ExecuteRequest {
     )]
     workspace: Option<NonEmpty>,
     credential: Credential,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    signed_credential: Option<SignedCredential>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    secrets: Option<Secrets>,
     pub(super) projection: Projection,
     params: Params,
 }
@@ -196,14 +252,36 @@ impl Credential {
 }
 
 impl ExecuteRequest {
-    /// The claim strings of the credential, for redaction. Bounded by the request size.
+    /// The claim strings of the credential and its signed form, for redaction. Bounded by
+    /// the request size.
     pub(super) fn credential_secrets(&self) -> Vec<String> {
-        self.credential.secrets()
+        let mut secrets = self.credential.secrets();
+        secrets.extend(self.signed_credential());
+        secrets
+    }
+
+    /// The signed form of the credential, for the secret fetch only.
+    pub(super) fn signed_credential(&self) -> Option<String> {
+        self.signed_credential.as_ref().map(|token| token.0.clone())
     }
 
     /// The credential claims as JSON, for the host binding layer.
     pub(super) fn credential_json(&self) -> String {
         serde_json::to_string(&self.credential).unwrap_or_default()
+    }
+
+    /// The named secrets with the version each one pins, if any.
+    pub(super) fn secret_refs(&self) -> Vec<(String, Option<String>)> {
+        self.secrets
+            .iter()
+            .flat_map(|secrets| &secrets.refs)
+            .map(|reference| {
+                (
+                    reference.name().to_owned(),
+                    reference.version().map(str::to_owned),
+                )
+            })
+            .collect()
     }
 
     /// The legacy `main(params)` object as JSON bytes.
@@ -276,6 +354,20 @@ impl ExecuteRequest {
         self.projection.check()?;
         if !all_valid(&self.credential.allowed_capabilities, GrantVersion::V010) {
             return Err(constraint("credential.allowed_capabilities").into());
+        }
+        if self
+            .signed_credential
+            .as_ref()
+            .is_some_and(|token| !token.valid())
+        {
+            return Err(constraint("signed_credential").into());
+        }
+        if self
+            .secrets
+            .as_ref()
+            .is_some_and(|secrets| !secrets.valid())
+        {
+            return Err(constraint("secrets.refs").into());
         }
         if !(self.activation_id.same_as(&self.credential.activation)
             && self.attempt_id.same_as(&self.credential.attempt)

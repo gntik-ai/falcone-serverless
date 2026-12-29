@@ -25,6 +25,7 @@ RECIPE = (
     'worker/function-builder/toolchain.py',
     'worker/src/adapters/javascript/wrapper.mjs',
     'worker/wit/host.wit',
+    'worker/wit/secrets.wit',
 )
 
 

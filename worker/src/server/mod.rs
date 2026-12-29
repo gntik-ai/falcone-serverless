@@ -25,13 +25,15 @@ mod platform;
 mod probe;
 mod redact;
 mod run;
+mod secrets;
 mod supervise;
 mod sweep;
 pub mod usage;
 
 pub use http::Deadlines;
 pub use platform::{Component, LocalPlatform, Platform, Secret, Unavailable};
-pub use redact::{LINE_CHARS, MARKER, MAX_LINES, Redactor, SCAN_BUDGET_CHARS};
+pub use redact::{LINE_CHARS, MARKER, MAX_LINES, Redactor, SCAN_BUDGET_CHARS, SECRET_MARKER};
+pub use secrets::Endpoint as SecretsEndpoint;
 pub use supervise::Abandoned;
 
 use crate::api::{self, Ceilings, Code, Reason, Refusal};
@@ -76,6 +78,9 @@ pub struct ServerConfig {
     pub concurrency: usize,
     pub ceilings: Ceilings,
     pub job_profiles: crate::job::JobProfiles,
+    /// Where the secrets an execution names are fetched; without it such a call is
+    /// `SECRET_UNAVAILABLE`.
+    pub secrets_endpoint: Option<SecretsEndpoint>,
     pub cache_dir: std::path::PathBuf,
     /// A prepared component goes once its source has been gone this long; `None` keeps it.
     pub cache_unused_after: Option<Duration>,
@@ -113,6 +118,7 @@ impl ServerConfig {
             concurrency: concurrency.max(1),
             ceilings,
             job_profiles: Default::default(),
+            secrets_endpoint: None,
             cache_dir,
             cache_unused_after: Some(CACHE_UNUSED_AFTER),
             cache_max_bytes: None,

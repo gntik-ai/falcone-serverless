@@ -1,5 +1,5 @@
 {
-  "matrixVersion": "13",
+  "matrixVersion": "15",
   "profiles": {
     "javascript": {
       "id": "javascript-wasi-v1",
@@ -16,7 +16,8 @@
         "falcone:host/logging@0.2.0",
         "falcone:host/cancellation@0.2.0",
         "falcone:host/progress@0.2.0",
-        "falcone:host/invocation-context@0.2.0"
+        "falcone:host/invocation-context@0.2.0",
+        "falcone:host/secrets@0.2.0"
       ],
       "testedExamples": [
         "json-transform",
@@ -90,8 +91,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:e49815b0653e61582b1baaab1f8bcc909700bf2e61cc6e5b423ea48fd3bb70c5",
-            "digest": "sha256:4c28b04d044565d82aa33951c339d6ea0eec120c4febd8951039446a384681e9"
+            "recipeDigest": "sha256:e2ead834878c0fbca878a6393b001d687f30d275e816b5010e573fb0698f4834",
+            "digest": "sha256:b9a62b44d03e9723499c28c3db4f707c3e8a94bfbca8489ddfa211fd5794d583"
           },
           "sourceImports": [
             "falcone:host/cancellation@0.2.0",
@@ -99,6 +100,9 @@
           ],
           "httpHelperImports": [
             "falcone:host/http@0.2.0"
+          ],
+          "secretsHelperImports": [
+            "falcone:host/secrets@0.2.0"
           ]
         }
       }
@@ -118,7 +122,8 @@
         "falcone:host/logging@0.2.0",
         "falcone:host/cancellation@0.2.0",
         "falcone:host/progress@0.2.0",
-        "falcone:host/invocation-context@0.2.0"
+        "falcone:host/invocation-context@0.2.0",
+        "falcone:host/secrets@0.2.0"
       ],
       "testedExamples": [
         "json-transform"
@@ -171,6 +176,9 @@
           ],
           "httpHelperImports": [
             "falcone:host/http@0.2.0"
+          ],
+          "secretsHelperImports": [
+            "falcone:host/secrets@0.2.0"
           ]
         }
       }
@@ -254,8 +262,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:89d4c201835875c31ab7ac5ca7e0fa44ade53a89b847440e2ed3b7e2479b714e",
-            "digest": "sha256:a6b0d5f6a0c858d526d48679971cb4e748bc96f8914848f459a9d3b170e1eb1a"
+            "recipeDigest": "sha256:db759272d517d6a87e9ad85d86f0ae69bc2290a8c55a103af849264ac89657a4",
+            "digest": "sha256:71c262b05c8373bce87ec9b14f90964186feedca2fb475ca00eb5744ff1890d8"
           }
         }
       },
@@ -386,8 +394,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:59ec3563d7e5f676c7e8c452815601996b6ed7bf5c8e220b605215018a9ba5a7",
-            "digest": "sha256:0268d1d4f9397e642568de2be25d5c9a91b5ab6593a543e1d1377a2affd22c70"
+            "recipeDigest": "sha256:fa2eb553d478a65a7be5e3cbd40233e044ccc07ce613a46f070bf90e5cf02549",
+            "digest": "sha256:f905500048dd7c452efeb22a85dc2a8dc001799a37de29bccb64070cccfe0444"
           }
         }
       },
@@ -553,8 +561,8 @@
             },
             "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
             "architecture": "linux/amd64",
-            "recipeDigest": "sha256:3e42f2777d84ced20ae15d36b28570fdd71693bc1dca6275296dd625ff5a5ade",
-            "digest": "sha256:24c6fdc2e7134475ba3e036ccf3569af64f29a62bbf29f0a62349bae20c33f9c"
+            "recipeDigest": "sha256:48243bc21cc9d6da45b332f417e07d33854f622768c14ded963fa2a3c84cc191",
+            "digest": "sha256:3448e908ca10149a90c3c383b415383564cb9bc8fd02aadccaee181fef0da017"
           }
         }
       }

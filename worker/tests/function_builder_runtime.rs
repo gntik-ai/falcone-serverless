@@ -206,7 +206,7 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
 }
 
 // Match builder.expected_imports: plain sources retain the owner's full world;
-// only helper sources select sourceImports plus httpHelperImports.
+// only helper sources select sourceImports plus the lists of the helpers they use.
 fn source_case_imports(case: &serde_json::Value) -> std::collections::BTreeSet<String> {
     let matrix: serde_json::Value = serde_json::from_str(include_str!(
         "../../docs/contracts/language-profile-matrix.json"
@@ -218,10 +218,18 @@ fn source_case_imports(case: &serde_json::Value) -> std::collections::BTreeSet<S
         other => panic!("not a source case: {other:?}"),
     };
     let allowance = &matrix["profiles"][language]["evidence"][name];
-    let fields = if case["httpHelper"] == true {
-        &["sourceImports", "httpHelperImports"][..]
+    let helpers: Vec<&str> = [
+        ("httpHelper", "httpHelperImports"),
+        ("secretHelper", "secretsHelperImports"),
+    ]
+    .into_iter()
+    .filter(|(flag, _)| case[*flag] == true)
+    .map(|(_, field)| field)
+    .collect();
+    let fields = if helpers.is_empty() {
+        vec!["imports"]
     } else {
-        &["imports"][..]
+        [vec!["sourceImports"], helpers].concat()
     };
     fields
         .iter()
@@ -263,6 +271,9 @@ fn source_case_imports_follow_owner_matrix() {
             assert_eq!(source_case_imports(&case), expected);
             assert_eq!(expected.len(), if http_helper { 3 } else { 8 });
         }
+        let case = serde_json::json!({"language": language, "secretHelper": true});
+        assert!(source_case_imports(&case).contains("falcone:host/secrets@0.2.0"));
+        assert_eq!(source_case_imports(&case).len(), 3);
     }
 }
 

@@ -53,6 +53,8 @@ pub enum Code {
     StaleUpdate,
     #[serde(rename = "artifact_signature_invalid")]
     ArtifactSignatureInvalid,
+    #[serde(rename = "SECRET_UNAVAILABLE")]
+    SecretUnavailable,
 }
 unit_debug!(
     Code: OciNotAuthorized,
@@ -70,6 +72,7 @@ unit_debug!(
     NotFound,
     StaleUpdate,
     ArtifactSignatureInvalid,
+    SecretUnavailable,
 );
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +117,7 @@ pub enum Reason {
     UnknownOperation,
     UnknownExecution,
     SequenceNotNewer,
+    SecretUnavailable,
 }
 unit_debug!(
     Reason: OciNotAuthorized,
@@ -155,11 +159,12 @@ unit_debug!(
     UnknownOperation,
     UnknownExecution,
     SequenceNotNewer,
+    SecretUnavailable,
 );
 
 impl Code {
     /// Every code, in the order of `failure-codes.v1.json`.
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::OciNotAuthorized,
         Self::BaseDisabled,
         Self::BaseMismatch,
@@ -175,6 +180,7 @@ impl Code {
         Self::NotFound,
         Self::StaleUpdate,
         Self::ArtifactSignatureInvalid,
+        Self::SecretUnavailable,
     ];
 
     pub fn status(self) -> u16 {
@@ -192,6 +198,7 @@ impl Code {
             Self::NotFound => 404,
             Self::StaleUpdate => 409,
             Self::ArtifactSignatureInvalid => 422,
+            Self::SecretUnavailable => 503,
         }
     }
 
@@ -216,6 +223,7 @@ impl Code {
             Self::NotFound => "No such operation or execution.",
             Self::StaleUpdate => "The update is older than one already applied.",
             Self::ArtifactSignatureInvalid => "Artifact signature verification failed.",
+            Self::SecretUnavailable => "A secret of this function is not available.",
         }
     }
 
@@ -223,7 +231,10 @@ impl Code {
     /// attempt of the same activation gets the same status, reason and class.
     pub(crate) fn class(self, reason: Reason) -> Class {
         match (self, reason) {
-            (Self::Busy | Self::Timeout | Self::WorkerLost, _) => Class::Retryable,
+            // No guest code ran when a secret was unavailable, so a retry repeats nothing.
+            (Self::Busy | Self::Timeout | Self::WorkerLost | Self::SecretUnavailable, _) => {
+                Class::Retryable
+            }
             // A mutating host call may have committed when the execution ended.
             (Self::Cancelled, _) | (Self::ExecutionFailed, Reason::UncertainSideEffects) => {
                 Class::Uncertain
@@ -280,6 +291,7 @@ impl Code {
             Self::NotFound => &[UnknownOperation, UnknownExecution],
             Self::StaleUpdate => &[SequenceNotNewer],
             Self::ArtifactSignatureInvalid => &[ArtifactSignatureInvalid],
+            Self::SecretUnavailable => &[SecretUnavailable],
         }
     }
 }

@@ -118,7 +118,7 @@ fn validate(schema: &Value, matrix: &Value) -> Result<(), String> {
         .push_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("wit/host.wit"))
         .map_err(|e| format!("allowedInterfaces: parse authoritative WIT: {e}"))?;
     let package = &resolve.packages[package];
-    let interfaces: BTreeSet<_> = resolve.worlds[package.worlds["function"]]
+    let mut interfaces: BTreeSet<_> = resolve.worlds[package.worlds["function"]]
         .imports
         .values()
         .filter_map(|item| match item {
@@ -129,6 +129,8 @@ fn validate(schema: &Value, matrix: &Value) -> Result<(), String> {
             _ => None,
         })
         .collect();
+    // The optional import a source world adds; the function world does not list it.
+    interfaces.insert(package.name.interface_id("secrets"));
     let mut ids = BTreeSet::new();
     for (language, profile) in matrix["profiles"].as_object().unwrap() {
         if !ids.insert(profile["id"].as_str().unwrap()) {
@@ -309,7 +311,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "13", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "15", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -576,7 +578,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "13" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "15" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -832,6 +834,7 @@ fn assert_toolchain_identity(compiler: &Value) {
         "worker/function-builder/toolchain.py",
         "worker/src/adapters/javascript/wrapper.mjs",
         "worker/wit/host.wit",
+        "worker/wit/secrets.wit",
     ]
     .iter()
     .map(|path| format!("{}  {path}\n", sha(&read(path))))
@@ -875,7 +878,15 @@ fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
         allowance["languages"],
         serde_json::json!(["javascript", "typescript"])
     );
-    assert_eq!(allowance["imports"], javascript["allowedInterfaces"]);
+    // The profile may also use the secrets interface, which only a helper source imports.
+    let mut allowed = allowance["imports"].as_array().unwrap().clone();
+    allowed.extend(
+        allowance["secretsHelperImports"]
+            .as_array()
+            .unwrap()
+            .clone(),
+    );
+    assert_eq!(javascript["allowedInterfaces"], Value::Array(allowed));
     // The tool pins are copied exactly from versions.toml.
     let compiler = &allowance["compiler"];
     let versions: toml::Value = toml::from_str(
@@ -1133,7 +1144,7 @@ fn dotnet_build_allowance_is_disabled_scoped_and_exactly_pinned() {
 }
 
 #[test]
-fn revision_13_requires_narrow_source_and_conditional_http_imports() {
+fn revision_15_requires_narrow_source_and_conditional_helper_imports() {
     let matrix = read_json(contracts().join("language-profile-matrix.json"));
     let schema = schema();
     for (language, allowance) in [
@@ -1152,7 +1163,11 @@ fn revision_13_requires_narrow_source_and_conditional_http_imports() {
             owner["httpHelperImports"],
             serde_json::json!(["falcone:host/http@0.2.0"])
         );
-        for field in ["sourceImports", "httpHelperImports"] {
+        assert_eq!(
+            owner["secretsHelperImports"],
+            serde_json::json!(["falcone:host/secrets@0.2.0"])
+        );
+        for field in ["sourceImports", "httpHelperImports", "secretsHelperImports"] {
             let mut missing = matrix.clone();
             missing["profiles"][language]["evidence"][allowance]
                 .as_object_mut()
@@ -1175,10 +1190,10 @@ fn generated_source_world_imports_are_transitively_closed() {
         ("python", "januaryAlphaAllowance"),
         ("javascript", "javascriptBuildAllowance"),
     ] {
-        for helper in [false, true] {
+        for (http, secret) in [(false, false), (true, false), (false, true), (true, true)] {
             let output = std::process::Command::new("python3").arg("-c").arg(
-                "import sys,tempfile; from pathlib import Path; sys.path.insert(0,'worker/function-builder'); import builder; builder.ROOT=Path('worker/wit'); work=tempfile.TemporaryDirectory(); print(builder.source_world(Path(work.name),sys.argv[1]=='true').read_text())"
-            ).arg(helper.to_string()).current_dir(&root).output().unwrap();
+                "import sys,tempfile; from pathlib import Path; sys.path.insert(0,'worker/function-builder'); import builder; builder.ROOT=Path('worker/wit'); work=tempfile.TemporaryDirectory(); print(builder.source_world(Path(work.name),sys.argv[1]=='true',sys.argv[2]=='true').read_text())"
+            ).arg(http.to_string()).arg(secret.to_string()).current_dir(&root).output().unwrap();
             assert!(
                 output.status.success(),
                 "{}",
@@ -1203,22 +1218,28 @@ fn generated_source_world_imports_are_transitively_closed() {
                 })
                 .collect();
             let owner = &matrix["profiles"][language]["evidence"][allowance];
+            let helper = http || secret;
             let mut expected: BTreeSet<_> = owner[if helper { "sourceImports" } else { "imports" }]
                 .as_array()
                 .unwrap()
                 .iter()
                 .map(|v| v.as_str().unwrap().to_owned())
                 .collect();
-            if helper {
-                expected.extend(
-                    owner["httpHelperImports"]
-                        .as_array()
-                        .unwrap()
-                        .iter()
-                        .map(|v| v.as_str().unwrap().to_owned()),
-                );
+            for (used, field) in [
+                (http, "httpHelperImports"),
+                (secret, "secretsHelperImports"),
+            ] {
+                if used {
+                    expected.extend(
+                        owner[field]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|v| v.as_str().unwrap().to_owned()),
+                    );
+                }
             }
-            assert_eq!(actual, expected, "{language} helper={helper}");
+            assert_eq!(actual, expected, "{language} http={http} secret={secret}");
         }
     }
 }

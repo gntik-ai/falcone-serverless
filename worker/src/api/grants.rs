@@ -84,6 +84,16 @@ pub struct SecretRef {
 }
 redacted!(SecretRef);
 
+impl SecretRef {
+    pub(super) fn name(&self) -> &str {
+        self.name.as_str()
+    }
+
+    pub(super) fn version(&self) -> Option<&str> {
+        self.version.as_ref().map(NonEmpty::as_str)
+    }
+}
+
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Grant {
