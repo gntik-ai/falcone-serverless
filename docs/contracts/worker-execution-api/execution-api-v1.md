@@ -32,6 +32,7 @@ The schemas are JSON Schema 2020-12 and reference one another by `$id`.
 | Execute attempt (dispatcher to worker) | `execute` | [execute-request.v1.schema.json](execute-request.v1.schema.json) |
 | Execution update (worker to dispatcher) | `update` | [update.v1.schema.json](update.v1.schema.json) |
 | Cancel | `cancel` | [cancel.v1.schema.json](cancel.v1.schema.json) |
+| Component status (dispatcher to worker, and back) | `component_status` | [component-status.v1.schema.json](component-status.v1.schema.json) |
 | Result (worker to dispatcher) | `result` | [result.v1.schema.json](result.v1.schema.json) |
 | Revision projection (inside `execute`) | none | [projection.v1.schema.json](projection.v1.schema.json) |
 | Shared definitions | none | [common.v1.schema.json](common.v1.schema.json) |
@@ -210,7 +211,7 @@ one request per connection, `Content-Length` bodies only, and JSON responses.
 
 | Listener | Config | Serves only | Refuses |
 | --- | --- | --- | --- |
-| execute | `listen_port` (default 8080) | `POST /v1/execute` | everything else, `404 not_found` (`unknown_operation`) |
+| execute | `listen_port` (default 8080) | `POST /v1/execute` and `POST /v1/components` | everything else, `404 not_found` (`unknown_operation`) |
 | control | `control_port` (default 8082), a second pod-local port | `POST /v1/cancel` and `POST /v1/update` | everything else, including execute, `404 not_found` (`unknown_operation`) |
 
 `control_port` and `artifact_path` are the two keys that runtime configuration `version = 2` adds
@@ -240,7 +241,8 @@ Closing releases the connection thread and its permit at once.
 
 ### Admission order on the execute listener
 
-1. A request that is not `POST /v1/execute` is `404`. A body longer than 8 MiB is `413`.
+1. A request that is neither `POST /v1/execute` nor `POST /v1/components` is `404`.
+   [Component status](#component-status) leaves this order after authentication. A body longer than 8 MiB is `413`.
 2. With every execution slot busy, the body is not waited for. Only bytes that already arrived
    with the headers (or are already readable without waiting) are looked at: a runtime mode other
    than `wasm` is still `409 runtime_mode_not_supported`, including when the complete body is
@@ -248,6 +250,50 @@ Closing releases the connection thread and its permit at once.
 3. Otherwise the body is read and parsed. A `runtime_mode` other than `wasm` is
    `409 runtime_mode_not_supported` and nothing is created. A projection naming an OCI image is a
    non-`wasm` runtime mode. Malformed messages are `400 invalid_request`.
+
+### Component status
+
+`POST /v1/components` on the execute listener says whether components are prepared, so a
+dispatcher can switch to a new revision once its first call will not wait for compilation. It is
+authenticated exactly like `POST /v1/execute` (the same bearer and `execute` grant; `401`
+otherwise). The body, at most 64 KiB, names 1 to 16 digests; each is the raw artifact digest,
+`projection.artifact_digest`, which names the files in the component directory:
+
+    {"version": "1", "type": "component_status", "digests": ["sha256:<64 hex>"]}
+
+The `200` answer has one entry per digest, in request order:
+
+    {"version": "1", "type": "component_status",
+     "components": [{"digest": "sha256:<64 hex>", "state": "failed", "reason": "compile_failed"}]}
+
+| `state` | Meaning |
+| --- | --- |
+| `unknown` | The component directory does not hold both the component and its signature file. Also every present component when the code cache is disabled (`FS_CODE_CACHE_DISABLED`): nothing is ever prepared then. |
+| `preparing` | Present, and the background scan has yet to prepare it, is compiling it or will retry it. |
+| `ready` | Compiled by this worker process and its published cache entry is unchanged and has not been rejected by a load. |
+| `failed` | Not prepared, with a `reason`. |
+
+| `reason` | Meaning |
+| --- | --- |
+| `artifact_signature_invalid` | The signature file is unusable, or the component does not authenticate against it and the trust roots. |
+| `artifact_unavailable` | The component cannot be read, for example because it exceeds 64 MiB. |
+| `artifact_rejected` | The component failed validation; the same bytes never succeed. |
+| `compile_failed` | The compiler failed three attempts, for a resource limit or a platform fault. A later call or a changed component may try again. |
+
+A cache entry that is removed, truncated, rewritten or replaced, or that a load rejects, makes a
+component `preparing` again until the background scan has recovered it.
+
+A failed component returns to `preparing` when its files or its trust root change. `ready` speaks
+only of the compiled code: every execution still authenticates the component, so a component
+damaged after it was prepared stays `ready` and its calls are refused. Cache authority is
+process-local (ADR 0013), so after a restart a component is `preparing` until it is compiled
+again, even with the cache directory intact.
+
+The request takes no execution slot, starts no compilation, waits for none and returns no path,
+tenant or credential data. It does count against the execute listener's connection limit, so a
+listener full of connections answers `503 busy`. A worker without this operation answers `404`,
+which a dispatcher treats as "not known". A malformed body is `400 invalid_request`
+(`malformed_message`).
 
 ### Cancel and update (control listener)
 

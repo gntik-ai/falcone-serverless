@@ -5,7 +5,7 @@ platform-service-identity v2, including its permissions table. The service token
 identifies the dispatcher; it does not establish an end-user persona or carry
 trusted tenant/workspace scope.
 
-Every `POST /v1/execute` and `POST /v1/cancel` requires a single
+Every `POST /v1/execute`, `POST /v1/components` and `POST /v1/cancel` requires a single
 `Authorization: Bearer <JWS>` header. Verification precedes reading the request
 body, execution admission, artifact loading, compilation, cache access and host
 binding. Refusals return HTTP 401 with `code: unauthorized` and
@@ -13,7 +13,8 @@ binding. Refusals return HTTP 401 with `code: unauthorized` and
 Authorization headers are malformed HTTP (400). Connection-capacity and HTTP
 framing rejections can occur earlier, and never execute anything.
 
-Only dispatcher → worker execute/cancel grants are implemented. `POST /v1/update`
+Only dispatcher → worker execute/cancel grants are implemented; the read-only
+[component status](execution-api-v1.md#component-status) request uses the execute grant. `POST /v1/update`
 is denied with 401 even for an authenticated dispatcher; the v2 table grants no
 update operation. Unknown routes retain 404. No credential is sent to guests.
 

@@ -1,7 +1,7 @@
 //! Worker-owned, serialized compilation shared by digest and independent of callers.
-use super::{Shared, supervise};
+use super::{Component, Shared, supervise};
 use crate::artifact::supervisor::CompileLimits;
-use crate::cache::Loaded;
+use crate::cache::{Cache, Loaded};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
@@ -35,7 +35,33 @@ struct State {
     closed: bool,
     entries: HashMap<String, Entry>,
     queue: VecDeque<(String, Vec<u8>)>,
+    /// Cache keys of the digests this process compiled or loaded. Entries written by an
+    /// earlier process never authenticate, so files alone do not show what is prepared.
+    ready: HashMap<String, String>,
+    /// Components the scan could not authenticate, with the stamp it saw and the reason.
+    rejected: HashMap<String, Rejected>,
 }
+struct Rejected {
+    stamp: Option<String>,
+    retry_at: Instant,
+    reason: &'static str,
+}
+
+/// Failures of the component itself: compiling the same bytes again cannot succeed.
+fn deterministic(code: &str) -> bool {
+    matches!(
+        code,
+        "invalid_module"
+            | "precompiled_rejected"
+            | "undeclared_import"
+            | "unsupported_feature"
+            | "compile_size_limit_exceeded"
+            | "unsupported_string_encoding"
+            | "missing_handler_export"
+            | "invalid_handler_signature"
+    )
+}
+
 impl Registry {
     pub fn new(max_pending: usize) -> Self {
         Self {
@@ -107,31 +133,20 @@ impl Registry {
     fn finish(&self, digest: &str, result: Result) {
         let mut state = self.state.lock().unwrap();
         let entry = state.entries.get_mut(digest).unwrap();
-        let success = result.is_ok();
-        if let Err(code) = &result {
-            // Validation rejections are deterministic. Resource, child and platform
-            // failures may recover at a capped, growing backoff.
-            let deterministic = matches!(
-                *code,
-                "invalid_module"
-                    | "precompiled_rejected"
-                    | "undeclared_import"
-                    | "unsupported_feature"
-                    | "compile_size_limit_exceeded"
-                    | "unsupported_string_encoding"
-                    | "missing_handler_export"
-                    | "invalid_handler_signature"
-            );
-            if !deterministic {
-                let delay =
-                    RETRY_DELAY.saturating_mul(1 << entry.attempts.saturating_sub(1).min(6));
-                entry.retry_at = Some(Instant::now() + delay.min(MAX_RETRY_DELAY));
-            }
+        let prepared = result.as_ref().ok().map(|loaded| loaded.key.clone());
+        // Validation rejections are deterministic. Resource, child and platform
+        // failures may recover at a capped, growing backoff.
+        if let Err(code) = &result
+            && !deterministic(code)
+        {
+            let delay = RETRY_DELAY.saturating_mul(1 << entry.attempts.saturating_sub(1).min(6));
+            entry.retry_at = Some(Instant::now() + delay.min(MAX_RETRY_DELAY));
         }
         *entry.ticket.result.lock().unwrap() = Some(result);
         entry.ticket.changed.notify_all();
-        if success {
+        if let Some(key) = prepared {
             state.entries.remove(digest);
+            state.ready.insert(digest.to_owned(), key);
         }
     }
 }
@@ -159,11 +174,68 @@ impl Ticket {
     }
 }
 
+/// The answer to a component status request. It reads the registry and file metadata only:
+/// it enqueues nothing and waits for no compilation.
+pub(super) fn status(shared: &Shared, digests: &[String]) -> Vec<u8> {
+    let cache = shared.cache();
+    let components: Vec<_> = digests
+        .iter()
+        .map(|digest| {
+            let (state, reason) = state_of(shared, &cache, digest);
+            let mut component = serde_json::json!({"digest": digest, "state": state});
+            if let Some(reason) = reason {
+                component["reason"] = reason.into();
+            }
+            component
+        })
+        .collect();
+    serde_json::json!({"version": "1", "type": "component_status", "components": components})
+        .to_string()
+        .into_bytes()
+}
+
+fn state_of(shared: &Shared, cache: &Cache, digest: &str) -> (&'static str, Option<&'static str>) {
+    match shared.platform.component(digest) {
+        Component::Missing => return ("unknown", None),
+        Component::Invalid => return ("failed", Some("artifact_signature_invalid")),
+        Component::Present => {}
+    }
+    // Without a cache nothing is ever prepared, and the scan does not run.
+    if !cache.enabled() {
+        return ("unknown", None);
+    }
+    // Read before locking: a changed stamp means the scan has yet to look again.
+    let stamp = shared.platform.preparation_stamp(digest);
+    let state = shared.compilations.state.lock().unwrap();
+    if state
+        .ready
+        .get(digest)
+        .is_some_and(|key| cache.contains(key))
+    {
+        return ("ready", None);
+    }
+    if let Some(rejected) = state.rejected.get(digest)
+        && rejected.stamp == stamp
+    {
+        return ("failed", Some(rejected.reason));
+    }
+    if let Some(entry) = state.entries.get(digest)
+        && let Some(Err(code)) = &*entry.ticket.result.lock().unwrap()
+    {
+        if deterministic(code) {
+            return ("failed", Some("artifact_rejected"));
+        }
+        if entry.attempts >= MAX_BACKGROUND_ATTEMPTS {
+            return ("failed", Some("compile_failed"));
+        }
+    }
+    ("preparing", None)
+}
+
 pub(super) fn work(shared: Arc<Shared>) {
     let mut seen = HashSet::<String>::new();
     let mut next_scan = Instant::now();
-    let mut rejected = HashMap::new();
-    let mut background_attempts = HashMap::<String, (Option<String>, usize)>::new();
+    let mut stamps = HashMap::<String, Option<String>>::new();
     while !shared.stop.load(Ordering::Acquire) {
         let next = shared.compilations.state.lock().unwrap().queue.pop_front();
         if let Some((digest, bytes)) = next {
@@ -187,18 +259,23 @@ pub(super) fn work(shared: Arc<Shared>) {
                 continue;
             }
             {
+                let cache = shared.cache();
                 let mut state = shared.compilations.state.lock().unwrap();
                 seen.retain(|digest| {
                     // Successful preparation needs no retry, even if evidence changes.
                     // Every invocation still verifies its current evidence independently.
+                    // Only a cache entry that is gone is prepared again.
                     if !state.entries.contains_key(digest) {
-                        return true;
+                        let cached = state.ready.get(digest).is_some_and(|k| cache.contains(k));
+                        if !cached {
+                            state.ready.remove(digest);
+                        }
+                        return cached;
                     }
-                    let (stamp, attempts) = background_attempts.get_mut(digest).unwrap();
+                    let stamp = stamps.get_mut(digest).unwrap();
                     let current = shared.platform.preparation_stamp(digest);
                     if *stamp != current {
                         *stamp = current;
-                        *attempts = 0;
                         if state
                             .entries
                             .get(digest)
@@ -208,11 +285,10 @@ pub(super) fn work(shared: Arc<Shared>) {
                         }
                         return false;
                     }
-                    *attempts >= MAX_BACKGROUND_ATTEMPTS
-                        || state
-                            .entries
-                            .get(digest)
-                            .is_none_or(|entry| entry.retry_at.is_none_or(|at| Instant::now() < at))
+                    state.entries.get(digest).is_none_or(|entry| {
+                        entry.attempts >= MAX_BACKGROUND_ATTEMPTS
+                            || entry.retry_at.is_none_or(|at| Instant::now() < at)
+                    })
                 });
             }
             // Failed reads and verification are retried: sync publishes the signature
@@ -229,33 +305,60 @@ pub(super) fn work(shared: Arc<Shared>) {
                     continue;
                 }
                 let stamp = shared.platform.preparation_stamp(&digest);
-                if rejected.get(&digest).is_some_and(|(previous, at)| {
-                    previous == &stamp && (stamp.is_some() || Instant::now() < *at)
-                }) {
+                if shared
+                    .compilations
+                    .state
+                    .lock()
+                    .unwrap()
+                    .rejected
+                    .get(&digest)
+                    .is_some_and(|previous| {
+                        previous.stamp == stamp
+                            && (stamp.is_some() || Instant::now() < previous.retry_at)
+                    })
+                {
                     continue;
                 }
                 let mut verified = false;
-                let prepared = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if let Ok(bytes) = shared.platform.artifact(&digest)
-                        && shared.platform.verify_artifact(&revision, &digest, &bytes)
-                    {
-                        verified = true;
-                        return shared.compilations.enqueue(digest.clone(), bytes).is_ok();
-                    }
-                    false
-                }))
-                .unwrap_or(false);
+                let mut reason = "artifact_signature_invalid";
+                let prepared =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        match shared.platform.artifact(&digest) {
+                            Ok(bytes)
+                                if shared.platform.verify_artifact(&revision, &digest, &bytes) =>
+                            {
+                                verified = true;
+                                shared.compilations.enqueue(digest.clone(), bytes).is_ok()
+                            }
+                            Ok(_) => false,
+                            Err(_) => {
+                                reason = "artifact_unavailable";
+                                false
+                            }
+                        }
+                    }))
+                    .unwrap_or(false);
                 if prepared {
-                    let entry = background_attempts
-                        .entry(digest.clone())
-                        .or_insert((stamp, 0));
-                    entry.1 += 1;
+                    stamps.insert(digest.clone(), stamp);
+                    shared
+                        .compilations
+                        .state
+                        .lock()
+                        .unwrap()
+                        .rejected
+                        .remove(&digest);
                     seen.insert(digest);
                     // Drain this compilation before reading another artifact.
                     next_scan = Instant::now() + SCAN_INTERVAL;
                     break;
                 } else if !verified {
-                    rejected.insert(digest, (stamp, Instant::now() + MAX_RETRY_DELAY));
+                    let rejected = Rejected {
+                        stamp,
+                        retry_at: Instant::now() + MAX_RETRY_DELAY,
+                        reason,
+                    };
+                    let mut state = shared.compilations.state.lock().unwrap();
+                    state.rejected.insert(digest, rejected);
                 }
             }
             #[cfg(any(test, feature = "qualification-hooks"))]

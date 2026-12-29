@@ -1,7 +1,7 @@
 //! Audited native load boundary (ADR 0013). Every check precedes the single load.
 #![allow(unsafe_code)]
 
-use super::{Cache, MAX_ENTRY_BYTES, MAX_MANIFEST_BYTES, Manifest, Provenance};
+use super::{Cache, MAX_ENTRY_BYTES, MAX_MANIFEST_BYTES, Manifest, Provenance, Stamp};
 use crate::artifact::Error;
 use crate::artifact::cache_key::CacheKey;
 use crate::artifact::supervisor::MAX_COMPILED_OUTPUT_BYTES;
@@ -63,7 +63,8 @@ pub(super) fn engine() -> Result<Engine, Error> {
     Engine::new(&config).map_err(|_| super::error("trusted_cache_unavailable"))
 }
 
-fn read(path: &Path) -> Result<Vec<u8>, &'static str> {
+/// The entry's bytes and the stamp of the file as it was before they were read.
+fn read(path: &Path) -> Result<(Vec<u8>, Stamp), &'static str> {
     // NOFOLLOW rejects symlinks; NONBLOCK prevents a FIFO from blocking before fstat.
     let file = OpenOptions::new()
         .read(true)
@@ -74,6 +75,7 @@ fn read(path: &Path) -> Result<Vec<u8>, &'static str> {
     if !metadata.is_file() || metadata.len() > MAX_ENTRY_BYTES as u64 {
         return Err("not_bounded_regular_file");
     }
+    let stamp = Stamp::of(&metadata);
     let mut bytes = Vec::new();
     file.take(MAX_ENTRY_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
@@ -81,7 +83,7 @@ fn read(path: &Path) -> Result<Vec<u8>, &'static str> {
     if bytes.len() > MAX_ENTRY_BYTES {
         return Err("not_bounded_regular_file");
     }
-    Ok(bytes)
+    Ok((bytes, stamp))
 }
 
 pub(super) fn cached(
@@ -93,9 +95,16 @@ pub(super) fn cached(
     witness!(cache, LoadEvent::Read);
     #[cfg(any(test, feature = "qualification-hooks"))]
     cache.hooks.reach(super::hooks::Stage::Read);
-    match read(path).and_then(|bytes| verified(cache, &bytes, key, expected, true)) {
-        Ok(loaded) => Some(loaded),
+    let loaded = read(path).and_then(|(bytes, stamp)| {
+        verified(cache, &bytes, key, expected, true).map(|loaded| (loaded, stamp))
+    });
+    match loaded {
+        Ok((loaded, stamp)) => {
+            cache.trust(key.as_str(), Some(stamp));
+            Some(loaded)
+        }
         Err(reason) => {
+            cache.trust(key.as_str(), None);
             if reason != "unavailable" {
                 eprintln!("compiled_code_cache_rejected reason={reason}");
             }

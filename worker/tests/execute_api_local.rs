@@ -3444,3 +3444,354 @@ fn background_preparation_stops_retrying_an_always_failing_compiler() {
     assert_eq!(spawns(), 3);
     drop(server);
 }
+
+// --- component status ----------------------------------------------------------------------
+
+/// A component directory and trust roots, as the dispatcher's sync leaves them.
+struct Components {
+    dir: TempDir,
+}
+
+impl Components {
+    fn new(label: &str) -> Self {
+        let dir = TempDir::new(label);
+        std::fs::create_dir_all(dir.0.join("artifacts")).unwrap();
+        std::fs::create_dir_all(dir.0.join("roots")).unwrap();
+        let key_id = artifact_evidence(&Self::digest(b"")).key_id;
+        std::fs::write(
+            dir.0.join("roots").join(format!("{key_id}.json")),
+            serde_json::to_vec(&artifact_root()).unwrap(),
+        )
+        .unwrap();
+        Self { dir }
+    }
+
+    fn digest(bytes: &[u8]) -> String {
+        format!("sha256:{:x}", Sha256::digest(bytes))
+    }
+
+    fn path(&self, digest: &str, suffix: &str) -> std::path::PathBuf {
+        self.dir
+            .0
+            .join("artifacts")
+            .join(format!("{}{suffix}", &digest[7..]))
+    }
+
+    fn sign(&self, digest: &str) {
+        std::fs::write(
+            self.path(digest, ".signature.json"),
+            serde_json::to_vec(&artifact_evidence(digest)).unwrap(),
+        )
+        .unwrap();
+    }
+
+    /// Signature first, then the component, as the sync publishes them.
+    fn add(&self, bytes: &[u8]) -> String {
+        let digest = Self::digest(bytes);
+        self.sign(&digest);
+        std::fs::write(self.path(&digest, ".wasm"), bytes).unwrap();
+        digest
+    }
+
+    fn start(&self, change: impl FnOnce(&mut ServerConfig)) -> Server {
+        use falcone_serverless_worker::server::LocalPlatform;
+        let mut config = config(&self.dir, 2);
+        change(&mut config);
+        let platform = LocalPlatform::new(self.dir.0.join("artifacts"))
+            .with_trust_roots(self.dir.0.join("roots"));
+        Server::start(config, Arc::new(platform)).unwrap()
+    }
+}
+
+fn status_request(digests: &[&str]) -> String {
+    json!({"version": "1", "type": "component_status", "digests": digests}).to_string()
+}
+
+/// The state and, for a failure, the reason of each digest, in request order.
+fn statuses(server: &Server, digests: &[&str]) -> Vec<String> {
+    let reply = post(
+        server.execute_addr(),
+        "/v1/components",
+        status_request(digests).as_bytes(),
+    );
+    assert_eq!(reply.status, 200);
+    let body = reply.json();
+    assert_eq!(body["version"], "1");
+    assert_eq!(body["type"], "component_status");
+    let components = body["components"].as_array().unwrap();
+    assert_eq!(components.len(), digests.len());
+    components
+        .iter()
+        .zip(digests)
+        .map(|(component, digest)| {
+            // Nothing but the digest asked about, its state and a reason: no path, no tenant.
+            let mut expected = json!({"digest": digest, "state": component["state"]});
+            let state = component["state"].as_str().unwrap().to_owned();
+            if state != "failed" {
+                assert_eq!(component, &expected);
+                return state;
+            }
+            expected["reason"] = component["reason"].clone();
+            assert_eq!(component, &expected);
+            format!("failed:{}", component["reason"].as_str().unwrap())
+        })
+        .collect()
+}
+
+fn wait_status(server: &Server, digest: &str, wanted: &str) {
+    let until = Instant::now() + LONG;
+    loop {
+        let state = statuses(server, &[digest]).remove(0);
+        if state == wanted {
+            return;
+        }
+        assert!(Instant::now() < until, "{wanted} not reached: {state}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn scans(server: &Server, more: usize) {
+    let wanted = server.hooks().preparation_scans.load(Ordering::Acquire) + more;
+    let until = Instant::now() + LONG;
+    while server.hooks().preparation_scans.load(Ordering::Acquire) < wanted {
+        assert!(Instant::now() < until);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn a_component_added_while_the_worker_runs_is_unknown_then_preparing_then_ready() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let components = Components::new("status-lifecycle");
+    let server = components.start(|_| {});
+    let (arrived, reached) = mpsc::channel();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let count = Arc::new(AtomicUsize::new(0));
+    let compiles = count.clone();
+    server.cache_hooks().set(move |stage| {
+        if stage == Stage::Compile {
+            compiles.fetch_add(1, Ordering::AcqRel);
+            let _ = arrived.send(());
+            let _ = held.lock().unwrap().recv_timeout(LONG);
+        }
+    });
+    let bytes = success();
+    let digest = Components::digest(&bytes);
+    assert_eq!(statuses(&server, &[&digest]), ["unknown"]);
+    // The signature alone is a component that has not arrived yet.
+    components.sign(&digest);
+    scans(&server, 2);
+    assert_eq!(statuses(&server, &[&digest]), ["unknown"]);
+    components.add(&bytes);
+    assert_eq!(statuses(&server, &[&digest]), ["preparing"]);
+    reached.recv_timeout(LONG).unwrap();
+    // A second component waits its turn behind the held compile; the answer does not.
+    let queued = components.add(&spin());
+    let absent = Components::digest(b"never added");
+    let started = Instant::now();
+    assert_eq!(
+        statuses(&server, &[&digest, &queued, &absent]),
+        ["preparing", "preparing", "unknown"]
+    );
+    assert!(started.elapsed() < Duration::from_millis(100));
+    drop(release);
+    wait_status(&server, &digest, "ready");
+    wait_status(&server, &queued, "ready");
+    assert_eq!(count.load(Ordering::Acquire), 2);
+    // A removed cache entry is prepared again; a removed component is unknown.
+    for entry in std::fs::read_dir(components.dir.0.join("cache")).unwrap() {
+        std::fs::remove_file(entry.unwrap().path()).unwrap();
+    }
+    wait_status(&server, &digest, "ready");
+    wait_status(&server, &queued, "ready");
+    assert_eq!(count.load(Ordering::Acquire), 4);
+    std::fs::remove_file(components.path(&digest, ".wasm")).unwrap();
+    assert_eq!(statuses(&server, &[&digest]), ["unknown"]);
+}
+
+#[test]
+fn a_truncated_or_replaced_cache_entry_is_not_ready_and_is_prepared_again() {
+    use falcone_serverless_worker::cache::hooks::Stage;
+    let components = Components::new("status-damaged-cache");
+    let digest = components.add(&success());
+    let server = components.start(|_| {});
+    wait_status(&server, &digest, "ready");
+    let entry = std::fs::read_dir(components.dir.0.join("cache"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let (release, held) = mpsc::channel::<()>();
+    let held = Mutex::new(held);
+    let count = Arc::new(AtomicUsize::new(0));
+    let compiles = count.clone();
+    server.cache_hooks().set(move |stage| {
+        if stage == Stage::Compile {
+            compiles.fetch_add(1, Ordering::AcqRel);
+            let _ = held.lock().unwrap().recv_timeout(LONG);
+        }
+    });
+    let truncate = || {
+        let file = std::fs::OpenOptions::new().write(true).open(&entry);
+        file.unwrap().set_len(8).unwrap();
+    };
+    // Other bytes of the same length, renamed over the entry.
+    let replace = || {
+        let other = entry.with_extension("other");
+        let length = std::fs::metadata(&entry).unwrap().len();
+        std::fs::write(&other, vec![0; length as usize]).unwrap();
+        std::fs::rename(other, &entry).unwrap();
+    };
+    let damages: [&dyn Fn(); 2] = [&truncate, &replace];
+    for (round, damage) in damages.into_iter().enumerate() {
+        damage();
+        assert_eq!(statuses(&server, &[&digest]), ["preparing"]);
+        release.send(()).unwrap();
+        wait_status(&server, &digest, "ready");
+        assert_eq!(count.load(Ordering::Acquire), round + 1);
+    }
+    // The recovered entry serves the call without another compilation.
+    let reply = post(
+        server.execute_addr(),
+        "/v1/execute",
+        Spec::new(&digest).request().to_string().as_bytes(),
+    );
+    assert_eq!(reply.status, 200);
+    assert_eq!(count.load(Ordering::Acquire), 2);
+}
+
+#[test]
+fn a_component_is_ready_again_after_a_restart_with_a_warm_cache() {
+    let components = Components::new("status-restart");
+    let digest = components.add(&success());
+    let server = components.start(|_| {});
+    wait_status(&server, &digest, "ready");
+    drop(server);
+    let entries = std::fs::read_dir(components.dir.0.join("cache")).unwrap();
+    assert_eq!(entries.count(), 1);
+    let server = components.start(|_| {});
+    wait_status(&server, &digest, "ready");
+    assert_eq!(
+        post(
+            server.execute_addr(),
+            "/v1/execute",
+            Spec::new(&digest).request().to_string().as_bytes()
+        )
+        .status,
+        200
+    );
+}
+
+#[test]
+fn a_damaged_component_is_failed_with_a_stable_reason_until_it_is_replaced() {
+    let components = Components::new("status-damaged");
+    let server = components.start(|_| {});
+    // Authentic bytes that are no component.
+    let invalid = components.add(b"invalid component");
+    wait_status(&server, &invalid, "failed:artifact_rejected");
+    // Bytes that no longer match what was signed.
+    let bytes = success();
+    let damaged = Components::digest(&bytes);
+    components.sign(&damaged);
+    std::fs::write(components.path(&damaged, ".wasm"), &bytes[..8]).unwrap();
+    wait_status(&server, &damaged, "failed:artifact_signature_invalid");
+    // A damaged signature file, which the scan never takes as a candidate.
+    let unsigned = components.add(&spin());
+    std::fs::write(components.path(&unsigned, ".signature.json"), b"{").unwrap();
+    wait_status(&server, &unsigned, "failed:artifact_signature_invalid");
+    scans(&server, 2);
+    assert_eq!(
+        statuses(&server, &[&invalid, &damaged]),
+        [
+            "failed:artifact_rejected",
+            "failed:artifact_signature_invalid"
+        ]
+    );
+    components.add(&bytes);
+    wait_status(&server, &damaged, "ready");
+    components.sign(&unsigned);
+    wait_status(&server, &unsigned, "ready");
+}
+
+#[test]
+fn a_component_the_compiler_cannot_build_is_failed_after_the_last_background_attempt() {
+    use std::os::unix::fs::PermissionsExt;
+    let components = Components::new("status-compiler");
+    let wrapper = components.dir.0.join("compiler");
+    std::fs::write(&wrapper, "#!/bin/sh\nexit 1\n").unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let digest = components.add(&success());
+    let server = components.start(|config| config.compiler = wrapper);
+    assert_eq!(statuses(&server, &[&digest]), ["preparing"]);
+    wait_status(&server, &digest, "failed:compile_failed");
+}
+
+#[test]
+fn component_status_needs_the_dispatcher_identity_and_at_most_sixteen_digests() {
+    let harness = Harness::new(1);
+    let digest = Components::digest(b"absent");
+    let body = status_request(&[&digest]);
+    let wrong = identity::Signing::new();
+    let forged = format!("Bearer {}", wrong.token("test", &identity::claims()));
+    for authorization in [None, Some("Bearer nonsense"), Some(forged.as_str())] {
+        let reply = post_as(
+            harness.execute_addr(),
+            "/v1/components",
+            authorization,
+            body.as_bytes(),
+        );
+        assert_eq!(reply.status, 401);
+        assert_eq!(reply.json()["reason"], "service_identity_denied");
+    }
+    let sixteen = vec![digest.as_str(); 16];
+    assert_eq!(statuses(&harness.server, &sixteen), ["unknown"; 16]);
+    let upper = digest.to_uppercase();
+    for invalid in [
+        status_request(&[]),
+        status_request(&[digest.as_str(); 17]),
+        status_request(&["../../etc/passwd"]),
+        status_request(&[&upper]),
+        json!({"version": "1", "type": "component_status", "digests": [digest], "path": "/"})
+            .to_string(),
+    ] {
+        let reply = post(harness.execute_addr(), "/v1/components", invalid.as_bytes());
+        assert_eq!(
+            code(&reply),
+            (400, "invalid_request".into(), "malformed_message".into())
+        );
+    }
+    let elsewhere = post(harness.control_addr(), "/v1/components", body.as_bytes());
+    assert_eq!(elsewhere.status, 404);
+    assert_eq!(harness.world.artifact_reads.load(Ordering::Acquire), 0);
+}
+
+#[test]
+fn component_status_answers_within_100_ms_while_every_execution_slot_is_busy() {
+    let components = Components::new("status-busy");
+    let ready = components.add(&success());
+    let spinning = components.add(&spin());
+    let server = components.start(|_| {});
+    wait_status(&server, &ready, "ready");
+    wait_status(&server, &spinning, "ready");
+    let addr = server.execute_addr();
+    let running = [Spec::blocking(&spinning), Spec::blocking(&spinning)].map(|spec| {
+        let body = spec.with(|s| s.timeout_ms = 3000).request().to_string();
+        std::thread::spawn(move || post(addr, "/v1/execute", body.as_bytes()))
+    });
+    assert!(server.wait_running(2, LONG).is_some());
+    for _ in 0..5 {
+        let started = Instant::now();
+        assert_eq!(statuses(&server, &[ready.as_str(); 16]), ["ready"; 16]);
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+    assert_eq!(server.running(), 2);
+    for execution in running {
+        execution.join().unwrap();
+    }
+}

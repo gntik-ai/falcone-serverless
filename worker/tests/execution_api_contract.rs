@@ -1910,3 +1910,49 @@ fn poison_and_transient_delivery_fixtures_keep_replay_identity_in_both_modes() {
         }
     }
 }
+
+// --- component status ----------------------------------------------------------------------
+
+#[test]
+fn the_component_status_schema_and_parser_agree() {
+    use falcone_serverless_worker::api::parse_component_status;
+    let schema = json_file(&contract_dir().join("component-status.v1.schema.json"));
+    let schema = jsonschema::validator_for(&schema).unwrap();
+    let digest = format!("sha256:{}", "a".repeat(64));
+    let request = |digests: Vec<&str>| serde_json::json!({"version": "1", "type": "component_status", "digests": digests});
+    let mut extra = request(vec![&digest]);
+    extra["path"] = "/".into();
+    let upper = digest.to_uppercase();
+    for (document, accepted) in [
+        (request(vec![&digest]), true),
+        (request(vec![&digest; 16]), true),
+        (request(vec![]), false),
+        (request(vec![&digest; 17]), false),
+        (request(vec!["sha256:ab"]), false),
+        (request(vec![&upper]), false),
+        (extra, false),
+    ] {
+        assert_eq!(schema.is_valid(&document), accepted, "{document}");
+        let parsed = parse_component_status(document.to_string().as_bytes());
+        assert_eq!(parsed.is_ok(), accepted, "{document}");
+    }
+    let response = |component: Value| serde_json::json!({"version": "1", "type": "component_status", "components": [component]});
+    for (state, reason, accepted) in [
+        ("ready", None, true),
+        ("preparing", None, true),
+        ("unknown", None, true),
+        ("failed", Some("compile_failed"), true),
+        ("failed", None, false),
+        ("ready", Some("compile_failed"), false),
+    ] {
+        let mut component = serde_json::json!({"digest": digest, "state": state});
+        if let Some(reason) = reason {
+            component["reason"] = reason.into();
+        }
+        assert_eq!(
+            schema.is_valid(&response(component)),
+            accepted,
+            "{state} {reason:?}"
+        );
+    }
+}

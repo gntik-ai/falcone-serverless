@@ -13,11 +13,13 @@ use crate::artifact::validate::validate;
 use ring::{hmac, rand::SecureRandom, rand::SystemRandom};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::fs::{self, OpenOptions};
+use std::collections::HashMap;
+use std::fs::{self, Metadata, OpenOptions};
 use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 pub const CONTRACT_VERSION: u32 = 3;
@@ -54,6 +56,26 @@ impl Manifest {
     }
 }
 
+/// Identity and version of an entry file. A write, truncation or replacement changes it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    file: (u64, u64),
+    length: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+}
+
+impl Stamp {
+    fn of(metadata: &Metadata) -> Self {
+        Self {
+            file: (metadata.dev(), metadata.ino()),
+            length: metadata.len(),
+            modified: (metadata.mtime(), metadata.mtime_nsec()),
+            changed: (metadata.ctime(), metadata.ctime_nsec()),
+        }
+    }
+}
+
 fn error(code: &'static str) -> Error {
     Error { code, import: None }
 }
@@ -77,6 +99,8 @@ pub struct Cache {
     supervisor: Supervisor,
     child: PathBuf,
     enabled: bool,
+    /// By key, the entry file this owner last published or authenticated. Shared by forks.
+    trusted: Arc<Mutex<HashMap<String, Stamp>>>,
     #[cfg(any(test, feature = "qualification-hooks"))]
     hooks: std::sync::Arc<hooks::Hooks>,
     #[cfg(test)]
@@ -156,6 +180,7 @@ impl Cache {
             supervisor: Supervisor::new(child.clone()),
             child,
             enabled: true,
+            trusted: Arc::default(),
             #[cfg(any(test, feature = "qualification-hooks"))]
             hooks: std::sync::Arc::default(),
             #[cfg(test)]
@@ -173,6 +198,7 @@ impl Cache {
             supervisor: Supervisor::new(self.child.clone()),
             child: self.child.clone(),
             enabled: self.enabled,
+            trusted: self.trusted.clone(),
             #[cfg(any(test, feature = "qualification-hooks"))]
             hooks: self.hooks.clone(),
             #[cfg(test)]
@@ -246,6 +272,33 @@ impl Cache {
     /// Whether trusted cache reads and publication are enabled.
     pub fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Whether the entry of this [`Loaded::key`] is still the file this owner published or
+    /// last authenticated, and no load has rejected it since. Reads metadata only: every load
+    /// still authenticates the entry.
+    pub fn contains(&self, key: &str) -> bool {
+        if !self.enabled {
+            return false;
+        }
+        let Some(trusted) = self.trusted_entries().get(key).copied() else {
+            return false;
+        };
+        fs::symlink_metadata(self.directory.join(format!("{key}.cache")))
+            .is_ok_and(|metadata| metadata.is_file() && Stamp::of(&metadata) == trusted)
+    }
+
+    fn trusted_entries(&self) -> std::sync::MutexGuard<'_, HashMap<String, Stamp>> {
+        self.trusted.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Record the entry file that can be relied on for `key`, or that there is none.
+    fn trust(&self, key: &str, stamp: Option<Stamp>) {
+        let mut trusted = self.trusted_entries();
+        match stamp {
+            Some(stamp) => trusted.insert(key.to_owned(), stamp),
+            None => trusted.remove(key),
+        };
     }
 
     /// Load an owner-authenticated entry for a digest validated by the caller.
@@ -369,13 +422,14 @@ impl Cache {
         let loaded = load::verified(self, &entry, &key, &expected, false)
             .map_err(|_| error("trusted_cache_unavailable"))?;
         if self.enabled {
-            self.publish(&path, &entry, limits, cancelled)?;
+            self.publish(key.as_str(), &path, &entry, limits, cancelled)?;
         }
         Ok(loaded)
     }
 
     fn publish(
         &self,
+        key: &str,
         path: &Path,
         entry: &[u8],
         limits: CompileLimits,
@@ -404,6 +458,9 @@ impl Cache {
         stage!(self, Publish);
         active(limits, cancelled)?;
         fs::rename(&staged.0, path).map_err(|_| error("trusted_cache_unavailable"))?;
+        // Of the written file itself, so a later replacement of the path never matches. Taken
+        // after the rename, which changes the file's change time.
+        self.trust(key, file.metadata().ok().map(|m| Stamp::of(&m)));
         Ok(())
     }
 }
@@ -421,5 +478,33 @@ pub fn verdict(result: &Result<Loaded, Error>) -> (&'static str, Option<&'static
     match result {
         Ok(_) => ("accepted", None),
         Err(error) => ("rejected", Some(error.code)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rejected_load_invalidates_an_entry_whose_metadata_is_unchanged() {
+        let directory =
+            std::env::temp_dir().join(format!("falcone-cache-reject-{}", std::process::id()));
+        let cache = Cache::new(&directory, "unused").unwrap();
+        let digest = [7; 32];
+        let key = CacheKey::new(
+            digest,
+            ENGINE_VERSION,
+            std::env::consts::ARCH,
+            ENGINE_CONFIG,
+            INTERFACE_VERSION,
+        )
+        .unwrap();
+        let path = directory.join(format!("{}.cache", key.as_str()));
+        fs::write(&path, b"not an entry").unwrap();
+        cache.trust(key.as_str(), Some(Stamp::of(&fs::metadata(&path).unwrap())));
+        assert!(cache.contains(key.as_str()));
+        assert!(cache.fork().lookup(digest).is_none());
+        assert!(!cache.contains(key.as_str()));
+        fs::remove_dir_all(directory).unwrap();
     }
 }

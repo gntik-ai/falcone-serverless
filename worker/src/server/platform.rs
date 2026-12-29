@@ -43,6 +43,16 @@ pub enum Unavailable {
     Failed,
 }
 
+/// What the component directory holds for a digest.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Component {
+    /// Not there, or not completely there yet.
+    Missing,
+    Present,
+    /// There, with provenance that can never authenticate it.
+    Invalid,
+}
+
 /// The system boundary of the worker: where artifacts come from and how the credential is
 /// bound to capabilities. Both calls may block; the server supervises them under the
 /// execution's deadline and leaves them at `until` or on cancel.
@@ -54,6 +64,11 @@ pub trait Platform: Send + Sync + 'static {
     ) -> Vec<(String, String)> {
         let _ = handled;
         Vec::new()
+    }
+
+    /// The component's presence, for the status request. Must not block or read the artifact.
+    fn component(&self, _: &str) -> Component {
+        Component::Missing
     }
 
     /// Change marker for preparation inputs; absent markers use capped retry polling.
@@ -156,6 +171,29 @@ fn bounded_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Optio
 }
 
 impl Platform for LocalPlatform {
+    fn component(&self, digest: &str) -> Component {
+        let Some(hex) = digest.strip_prefix("sha256:") else {
+            return Component::Missing;
+        };
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Component::Missing;
+        }
+        let signature = self.directory.join(format!("{hex}.signature.json"));
+        if !signature.is_file() || !self.directory.join(format!("{hex}.wasm")).is_file() {
+            return Component::Missing;
+        }
+        // The same evidence the preparation scan accepts as a candidate.
+        match bounded_json::<crate::artifact_signature::Evidence>(&signature) {
+            Some(evidence)
+                if evidence.provenance.artifact_digest == digest
+                    && crate::artifact_signature::key_id_valid(&evidence.key_id) =>
+            {
+                Component::Present
+            }
+            _ => Component::Invalid,
+        }
+    }
+
     fn preparation_stamp(&self, digest: &str) -> Option<String> {
         let hex = digest.strip_prefix("sha256:")?;
         let signature = self.directory.join(format!("{hex}.signature.json"));
