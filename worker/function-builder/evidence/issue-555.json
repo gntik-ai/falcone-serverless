@@ -1,0 +1,144 @@
+{
+  "issue": 555,
+  "date": "2026-12-29",
+  "scope": "non-production",
+  "sourceBuilds": false,
+  "securityQualified": false,
+  "rule": {
+    "namePattern": "^[A-Za-z_][A-Za-z0-9_]*$",
+    "maxSettings": 32,
+    "refusedNameParts": [
+      "SECRET",
+      "PASSWORD",
+      "TOKEN",
+      "KEY",
+      "CREDENTIAL"
+    ],
+    "refusedNamePartsIgnoreCase": true,
+    "maxValueUtf8Bytes": 4096,
+    "maxValuesTotalUtf8Bytes": 16384,
+    "maxRequestBytes": 131072,
+    "refusalCode": "SETTING_NOT_ALLOWED"
+  },
+  "digests": {
+    "docs/contracts/language-profile-matrix.json": "sha256:32e22f2aa88226ee95c7484991b0a58a4490b9c25971884853fa5af3819e2c6e",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:32e22f2aa88226ee95c7484991b0a58a4490b9c25971884853fa5af3819e2c6e",
+    "docs/contracts/language-profile-matrix.schema.json": "sha256:d8ced53db2ceb17c157cc15a67ac6eebcac3e25b4c1101d26cf30257b2b525fb",
+    "worker/function-builder/builder.py": "sha256:77690a6dca93902cb268fad97adef33e7c90ae214a6186f6951ab46f81e3029b",
+    "worker/function-builder/js_builder.py": "sha256:b32509527990b72011fea24e739498181ea3f8b424f2a9c2f681be444619b484",
+    "worker/function-builder/go_builder.py": "sha256:ab230418de12888bf4861506fe550489857f046f3e9dc3eff37b80b9f2c65c91",
+    "worker/function-builder/java_builder.py": "sha256:28d8a9a1cfd64123faceffcbce634e3b4bb8d6e3cd5b31b1374bc6eb7535900a",
+    "worker/function-builder/dotnet_builder.py": "sha256:9401e60f34fe6abdc50dfe88390047399130c641363555c18edaf77ebe2a1eb4",
+    "worker/function-builder/qualify.py": "sha256:8a721255aca579f36ec96cfd7fa9923c09067ddf9922cdd192011f203e98e075",
+    "worker/function-builder/cluster_backend.py": "sha256:be73c2ab3ba015d9df08a08ad7b4944ca0928f925ff2de211b4f622dec262357",
+    "worker/function-builder/compare_no_settings.py": "sha256:c5cbc723d4e0eabaf09d7ed52f4a300ccb7f8a411c335be1709fd3c319732759"
+  },
+  "method": "Restricted pods in in-falcone-staging ran the published image of commit 99b76b9 with this change's builder files mounted over its own. The five builder modules in that image were checked to equal that commit's. No image of this change was built.",
+  "noSettingsComparison": {
+    "baselineImage": "ghcr.io/gntik-ai/falcone-function-builder:sha-99b76b920305fde79d0daf1c6a0f9537c61cda88",
+    "summary": "Go: byte for byte equal. Python, JavaScript, TypeScript, Java and .NET: the unchanged baseline did not repeat its own bytes in two builds, so byte equality could not be tested; source and wrapper digests, imports and other build records are equal.",
+    "languages": {
+      "python": {
+        "baselineReproducible": false,
+        "bytesIdentical": null,
+        "baseline": [
+          "sha256:bd4e5f205159e486eeaaf01fafe01976d83f5038d66fd1ab88fa1292d16a046e",
+          "sha256:8706ef1e7bf867d3b93533677aee6b7e2815afa5b4c286e55ef57caa3c2047cd"
+        ],
+        "current": "sha256:322475ca0166c9f9950b5ad1e87087d65fcaeb6ebd9a3a77c4433c9439ab5fcf",
+        "sizes": [
+          18447121,
+          18512624,
+          18439875
+        ],
+        "wrapperDigest": "sha256:861a1f5634b9e7988d7e0220970fbb55563bc802d53d5b91f1faf7a469d938f4"
+      },
+      "javascript": {
+        "baselineReproducible": false,
+        "bytesIdentical": null,
+        "baseline": [
+          "sha256:65c39e459225e32eb7e93a9ec7ea22744c9d11cf09709a8f8a4f28a98c64fc35",
+          "sha256:c85a9f31f2fc43f6c7fd01119b95ada54a0a377d29cd7a37dd80d0214621653e"
+        ],
+        "current": "sha256:8fe9bdf7e5c99e254c780f64e98337bd154fc9793e82d02c87cbb9e06662a14d",
+        "sizes": [
+          12119495,
+          12119579,
+          12119449
+        ],
+        "wrapperDigest": "sha256:3061fb8c990361ac25351a63fa0bea09fce135104ba2c9c765091486d6c2d385"
+      },
+      "typescript": {
+        "baselineReproducible": false,
+        "bytesIdentical": null,
+        "baseline": [
+          "sha256:aa1d0ea53ea70bd020bc3d823133fd4afb7cfc7715c9866d1dd98f730817063f",
+          "sha256:3f809fcea982b3b6eef27dbcafe9536da01c96141fa1efbadcb49d9cf6a8b625"
+        ],
+        "current": "sha256:4661e8ab63a4181a3629c0c2d109a9cbe8c40410a96b896965aeedfe241fb5c5",
+        "sizes": [
+          12119537,
+          12119445,
+          12119489
+        ],
+        "wrapperDigest": "sha256:3061fb8c990361ac25351a63fa0bea09fce135104ba2c9c765091486d6c2d385"
+      },
+      "go": {
+        "baselineReproducible": true,
+        "bytesIdentical": true,
+        "baseline": [
+          "sha256:be578ccfb5a600da3efbded3881edee399e64499c5f8ddd32298db80e4b1f8ba",
+          "sha256:be578ccfb5a600da3efbded3881edee399e64499c5f8ddd32298db80e4b1f8ba"
+        ],
+        "current": "sha256:be578ccfb5a600da3efbded3881edee399e64499c5f8ddd32298db80e4b1f8ba",
+        "sizes": [
+          475504,
+          475504,
+          475504
+        ],
+        "wrapperDigest": "sha256:de15d195f0f1d71ea54cf1645aa23945ca1979255ad9fb9a93a7879b0ce338fb"
+      },
+      "java": {
+        "baselineReproducible": false,
+        "bytesIdentical": null,
+        "baseline": [
+          "sha256:4d65c8e553bec6cbe90548665c83134e73c3f2bdc1bda4e6647f68fd6a93efa1",
+          "sha256:9330685a34dde584b6eaa297b8e6e7326a2dc72cab22c73b91cc7f30bd38be20"
+        ],
+        "current": "sha256:67a0d6188797f99420c30c08278a8173c563c9440a2be0138b603d933c90f646",
+        "sizes": [
+          13176588,
+          13176537,
+          13176544
+        ],
+        "wrapperDigest": "sha256:e3288c9808a7854d21df3db27a628ef3469fd81d5ec0a08900cdc164f802c15e"
+      },
+      "dotnet": {
+        "baselineReproducible": false,
+        "bytesIdentical": null,
+        "baseline": [
+          "sha256:9d9b183e74f1c704454c2674a3d9dc053b7708ab17734b1fe49e815771ae3467",
+          "sha256:1645f16081e1cb2bd856ef6695827998337455ef41a6f4aadd2ca1058094b578"
+        ],
+        "current": "sha256:8ea1af2617d6ed189df4ff8803d549958dd78f30746dc785aaf9f84691b440ea",
+        "sizes": [
+          3703472,
+          3703472,
+          3703472
+        ],
+        "wrapperDigest": "sha256:e8faf5bb0c523a9acefca8f178cd126feb4dac551077191de9157e19f4f92e46"
+      }
+    }
+  },
+  "settingsQualification": {
+    "command": "qualify.py --backend cluster --settings-only --overlay",
+    "result": "PASS: 22 cases in the worker engine (function_builder_runtime builder_components): GREETING and mode_x in all six languages, with MODE_X, a 4 KiB value and 16 KiB in total; previously allowed settings and the API_KEY refusal in JavaScript, TypeScript, Go, Java and .NET."
+  },
+  "previouslyAllowedPython": "PASS: APP_NAME settings and settings-runtime components built and run in the worker engine.",
+  "limits": [
+    "The assembled image of this change is built and qualified in full by the pull request CI job.",
+    "Staging verification belongs to the next builder release."
+  ],
+  "matrixVersion": "14",
+  "deployment": "Before rendering from this commit the administrator must approve matrix revision 14 and set matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json. This change does neither."
+}

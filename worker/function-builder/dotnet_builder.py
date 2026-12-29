@@ -171,7 +171,7 @@ def normalize_random(module):
 
 def build(host, args, out, deadline):
     try:
-        request = json.loads(host.read(args.input, 'request.json', host.MAX_RESULT))
+        request = json.loads(host.read(args.input, 'request.json', host.MAX_REQUEST))
         source = host.read(args.input, 'Function.cs', host.MAX_SOURCE)
         if (not isinstance(request, dict) or type(request.get('version')) is not int or request.get('version') != 1
                 or request.get('language') != 'dotnet'):

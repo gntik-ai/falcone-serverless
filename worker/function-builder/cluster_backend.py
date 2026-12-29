@@ -13,7 +13,13 @@ def command(*args, data=None, check=True):
                           timeout=45)
 
 
-def build(image, inputs, output, language='python'):
+# The checkout's files that the image copies to /opt/function-builder and that decide what a build
+# produces. Mounting them over a published image tries this checkout's builder without an image build.
+OVERLAY = ('builder.py', 'js_builder.py', 'go_builder.py', 'java_builder.py', 'dotnet_builder.py',
+           'check_source.mjs', 'wrapper.py.in', 'wrapper.go.in', 'wrapper.cs.in')
+
+
+def build(image, inputs, output, language='python', overlay=None):
     if os.environ.get('FS_TEST_CLUSTER') != '1':
         raise ValueError('SKIP: FS_TEST_CLUSTER=1 is required for cluster qualification')
     mode = os.environ.get('FS_TEST_NAMESPACE_MODE', 'create')
@@ -37,12 +43,19 @@ def build(image, inputs, output, language='python'):
             'networking.k8s.io/v1' if kind == 'NetworkPolicy' else 'v1'),
             kind=kind, metadata=metadata, **body)).encode())
     try:
-        create('ConfigMap', {'binaryData': {name: base64.b64encode((inputs / name).read_bytes()).decode()
-                                          for name in ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java', 'dotnet': 'Function.cs'}[language], 'request.json')}})
+        files = ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java', 'dotnet': 'Function.cs'}[language], 'request.json')
+        overlaid = OVERLAY if overlay else ()
+        create('ConfigMap', {'binaryData': {name: base64.b64encode((directory / name).read_bytes()).decode()
+                                          for directory, names in ((inputs, files), (overlay, overlaid))
+                                          for name in names}})
         create('NetworkPolicy', {'spec': {'podSelector': {'matchLabels': labels},
                                          'policyTypes': ['Ingress', 'Egress'], 'ingress': [], 'egress': []}})
-        mounts = [{'name': name, 'mountPath': path, **({'readOnly': True} if name == 'input' else {})}
-                  for name, path in [('input', '/in'), ('output', '/out'), ('work', '/work'), ('tmp', '/tmp')]]
+        mounts = [{'name': name, 'mountPath': path}
+                  for name, path in [('output', '/out'), ('work', '/work'), ('tmp', '/tmp')]]
+        # A subPath mount is a regular file; a mounted directory has links, which the builder refuses.
+        mounts += [{'name': 'input', 'mountPath': directory + file, 'subPath': file, 'readOnly': True}
+                   for directory, names in (('/in/', files), ('/opt/function-builder/', overlaid))
+                   for file in names]
         create('Pod', {'spec': dict(automountServiceAccountToken=False, restartPolicy='Never',
             activeDeadlineSeconds=600,
             securityContext=dict(runAsNonRoot=True, runAsUser=65532, runAsGroup=65532, fsGroup=65532,

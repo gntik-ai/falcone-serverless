@@ -157,7 +157,7 @@ def translate(host, work, source, deadline, environment=None):
 def build(host, args, out, deadline):
     Rejected, digest = host.Rejected, host.digest
     try:
-        request = json.loads(host.read(args.input, 'request.json', host.MAX_RESULT))
+        request = json.loads(host.read(args.input, 'request.json', host.MAX_REQUEST))
         source = host.read(args.input, 'Function.java', host.MAX_SOURCE)
         if (not isinstance(request, dict) or type(request.get('version')) is not int or request.get('version') != 1
                 or request.get('language') != 'java'):

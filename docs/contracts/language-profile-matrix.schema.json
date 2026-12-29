@@ -2067,7 +2067,10 @@
       "if": {
         "properties": {
           "matrixVersion": {
-            "const": "13"
+            "enum": [
+              "13",
+              "14"
+            ]
           }
         },
         "required": [

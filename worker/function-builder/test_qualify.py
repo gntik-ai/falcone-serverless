@@ -41,7 +41,7 @@ class QualificationTests(unittest.TestCase):
                     result['build']['compiler'] = owner['profiles'][language]['evidence'][language + 'BuildAllowance']['compiler']
                 if request['name'] == 'settings':
                     result['build']['environment'] = dict(names=['APP_NAME'], digest='sha256:' + hashlib.sha256('{"APP_NAME":"café"}'.encode()).hexdigest())
-                if request['name'].startswith('settings-') and request['language'] != 'python' and request['environment']:
+                if request['name'].startswith('settings-') and request['environment']:
                     encoded = json.dumps(request['environment'], sort_keys=True, ensure_ascii=False,
                                          separators=(',', ':')).encode()
                     result['build']['environment'] = dict(names=sorted(request['environment']),

@@ -175,7 +175,7 @@ def merge_core(host, launch, work, module, deadline, stubs=STUBS, stub_directory
 
 def build(host, args, out, deadline):
     try:
-        request = json.loads(host.read(args.input, 'request.json', host.MAX_RESULT))
+        request = json.loads(host.read(args.input, 'request.json', host.MAX_REQUEST))
         source = host.read(args.input, 'source.go', host.MAX_SOURCE)
         if (not isinstance(request, dict) or type(request.get('version')) is not int or request.get('version') != 1
                 or request.get('language') != 'go'):

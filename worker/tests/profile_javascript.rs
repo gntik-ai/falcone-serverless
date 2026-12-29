@@ -177,7 +177,7 @@ fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
     // Revisions 9–13 add build allowances and source HTTP; qualification still describes revision 8.
-    assert_eq!(matrix["matrixVersion"], "13");
+    assert_eq!(matrix["matrixVersion"], "14");
     assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("8"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),
