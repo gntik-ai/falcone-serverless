@@ -395,10 +395,11 @@ fn documented_workloads_interfaces_and_negative_diagnostics() {
         &fs::read_to_string(root().join("../docs/contracts/language-profile-matrix.json")).unwrap(),
     )
     .unwrap();
-    // The manifest predates the clock, which revision 16 appends for source builds.
+    // The manifest predates the clock and secrets interfaces added for source builds.
     let mut allowed_json: Vec<_> = allowed.iter().map(|v| v.as_str().unwrap()).collect();
     assert!(!allowed_json.contains(&"falcone:host/clock@0.2.0"));
     allowed_json.push("falcone:host/clock@0.2.0");
+    allowed_json.push("falcone:host/secrets@0.2.0");
     assert_eq!(
         matrix["profiles"]["go"]["allowedInterfaces"],
         serde_json::json!(allowed_json)

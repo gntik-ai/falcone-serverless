@@ -681,7 +681,6 @@ fn production_worker_excludes_capability_test_hook() {
     );
     let output = Command::new("cargo")
         .args(build.split_whitespace().skip(1))
-        .env("CARGO_BUILD_JOBS", "2")
         .current_dir(root)
         .output()
         .unwrap();
