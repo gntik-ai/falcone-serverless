@@ -30,6 +30,7 @@ mod secrets;
 mod supervise;
 mod sweep;
 pub mod usage;
+mod warmup;
 
 pub use http::Deadlines;
 pub use platform::{ArtifactFiles, Component, LocalPlatform, Platform, Secret, Unavailable};
@@ -83,6 +84,9 @@ pub struct ServerConfig {
     /// `SECRET_UNAVAILABLE`.
     pub secrets_endpoint: Option<SecretsEndpoint>,
     pub cache_dir: std::path::PathBuf,
+    /// The longest readiness waits after a start for the components then present to be
+    /// prepared; zero, the default, does not wait.
+    pub ready_after_prepare: Duration,
     /// A prepared component goes once its source has been gone this long; `None` keeps it.
     pub cache_unused_after: Option<Duration>,
     /// A cache that stays above this size is reported; it never removes a component sooner
@@ -125,6 +129,7 @@ impl ServerConfig {
             job_profiles: Default::default(),
             secrets_endpoint: None,
             cache_dir,
+            ready_after_prepare: Duration::ZERO,
             cache_unused_after: Some(CACHE_UNUSED_AFTER),
             cache_max_bytes: None,
             memory_cache_count: 16,
@@ -366,6 +371,7 @@ pub(crate) struct Shared {
     pub(crate) platform: Arc<dyn Platform>,
     cache: Mutex<Cache>,
     compilations: compilation::Registry,
+    warmup: warmup::Warmup,
     memory: memory::Memory,
     /// Running executions and last use, by component digest.
     uses: Mutex<HashMap<String, sweep::Use>>,
@@ -500,7 +506,14 @@ impl Server {
         let mut cache = Cache::new(&config.cache_dir, &config.compiler)
             .map_err(|error| std::io::Error::other(error.code))?;
         cache.set_enabled(std::env::var_os("FS_CODE_CACHE_DISABLED").is_none());
+        // With the cache disabled nothing is ever prepared, so nothing is waited for.
+        let warmup = warmup::Warmup::new(if cache.enabled() {
+            config.ready_after_prepare
+        } else {
+            Duration::ZERO
+        });
         let shared = Arc::new(Shared {
+            warmup,
             identity,
             platform,
             cache: Mutex::new(cache),
@@ -527,6 +540,14 @@ impl Server {
                 .name("component-preparation".into())
                 .spawn(move || compilation::work(compiler_shared))?,
         ];
+        if !shared.warmup.over() {
+            let shared = shared.clone();
+            threads.push(
+                std::thread::Builder::new()
+                    .name("preparation-wait".into())
+                    .spawn(move || warmup::watch(&shared))?,
+            );
+        }
         for (listener, control) in [(execute, false), (control, true)] {
             let shared = shared.clone();
             threads.push(

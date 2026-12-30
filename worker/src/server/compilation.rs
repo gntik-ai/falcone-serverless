@@ -1,5 +1,5 @@
 //! Worker-owned, serialized compilation shared by digest and independent of callers.
-use super::{Component, Shared, supervise, sweep};
+use super::{Component, Shared, supervise, sweep, warmup};
 use crate::artifact::supervisor::CompileLimits;
 use crate::cache::{Cache, Loaded};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -210,7 +210,11 @@ pub(super) fn status(shared: &Shared, digests: &[String]) -> Vec<u8> {
         .into_bytes()
 }
 
-fn state_of(shared: &Shared, cache: &Cache, digest: &str) -> (&'static str, Option<&'static str>) {
+pub(super) fn state_of(
+    shared: &Shared,
+    cache: &Cache,
+    digest: &str,
+) -> (&'static str, Option<&'static str>) {
     match shared.platform.component(digest) {
         Component::Missing => return ("unknown", None),
         Component::Invalid => return ("failed", Some("artifact_signature_invalid")),
@@ -254,6 +258,7 @@ pub(super) fn work(shared: Arc<Shared>) {
     let mut next_sweep = Instant::now();
     let mut stamps = HashMap::<String, Option<String>>::new();
     let mut sweeper = sweep::sweeper(&shared);
+    warmup::first_scan(&shared);
     while !shared.stop.load(Ordering::Acquire) {
         // Due whether or not compilations are queued, which steady requests can keep true.
         // Also with the cache disabled: an earlier process may have left entries.
@@ -319,10 +324,12 @@ pub(super) fn work(shared: Arc<Shared>) {
             }
             // Failed reads and verification are retried: sync publishes the signature
             // before the component, and trust roots can arrive later as well.
-            let candidates = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut candidates = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 shared.platform.preparation_candidates(&seen)
             }))
             .unwrap_or_default();
+            // Without a wait there is no first-scan order and the platform's order stays.
+            candidates.sort_by_cached_key(|(_, digest)| shared.warmup.position(digest));
             for (revision, digest) in candidates {
                 if shared.stop.load(Ordering::Acquire) || shared.compilations.pending() != 0 {
                     break;

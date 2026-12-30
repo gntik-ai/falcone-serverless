@@ -4134,3 +4134,319 @@ fn removal_fails_until_permissions_return() {
 
 #[path = "support/memory_cache.rs"]
 mod memory_cache;
+
+// --- readiness waits for preparation (#560) ------------------------------------------------
+
+/// The local platform with the background preparation of chosen digests held back, and what
+/// the worker reported about its wait.
+struct Watched {
+    inner: falcone_serverless_worker::server::LocalPlatform,
+    held: Mutex<std::collections::HashSet<String>>,
+    released: std::sync::Condvar,
+    /// Digests in the order the background preparation took them.
+    order: Mutex<Vec<String>>,
+    lines: Mutex<Vec<String>>,
+}
+
+impl Watched {
+    fn new(components: &Components, held: &[&str]) -> Arc<Self> {
+        use falcone_serverless_worker::server::LocalPlatform;
+        Arc::new(Self {
+            inner: LocalPlatform::new(components.dir.0.join("artifacts"))
+                .with_trust_roots(components.dir.0.join("roots")),
+            held: Mutex::new(held.iter().map(|d| d.to_string()).collect()),
+            released: Default::default(),
+            order: Default::default(),
+            lines: Default::default(),
+        })
+    }
+
+    fn release(&self, digest: &str) {
+        self.held.lock().unwrap().remove(digest);
+        self.released.notify_all();
+    }
+
+    fn lines(&self) -> Vec<String> {
+        self.lines.lock().unwrap().clone()
+    }
+
+    /// Waits until the background preparation has taken `digest`.
+    fn taken(&self, digest: &str) {
+        let until = Instant::now() + LONG;
+        while !self.order.lock().unwrap().iter().any(|d| d == digest) {
+            assert!(Instant::now() < until, "preparation did not start");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+}
+
+impl Platform for Watched {
+    fn preparation_candidates(
+        &self,
+        handled: &std::collections::HashSet<String>,
+    ) -> Vec<(String, String)> {
+        self.inner.preparation_candidates(handled)
+    }
+    fn present_components(&self) -> Vec<String> {
+        self.inner.present_components()
+    }
+    fn component(&self, digest: &str) -> falcone_serverless_worker::server::Component {
+        self.inner.component(digest)
+    }
+    fn component_time(&self, digest: &str) -> Option<std::time::SystemTime> {
+        self.inner.component_time(digest)
+    }
+    fn preparation_stamp(&self, digest: &str) -> Option<String> {
+        self.inner.preparation_stamp(digest)
+    }
+    fn preparation_waited(&self, line: &str) {
+        self.lines.lock().unwrap().push(line.to_owned());
+    }
+    fn ready(&self) -> bool {
+        self.inner.ready()
+    }
+    fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable> {
+        self.inner.artifact(digest)
+    }
+    fn verify_artifact(&self, revision: &str, digest: &str, bytes: &[u8]) -> bool {
+        // Executions authenticate on their own threads and are never held.
+        if std::thread::current().name() == Some("component-preparation") {
+            self.order.lock().unwrap().push(digest.to_owned());
+            let held = self.held.lock().unwrap();
+            drop(
+                self.released
+                    .wait_timeout_while(held, LONG, |held| held.contains(digest))
+                    .unwrap(),
+            );
+        }
+        self.inner.verify_artifact(revision, digest, bytes)
+    }
+    fn bind(
+        &self,
+        context: &Context,
+        credential: Secret,
+    ) -> Result<Arc<dyn Bindings>, Unavailable> {
+        self.inner.bind(context, credential)
+    }
+}
+
+fn waiting(components: &Components, platform: &Arc<Watched>, limit: Duration) -> Server {
+    use falcone_serverless_worker::server::ProbeConfig;
+    let mut config = config(&components.dir, 2);
+    config.ready_after_prepare = limit;
+    config.probe = Some(ProbeConfig {
+        addr: "127.0.0.1:0".parse().unwrap(),
+        startup_path: "/startupz".into(),
+        readiness_path: "/readyz".into(),
+    });
+    Server::start(config, platform.clone()).unwrap()
+}
+
+fn probe_status(server: &Server, path: &str) -> u16 {
+    let mut stream = connect(server.probe_addr().unwrap());
+    write!(stream, "GET {path} HTTP/1.1\r\nHost: worker\r\n\r\n").unwrap();
+    read_reply(stream).expect("a probe response").status
+}
+
+fn wait_ready(server: &Server) {
+    let until = Instant::now() + LONG;
+    while probe_status(server, "/readyz") != 200 {
+        assert!(Instant::now() < until, "never ready");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
+/// The one line of the ended wait holds exactly these values and a duration.
+fn assert_wait_line(platform: &Watched, prepared: usize, failed: usize, timed_out: bool) {
+    let lines = platform.lines();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let start = format!(
+        "component_preparation_wait_ended prepared={prepared} failed={failed} duration_ms="
+    );
+    let duration = lines[0]
+        .strip_prefix(&start)
+        .and_then(|rest| rest.strip_suffix(&format!(" timed_out={timed_out}")))
+        .unwrap_or_else(|| panic!("{}", lines[0]));
+    duration.parse::<u64>().unwrap();
+}
+
+/// Sets the component's file time, `age` before now.
+fn aged(components: &Components, digest: &str, age: u64) {
+    std::fs::File::options()
+        .write(true)
+        .open(components.path(digest, ".wasm"))
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - Duration::from_secs(age))
+        .unwrap();
+}
+
+#[test]
+fn readiness_waits_for_every_component_newest_first_while_execute_answers() {
+    let components = Components::new("wait-order");
+    let middle = components.add(&success());
+    let oldest = components.add(&spin());
+    let newest = components.add(&guest(&[], 2, &[(1024, OK_JSON)], &ret(OK_JSON.len())));
+    aged(&components, &newest, 10);
+    aged(&components, &middle, 100);
+    aged(&components, &oldest, 1000);
+    let platform = Watched::new(&components, &[&oldest]);
+    let server = waiting(&components, &platform, LONG);
+    platform.taken(&oldest);
+    assert_eq!(
+        *platform.order.lock().unwrap(),
+        [newest.clone(), middle.clone(), oldest.clone()]
+    );
+    wait_status(&server, &newest, "ready");
+    wait_status(&server, &middle, "ready");
+    assert_eq!(probe_status(&server, "/readyz"), 503);
+    assert_eq!(probe_status(&server, "/startupz"), 200);
+    assert_eq!(probe_status(&server, "/livez"), 200);
+    let reply = post(
+        server.execute_addr(),
+        "/v1/execute",
+        Spec::new(&middle).request().to_string().as_bytes(),
+    );
+    assert_eq!(reply.status, 200);
+    assert!(platform.lines().is_empty());
+    platform.release(&oldest);
+    wait_ready(&server);
+    assert_wait_line(&platform, 3, 0, false);
+    // A later component is prepared in the background and takes nothing away.
+    let bytes = logging("later", 1);
+    let later = Components::digest(&bytes);
+    platform.held.lock().unwrap().insert(later.clone());
+    components.add(&bytes);
+    platform.taken(&later);
+    assert_eq!(statuses(&server, &[&later]), ["preparing"]);
+    assert_eq!(probe_status(&server, "/readyz"), 200);
+    platform.release(&later);
+    wait_status(&server, &later, "ready");
+    assert_eq!(platform.lines().len(), 1);
+}
+
+#[test]
+fn failed_components_do_not_hold_readiness() {
+    let components = Components::new("wait-failed");
+    components.add(&success());
+    components.add(b"invalid component");
+    let unsigned = components.add(&spin());
+    let mut evidence = artifact_evidence(&unsigned);
+    evidence.signature[0] ^= 1;
+    std::fs::write(
+        components.path(&unsigned, ".signature.json"),
+        serde_json::to_vec(&evidence).unwrap(),
+    )
+    .unwrap();
+    let platform = Watched::new(&components, &[]);
+    let server = waiting(&components, &platform, LONG);
+    wait_ready(&server);
+    assert_wait_line(&platform, 1, 2, false);
+}
+
+#[test]
+fn components_with_unusable_evidence_are_counted_as_failed() {
+    let components = Components::new("wait-evidence");
+    // Present, but never a preparation candidate: nothing else is in the directory.
+    let malformed = components.add(&success());
+    std::fs::write(components.path(&malformed, ".signature.json"), b"{not json").unwrap();
+    let mismatched = components.add(&spin());
+    let other = Components::digest(b"some other component");
+    std::fs::write(
+        components.path(&mismatched, ".signature.json"),
+        serde_json::to_vec(&artifact_evidence(&other)).unwrap(),
+    )
+    .unwrap();
+    // A signature whose component has not arrived is not a present component.
+    components.sign(&other);
+    let platform = Watched::new(&components, &[]);
+    let server = waiting(&components, &platform, LONG);
+    wait_ready(&server);
+    assert_eq!(
+        statuses(&server, &[&malformed, &mismatched]),
+        ["failed:artifact_signature_invalid"; 2]
+    );
+    assert_wait_line(&platform, 0, 2, false);
+}
+
+#[test]
+fn the_time_limit_ends_the_wait_for_preparation() {
+    let components = Components::new("wait-limit");
+    let digest = components.add(&success());
+    let platform = Watched::new(&components, &[&digest]);
+    let limit = Duration::from_secs(2);
+    let started = Instant::now();
+    let server = waiting(&components, &platform, limit);
+    assert_eq!(probe_status(&server, "/readyz"), 503);
+    wait_ready(&server);
+    assert!(started.elapsed() >= limit);
+    assert_eq!(statuses(&server, &[&digest]), ["preparing"]);
+    assert_wait_line(&platform, 0, 0, true);
+    platform.release(&digest);
+    wait_status(&server, &digest, "ready");
+    assert_eq!(platform.lines().len(), 1);
+}
+
+#[test]
+fn a_removed_component_is_no_longer_waited_for() {
+    let components = Components::new("wait-removed");
+    let taken = components.add(&success());
+    let queued = components.add(&spin());
+    aged(&components, &queued, 100);
+    let platform = Watched::new(&components, &[&taken]);
+    let server = waiting(&components, &platform, LONG);
+    platform.taken(&taken);
+    assert_eq!(probe_status(&server, "/readyz"), 503);
+    std::fs::remove_file(components.path(&queued, ".wasm")).unwrap();
+    std::fs::remove_file(components.path(&taken, ".wasm")).unwrap();
+    wait_ready(&server);
+    assert_wait_line(&platform, 0, 0, false);
+    platform.release(&taken);
+}
+
+#[test]
+fn without_a_wait_or_a_component_readiness_is_as_before() {
+    let components = Components::new("wait-zero");
+    let digest = components.add(&success());
+    let platform = Watched::new(&components, &[&digest]);
+    let server = waiting(&components, &platform, Duration::ZERO);
+    assert_eq!(probe_status(&server, "/readyz"), 200);
+    platform.release(&digest);
+    wait_status(&server, &digest, "ready");
+    assert!(platform.lines().is_empty());
+    drop(server);
+
+    let components = Components::new("wait-empty");
+    let platform = Watched::new(&components, &[]);
+    let server = waiting(&components, &platform, LONG);
+    wait_ready(&server);
+    assert_wait_line(&platform, 0, 0, false);
+}
+
+#[test]
+fn with_the_code_cache_disabled_nothing_is_waited_for() {
+    const CHILD: &str = "EXECUTE_API_CACHE_DISABLED_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        // The switch is read from the process environment: a process of its own.
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "with_the_code_cache_disabled_nothing_is_waited_for",
+            ])
+            .env(CHILD, "1")
+            .env("FS_CODE_CACHE_DISABLED", "1")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            output.status.success() && stdout.contains("1 passed"),
+            "{stdout}"
+        );
+        return;
+    }
+    let components = Components::new("wait-disabled");
+    components.add(&success());
+    let platform = Watched::new(&components, &[]);
+    let server = waiting(&components, &platform, LONG);
+    assert_eq!(probe_status(&server, "/readyz"), 200);
+    assert!(platform.lines().is_empty());
+}

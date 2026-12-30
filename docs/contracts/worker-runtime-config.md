@@ -199,6 +199,20 @@ second, between compilations, also while compilations are queued.
 [runtime metric catalogue revision 1.2](runtime-metrics/v1.2/README.md). If the port cannot be bound, the worker logs
 `metrics_unavailable` and serves without it.
 
+## Readiness after a start (#560)
+
+Versions 2 and 3 additionally accept the following optional key. Version 1 rejects it and does
+not wait.
+
+| key | unit | default | meaning |
+| --- | --- | --- | --- |
+| ready_after_prepare_ms | ms | 0 | The longest `readiness_probe_path` stays 503 after a start while the components then present are prepared. `0` to `1800000`; `0` does not wait. |
+
+A negative value, a larger one or one that is not an integer stops the start, and
+`--check-config` refuses it, with `ready_after_prepare_ms: must be an integer from 0 to 1800000`.
+The `effective` output of `--check-config` holds the key, also when it is left at `0`. See
+[readiness after a start](worker-execution-api/execution-api-v1.md#readiness-after-a-start-560).
+
 ## Dispatcher identity (#508)
 
 Versions 2 and 3 additionally accept the closed `service_identity` table described
@@ -237,7 +251,8 @@ instantiation and uses HTTP 409 `runtime_mode_not_supported`, reason
 `serve` binds `probe_port` separately from `listen_port` and `control_port`.
 Unauthenticated GET requests to `startup_probe_path` (default `/startupz`) and
 `readiness_probe_path` (default `/readyz`) return 200 only while both dependencies
-are accessible, otherwise 503. Liveness is fixed at `GET /livez` (no additional
+are accessible, otherwise 503. With `ready_after_prepare_ms` above `0` the readiness path,
+not the startup path, also [waits after a start](#readiness-after-a-start-560). Liveness is fixed at `GET /livez` (no additional
 configuration key); it returns 200 independently of dependencies. Other methods
 and paths, including execute, cancel and update, return 404 on this listener.
 Execute and control listeners continue to refuse all probe paths.
