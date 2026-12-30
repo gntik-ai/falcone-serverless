@@ -45,6 +45,8 @@ fn serve(shared: &Shared, stream: &mut TcpStream) {
             .as_ref()
             .is_some_and(|identity| identity.ready())
             && shared.platform.ready()
+            // Only readiness waits for preparation: startup must not restart the pod for it.
+            && (head.path != probe.readiness_path || shared.warmup.over())
     } else {
         return not_found(stream, deadlines);
     };

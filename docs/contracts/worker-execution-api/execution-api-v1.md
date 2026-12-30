@@ -662,7 +662,8 @@ interactive requests. Jobs use `job_profiles` independently.
 `serve` also binds `probe_port`: GET `startup_probe_path` (default `/startupz`)
 and `readiness_probe_path` (default `/readyz`) check fresh service-identity JWKS
 reachability and local artifact-directory accessibility. GET `/livez` is fixed
-and independent of those checks. See [runtime configuration](../worker-runtime-config.md#interactive-admission-and-probes-513)
+and independent of those checks. With `ready_after_prepare_ms` above `0`, readiness also
+[waits after a start](#readiness-after-a-start-560). See [runtime configuration](../worker-runtime-config.md#interactive-admission-and-probes-513)
 for the precise definitions and #506's configuration keys. Probe paths need no
 token and are unavailable on execute/control; execution operations are unavailable
 on the probe listener. Draining is outside this change.
@@ -675,6 +676,36 @@ Falcone pins a copy of this contract and maps worker failures generically rather
 than by reason; a later refresh of that copy is needed and accepted for alpha.
 R3 requires a second review and administrator approval before merge. This change
 performs no deployment or image release.
+
+### Readiness after a start (#560)
+
+The optional version 2/3 runtime setting `ready_after_prepare_ms`
+([runtime configuration](../worker-runtime-config.md#readiness-after-a-start-560)) changes what
+`readiness_probe_path` (`/readyz`) means after a start. At `0`, the default, nothing changes.
+Above `0` it additionally answers `503` until every component that was present when the first
+scan ran (component and signature file in the component directory) is `ready` or `failed` as
+[component status](#component-status) reports it, or until that many milliseconds have passed
+since the start, whichever comes first.
+
+- A `failed` component is not waited for, so it never keeps the worker from becoming ready.
+  A component removed from the directory during the wait is no longer waited for.
+- A component counts once: what happens to it after it was `ready` or `failed` does not matter.
+- Components that arrive later are not waited for and are prepared in the background.
+  Once over, the wait never starts again; the other reasons for not being ready are unchanged.
+- With the code cache disabled, or with no component present, nothing is waited for.
+- Only readiness changes. `startup_probe_path`, `/livez` and every operation of the execute and
+  control listeners answer as before, so the pod is not restarted while it prepares.
+- With the wait configured, the first scan prepares the components in the order of the
+  modification time of their `.wasm` files, the most recent first, so that what was deployed
+  last is ready first when the time runs out. A call still has its component compiled as
+  before. Components that arrive later follow those of the first scan.
+
+When the wait ends the worker logs one line with counts and a duration only:
+
+    component_preparation_wait_ended prepared=<n> failed=<n> duration_ms=<n> timed_out=<true|false>
+
+Removed components and those still unprepared at the time limit are in neither count. With the
+code cache disabled there is no wait and no line.
 
 ### Process-local loaded component retention (RC 1)
 

@@ -58,6 +58,9 @@ pub struct RuntimeConfig {
     pub execute_api: Option<ExecuteApiConfig>,
 }
 
+/// The largest `ready_after_prepare_ms`: thirty minutes.
+const MAX_READY_AFTER_PREPARE_MS: u64 = 1_800_000;
+
 /// What version 2 adds to version 1 for the execution API.
 #[derive(Debug, Clone, Eq, PartialEq)]
 pub struct ExecuteApiConfig {
@@ -74,6 +77,8 @@ pub struct ExecuteApiConfig {
     pub cache_unused_after_ms: u64,
     /// The compiled code cache's size limit; 0 sets none.
     pub cache_max_bytes: u64,
+    /// The longest readiness waits after a start for component preparation; 0 does not wait.
+    pub ready_after_prepare_ms: u64,
     pub memory_cache_count: u64,
     pub memory_cache_bytes: u64,
 }
@@ -87,6 +92,7 @@ impl Default for ExecuteApiConfig {
             secrets_endpoint: None,
             cache_unused_after_ms: 3_600_000,
             cache_max_bytes: 0,
+            ready_after_prepare_ms: 0,
             memory_cache_count: 16,
             memory_cache_bytes: 128 * 1024 * 1024,
         }
@@ -127,6 +133,12 @@ impl RuntimeConfig {
         (ms != 0).then(|| std::time::Duration::from_millis(ms))
     }
 
+    /// The `version = 2` key `ready_after_prepare_ms`; zero when absent.
+    pub fn ready_after_prepare(&self) -> std::time::Duration {
+        let extension = self.execute_api.clone().unwrap_or_default();
+        std::time::Duration::from_millis(extension.ready_after_prepare_ms)
+    }
+
     /// The `version = 2` key `cache_max_bytes`; `None` when absent or 0.
     pub fn cache_max_bytes(&self) -> Option<u64> {
         let bytes = self.execute_api.clone().unwrap_or_default().cache_max_bytes;
@@ -159,6 +171,10 @@ impl RuntimeConfig {
                 extension.cache_unused_after_ms.into(),
             );
             object.insert("cache_max_bytes".into(), extension.cache_max_bytes.into());
+            object.insert(
+                "ready_after_prepare_ms".into(),
+                extension.ready_after_prepare_ms.into(),
+            );
             object.insert(
                 "memory_cache_count".into(),
                 extension.memory_cache_count.into(),
@@ -318,6 +334,18 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
             }
             extension.secrets_endpoint = Some(url.to_owned());
         }
+        if let Some(value) = table.remove("ready_after_prepare_ms") {
+            extension.ready_after_prepare_ms = value
+                .as_integer()
+                .and_then(|number| u64::try_from(number).ok())
+                .filter(|number| *number <= MAX_READY_AFTER_PREPARE_MS)
+                .ok_or_else(|| {
+                    format!(
+                        "ready_after_prepare_ms: must be an integer from 0 to \
+                         {MAX_READY_AFTER_PREPARE_MS}"
+                    )
+                })?;
+        }
         for (field, target) in [
             (
                 "cache_unused_after_ms",
@@ -394,6 +422,36 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+
+    #[test]
+    fn ready_after_prepare_is_bounded_effective_and_documented() {
+        let base = "version = 2\npool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'\n";
+        for (line, wanted) in [
+            ("", 0),
+            ("ready_after_prepare_ms = 0", 0),
+            ("ready_after_prepare_ms = 480000", 480_000),
+            ("ready_after_prepare_ms = 1800000", 1_800_000),
+        ] {
+            let config = super::load_from_str(&format!("{base}{line}")).unwrap();
+            assert_eq!(config.ready_after_prepare().as_millis(), wanted);
+            assert_eq!(
+                config.effective().unwrap()["ready_after_prepare_ms"],
+                wanted as u64
+            );
+        }
+        for value in ["-1", "1800001", "'480000'", "1.5", "true", "[]"] {
+            let error = super::load_from_str(&format!("{base}ready_after_prepare_ms = {value}"))
+                .unwrap_err();
+            assert_eq!(
+                error, "ready_after_prepare_ms: must be an integer from 0 to 1800000",
+                "{value}"
+            );
+        }
+        let v1 = base.replace("version = 2", "version = 1");
+        let error = super::load_from_str(&format!("{v1}ready_after_prepare_ms = 1")).unwrap_err();
+        assert!(error.contains("ready_after_prepare_ms"), "{error}");
+        assert!(DOC.contains("| ready_after_prepare_ms | ms | 0 |"));
+    }
 
     #[test]
     fn interactive_profiles_are_optional_closed_and_documented() {

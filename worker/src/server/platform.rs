@@ -67,6 +67,16 @@ pub trait Platform: Send + Sync + 'static {
         Vec::new()
     }
 
+    /// Digests of the components that are there, whether or not they can be prepared, for the
+    /// first scan of a worker that waits. [`Platform::component`] classifies each. Platforms
+    /// whose candidates leave out present components must override this.
+    fn present_components(&self) -> Vec<String> {
+        self.preparation_candidates(&Default::default())
+            .into_iter()
+            .map(|(_, digest)| digest)
+            .collect()
+    }
+
     /// The component's presence, for the status request. Must not block or read the artifact.
     fn component(&self, _: &str) -> Component {
         Component::Missing
@@ -76,6 +86,17 @@ pub trait Platform: Send + Sync + 'static {
     /// lets the worker remove what it prepared from it. Missing support keeps everything.
     fn component_left(&self, _: &str) -> bool {
         false
+    }
+
+    /// When the component was last published, for the order of the first scan.
+    fn component_time(&self, _: &str) -> Option<std::time::SystemTime> {
+        None
+    }
+
+    /// Records the one line that reports the end of the wait for preparation after a start.
+    /// It holds counts and a duration only.
+    fn preparation_waited(&self, line: &str) {
+        eprintln!("{line}");
     }
 
     /// Change marker for preparation inputs; absent markers use capped retry polling.
@@ -218,6 +239,21 @@ impl Platform for LocalPlatform {
         }
     }
 
+    fn present_components(&self) -> Vec<String> {
+        let Ok(entries) = std::fs::read_dir(&self.directory) else {
+            return Vec::new();
+        };
+        // By file names only: evidence that can never authenticate is still a component.
+        entries
+            .filter_map(|entry| {
+                let name = entry.ok()?.file_name();
+                let hex = name.to_str()?.strip_suffix(".signature.json")?;
+                let digest = format!("sha256:{hex}");
+                (self.component(&digest) != Component::Missing).then_some(digest)
+            })
+            .collect()
+    }
+
     fn component_left(&self, digest: &str) -> bool {
         let Some(hex) = digest.strip_prefix("sha256:") else {
             return false;
@@ -229,6 +265,13 @@ impl Platform for LocalPlatform {
         self.directory.is_dir()
             && std::fs::symlink_metadata(self.directory.join(format!("{hex}.wasm")))
                 .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+    }
+
+    fn component_time(&self, digest: &str) -> Option<std::time::SystemTime> {
+        let hex = digest.strip_prefix("sha256:")?;
+        std::fs::metadata(self.directory.join(format!("{hex}.wasm")))
+            .and_then(|metadata| metadata.modified())
+            .ok()
     }
 
     fn preparation_stamp(&self, digest: &str) -> Option<String> {
