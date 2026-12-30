@@ -176,8 +176,9 @@ fn interfaces_ok(list: &[String], wit: &BTreeSet<String>) -> Result<(), String> 
 fn manifest_and_both_matrix_copies_agree_with_the_wit() {
     let matrix = matrix();
     let manifest = manifest();
-    // Revisions 9–16 add build allowances, source HTTP, source secrets and the clock; qualification still describes revision 8.
-    assert_eq!(matrix["matrixVersion"], "16");
+    // Revisions 9–16 add build allowances, source HTTP, source secrets and the clock;
+    // revision 17 only refreshes shared recipe digests. Qualification still describes revision 8.
+    assert_eq!(matrix["matrixVersion"], "17");
     assert_eq!(manifest["profile"]["matrix_revision"].as_str(), Some("8"));
     assert_eq!(
         fs::read(worker().join("src/adapters/language-profile-matrix.json")).unwrap(),

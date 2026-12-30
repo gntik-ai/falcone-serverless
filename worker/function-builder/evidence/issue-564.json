@@ -1,0 +1,31 @@
+{
+  "issue": 564,
+  "matrixVersion": "17",
+  "scope": "non-production",
+  "sourceBuilds": false,
+  "securityQualified": false,
+  "contractChange": "Python strips unused name and component-name sections before size enforcement; imports and the 18 MiB limit are unchanged.",
+  "digests": {
+    "docs/contracts/language-profile-matrix.json": "sha256:b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3",
+    "docs/contracts/language-profile-matrix.schema.json": "sha256:3266af9040d84319aba5790400cbdde422dca7c9bd740903e5477286a67385bd",
+    "worker/wit/secrets.wit": "sha256:e456b268ca3db595688bb56deab8704d1f0e98da7d874049f176a3f3d9bbe6c7",
+    "worker/function-builder/builder.py": "sha256:a248b9c7872ddce6eabd9971cac6deb60de13022a62e309786aaf4de0f9662ec",
+    "worker/function-builder/js_builder.py": "sha256:83f3a4947f53e95efd137690c3b0ee9e2872490cf3fbe9461a30faa8a978a856",
+    "worker/function-builder/check_source.mjs": "sha256:42aa4b9cda1b002256619fbe90163ae36d68d77395a28af17c11edb249c8fe62",
+    "worker/function-builder/qualify.py": "sha256:0f5a1b6011f467b6ff2cfed44a91135ef53754e337a9dccca7a668662e3d25c3",
+    "worker/function-builder/go_builder.py": "sha256:28afc04dc2346cf36efdfb8fd5f1124ff6a3e039e0aff3c45234855cf1ce6db4",
+    "worker/function-builder/java_builder.py": "sha256:78a042798e908a33ba0ef96baec187a9f8609ecb5b20a61bc737cacf81418ee2",
+    "worker/function-builder/dotnet_builder.py": "sha256:78dc09de19222022cc7e144fa8d50b60c4d537d4d6eec762fe6c2cae018357be",
+    "worker/function-builder/cluster_backend.py": "sha256:be73c2ab3ba015d9df08a08ad7b4944ca0928f925ff2de211b4f622dec262357",
+    "worker/function-builder/compare_no_settings.py": "sha256:c5cbc723d4e0eabaf09d7ed52f4a300ccb7f8a411c335be1709fd3c319732759",
+    "worker/wit/clock.wit": "sha256:4a07073e840dd2cc2f5aa7f7cc87176fca53257a64cae18e7408dbebf22e37b0",
+    "worker/function-builder/wrapper.py.in": "sha256:0edcb7d0513bce2010e1bd7a519651fea4b5a0effdf88d1b018c9ef3f51d925c",
+    "worker/function-builder/wrapper.go.in": "sha256:de15d195f0f1d71ea54cf1645aa23945ca1979255ad9fb9a93a7879b0ce338fb",
+    "worker/function-builder/wrapper.cs.in": "sha256:e8faf5bb0c523a9acefca8f178cd126feb4dac551077191de9157e19f4f92e46",
+    "worker/function-builder/system-stubs/wall-clock.wat": "sha256:9b52717feef3d8a2d50b35aecfa5c250477241fd9540cb91f0052b8d235ddb60",
+    "worker/function-builder/system-stubs/monotonic-clock.wat": "sha256:34f8b2976ca3beb7327a4bbe495a0a1e03db620359dc63b990c681fd96ac954e"
+  },
+  "qualification": "Repository unit and contract checks only; no new image or cluster qualification is claimed.",
+  "deployment": "Administrator must approve revision 17 and update matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json before rendering."
+}

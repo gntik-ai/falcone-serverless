@@ -390,6 +390,8 @@ def build_python(args, out, deadline):
                  '-o', 'inner.wasm'], deadline, work)
             run(['wac', 'compose', str(ROOT / 'sample.wac'), '--dep',
                  'falcone:python-sample=inner.wasm', '-o', 'component.wasm'], deadline, work)
+            run(['wasm-tools', 'strip', '--delete', '^(name|component-name)$',
+                 'component.wasm', '-o', 'component.wasm'], deadline, work)
             with regular(work, 'component.wasm', sys.maxsize) as component_file:
                 if os.fstat(component_file.fileno()).st_size > MAX_COMPONENT:
                     raise Rejected('COMPONENT_TOO_LARGE', 'Component exceeds 18 MiB')

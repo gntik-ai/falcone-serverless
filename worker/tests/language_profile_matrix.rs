@@ -313,7 +313,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "16", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "17", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -582,7 +582,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "16" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "17" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -1273,7 +1273,7 @@ fn generated_source_world_imports_are_transitively_closed() {
 fn revision_16_adds_exactly_the_clock_interface() {
     const CLOCK: &str = "falcone:host/clock@0.2.0";
     let schema = schema();
-    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let matrix = fixture("valid", "revision-16");
     let previous = fixture("valid", "revision-15");
     validate(&schema, &matrix).unwrap();
     validate(&schema, &previous).unwrap();
@@ -1354,4 +1354,26 @@ fn revision_16_adds_exactly_the_clock_interface() {
     for language in LANGUAGES {
         assert_eq!(matrix["profiles"][language]["status"], "disabled");
     }
+}
+
+#[test]
+fn revision_17_changes_only_shared_recipe_identities() {
+    let previous = fixture("valid", "revision-16");
+    let mut current = read_json(contracts().join("language-profile-matrix.json"));
+    validate(&schema(), &previous).unwrap();
+    validate(&schema(), &current).unwrap();
+    assert_eq!(current["matrixVersion"], "17");
+    current["matrixVersion"] = previous["matrixVersion"].clone();
+    for (language, allowance) in [
+        ("go", "goBuildAllowance"),
+        ("java", "javaBuildAllowance"),
+        ("dotnet", "dotnetBuildAllowance"),
+    ] {
+        for field in ["recipeDigest", "digest"] {
+            let path = format!("/profiles/{language}/evidence/{allowance}/compiler/{field}");
+            assert_ne!(current.pointer(&path), previous.pointer(&path));
+            *current.pointer_mut(&path).unwrap() = previous.pointer(&path).unwrap().clone();
+        }
+    }
+    assert_eq!(current, previous);
 }

@@ -26,7 +26,9 @@ def clock_cases(build, cases):
             ('python', 'py', 'main'), ('javascript', 'js', 'main'), ('typescript', 'ts', 'main'),
             ('go', 'go', 'Main'), ('java', 'java', 'main'), ('dotnet', 'cs', 'Main')]:
         name = 'clock-' + language
-        build((examples / ('clock.' + suffix)).read_bytes(), name, language=language, entrypoint=entrypoint)
+        result = build((examples / ('clock.' + suffix)).read_bytes(), name, language=language, entrypoint=entrypoint)
+        if language == 'python':
+            assert result['componentSize'] <= 18 * 1024 * 1024 - 256 * 1024, 'Python clock needs 256 KiB headroom'
         cases.append(dict(language=language, component=name + '.wasm', clock=True))
 
 

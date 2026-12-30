@@ -55,6 +55,10 @@ checker is the same checker used by `check_sample.py`; the builder additionally
 requires the source-specific owner import list, with no duplicates or missing imports.
 Only the owner handler export is allowed.
 
+Python components have the unused `name` and `component-name` sections stripped
+after composition, before the size check and digest (issue #564); a failed strip
+gives `BUILD_FAILED`.
+
 Success writes `component.wasm` (at most 18 MiB, the deployment validator's
 rounded-up sample limit) and atomically publishes `result.json` with `version:1`,
 `status:"succeeded"`, `artifactDigest`, `componentSize`, `sourceDigest`, `build`
