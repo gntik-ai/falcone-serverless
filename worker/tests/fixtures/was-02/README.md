@@ -181,3 +181,10 @@ The instantiation helper remains qualification-only and consumes the caller's
 engine configuration. Deadline fixtures enable epoch instrumentation explicitly;
 the blocked-read control and cancellation-ignoring child deliberately disable
 both fuel and epochs. This helper is not a production engine/budget admission API.
+
+## Clock (#562)
+
+`clock.wat` calls `falcone:host/clock.now` a given number of times or without end.
+The `--limits-cancellation` cases use it for the host-call budget, a reading after
+the deadline (also with the budget spent), the deadline and cancellation of a
+polling guest, and a narrowed host-to-guest limit.

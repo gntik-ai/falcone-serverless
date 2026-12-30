@@ -87,6 +87,10 @@ fn limits_runner_records_every_limit_and_cancellation_fixture() {
         "buffer_boundaries",
         "guest_deadline",
         "blocked_read",
+        "clock_budget",
+        "clock_late_call",
+        "clock_interruption",
+        "clock_byte_limit",
         "binding_timeout",
         "mutation_cancellation",
         "http_completion_cancellation",
@@ -106,7 +110,7 @@ fn limits_runner_records_every_limit_and_cancellation_fixture() {
 
 #[test]
 fn embedded_sources_match_the_committed_raw_guest_fixtures() {
-    for name in ["buffers", "delayed-mutation", "guest-limits"] {
+    for name in ["buffers", "clock", "delayed-mutation", "guest-limits"] {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let source =
             std::fs::read(root.join(format!("src/qualification/limits_fixtures/{name}.wat")))

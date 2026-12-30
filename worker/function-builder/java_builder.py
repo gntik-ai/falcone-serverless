@@ -31,6 +31,7 @@ RECIPE = (
     'worker/qualification/python/component_metadata.py',
     'worker/src/adapters/javascript/wrapper.mjs',
     'worker/wit/host.wit',
+    'worker/wit/clock.wit',
 )
 # The JavaScript profile's tools that a Java build also runs.
 JAVASCRIPT_TOOLS = (('jco', 'jco'), ('componentizeJs', 'componentize_js'), ('wasiVirt', 'wasi_virt'),
@@ -197,7 +198,7 @@ def build(host, args, out, deadline):
                     languageProfile=dict(name='java', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                     interfaceVersion='0.2.0', imports=imports,
-                    budgets=dict(fuel=FUEL, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=201),
+                    budgets=dict(fuel=FUEL, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=host.max_host_calls(False, False)),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build',
                                     digest=digest(json.dumps(record, sort_keys=True,

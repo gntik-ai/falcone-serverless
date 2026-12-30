@@ -1,0 +1,31 @@
+{
+  "issue": 562,
+  "matrixVersion": "16",
+  "scope": "non-production",
+  "sourceBuilds": false,
+  "securityQualified": false,
+  "contractChange": "New source builds in every language also import falcone:host/clock@0.2.0, a read-only UTC and steady clock. Components built earlier keep their imports and behaviour.",
+  "digests": {
+    "docs/contracts/language-profile-matrix.json": "sha256:e78a50a81c4b22b409d0145c4e34bc1897f4a18255a6248ea0a8b55bc6f672cd",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:e78a50a81c4b22b409d0145c4e34bc1897f4a18255a6248ea0a8b55bc6f672cd",
+    "docs/contracts/language-profile-matrix.schema.json": "sha256:aacfc569a7db8c9b640e5d79cd489dad2ba969b49526460e822094f9e823fedd",
+    "worker/wit/secrets.wit": "sha256:e456b268ca3db595688bb56deab8704d1f0e98da7d874049f176a3f3d9bbe6c7",
+    "worker/function-builder/builder.py": "sha256:56e0abbd17ea7f6444364822e38d680160540023e1684d38cd30cf54551674ef",
+    "worker/function-builder/js_builder.py": "sha256:83f3a4947f53e95efd137690c3b0ee9e2872490cf3fbe9461a30faa8a978a856",
+    "worker/function-builder/check_source.mjs": "sha256:42aa4b9cda1b002256619fbe90163ae36d68d77395a28af17c11edb249c8fe62",
+    "worker/function-builder/qualify.py": "sha256:32209d655daffe143abd36397c36fe8b5844e3b98b128ecb0648233007f2123f",
+    "worker/function-builder/go_builder.py": "sha256:28afc04dc2346cf36efdfb8fd5f1124ff6a3e039e0aff3c45234855cf1ce6db4",
+    "worker/function-builder/java_builder.py": "sha256:78a042798e908a33ba0ef96baec187a9f8609ecb5b20a61bc737cacf81418ee2",
+    "worker/function-builder/dotnet_builder.py": "sha256:78dc09de19222022cc7e144fa8d50b60c4d537d4d6eec762fe6c2cae018357be",
+    "worker/function-builder/cluster_backend.py": "sha256:be73c2ab3ba015d9df08a08ad7b4944ca0928f925ff2de211b4f622dec262357",
+    "worker/function-builder/compare_no_settings.py": "sha256:c5cbc723d4e0eabaf09d7ed52f4a300ccb7f8a411c335be1709fd3c319732759",
+    "worker/wit/clock.wit": "sha256:4a07073e840dd2cc2f5aa7f7cc87176fca53257a64cae18e7408dbebf22e37b0",
+    "worker/function-builder/wrapper.py.in": "sha256:0edcb7d0513bce2010e1bd7a519651fea4b5a0effdf88d1b018c9ef3f51d925c",
+    "worker/function-builder/wrapper.go.in": "sha256:de15d195f0f1d71ea54cf1645aa23945ca1979255ad9fb9a93a7879b0ce338fb",
+    "worker/function-builder/wrapper.cs.in": "sha256:e8faf5bb0c523a9acefca8f178cd126feb4dac551077191de9157e19f4f92e46",
+    "worker/function-builder/system-stubs/wall-clock.wat": "sha256:9b52717feef3d8a2d50b35aecfa5c250477241fd9540cb91f0052b8d235ddb60",
+    "worker/function-builder/system-stubs/monotonic-clock.wat": "sha256:34f8b2976ca3beb7327a4bbe495a0a1e03db620359dc63b990c681fd96ac954e"
+  },
+  "qualification": "The revision 16 contract and the host clock are tested in cargo test. The six language probes were also built in a restricted pod from this checkout's builder files over the toolchains of the sha-99b76b920305fde79d0daf1c6a0f9537c61cda88 builder image, and passed the runtime test locally, including invocation 3 s after preparation. This is not a test of a built image: no builder image was built or published and no image digest is claimed. After the Python zoneinfo fix, the Python probe was rebuilt the same way over ghcr.io/gntik-ai/falcone-function-builder@sha256:7e232f13a1a12658a09d8d44044845a0957f4d600ee91bca8fbf5f3655d283b6 and passed again, and the --limits-cancellation cases, the clock ones included, passed in a restricted staging pod with binaries copied in (not the cluster_limits_cancellation gate, which needs a built image).",
+  "deployment": "Administrator must approve revision 16 and update matrix_version and matrix_sha256 in deploy/alpha/allowance-pin.json before rendering."
+}

@@ -147,7 +147,8 @@ class ComponentSizeTests(unittest.TestCase):
                 (root / 'out/component.wasm').write_bytes(b'stale')
                 (root / 'image').mkdir()
                 (root / 'image/wrapper.mjs').write_text(WRAPPER.read_text())
-                (root / 'image/host.wit').write_text((WRAPPER.parents[3] / 'wit/host.wit').read_text())
+                for name in ('host.wit', 'clock.wit'):
+                    (root / 'image' / name).write_text((WRAPPER.parents[3] / 'wit' / name).read_text())
                 (root / 'image/owner-javascript.json').write_text(json.dumps(
                     {'evidence': {'javascriptBuildAllowance': {}}}))
                 args = ['builder', 'build', '--language', language, '--in', str(root / 'in'),
@@ -271,7 +272,8 @@ class ToolchainIdentityTests(unittest.TestCase):
                 (root / 'out').mkdir()
                 (root / 'image').mkdir()
                 (root / 'image/wrapper.mjs').write_text(WRAPPER.read_text())
-                (root / 'image/host.wit').write_text((WRAPPER.parents[3] / 'wit/host.wit').read_text())
+                for name in ('host.wit', 'clock.wit'):
+                    (root / 'image' / name).write_text((WRAPPER.parents[3] / 'wit' / name).read_text())
                 (root / 'image/javascript-versions.toml').write_text('')
                 (root / 'image/owner-javascript.json').write_text(json.dumps(self.matrix['profiles']['javascript']))
                 args = ['builder', 'build', '--language', language, '--in', str(root / 'in'),

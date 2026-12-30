@@ -15,15 +15,27 @@ class SampleTests(unittest.TestCase):
         self.matrix = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
         self.allowance = self.matrix['profiles']['python']['evidence']['januaryAlphaAllowance']
 
-    def test_revision_15_adds_only_conditional_helpers_and_refreshes_shared_recipes(self):
+    def imports_before_the_clock(self):
+        # The recorded samples were built before revision 16 added the clock interface.
+        return set(self.allowance['imports']) - {'falcone:host/clock@0.2.0'}
+
+    def test_revision_16_adds_only_the_clock_and_conditional_helpers(self):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '15')
+        self.assertEqual(self.matrix['matrixVersion'], '16')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
         previous = json.loads(owner)
         previous['matrixVersion'] = '11'
+        for language, key in [('python', 'januaryAlphaAllowance'), ('javascript', 'javascriptBuildAllowance'),
+                              ('go', 'goBuildAllowance'), ('java', 'javaBuildAllowance'),
+                              ('dotnet', 'dotnetBuildAllowance')]:
+            profile = previous['profiles'][language]
+            record = profile['evidence'][key]
+            for values in (profile['allowedInterfaces'], record['imports'], record.get('sourceImports')):
+                if values is not None:
+                    self.assertEqual(values.pop(), 'falcone:host/clock@0.2.0')
         for language, key in [('python', 'januaryAlphaAllowance'), ('javascript', 'javascriptBuildAllowance')]:
             allowance = previous['profiles'][language]['evidence'][key]
             self.assertEqual(allowance.pop('sourceImports'), ['falcone:host/cancellation@0.2.0', 'falcone:host/logging@0.2.0'])
@@ -48,14 +60,14 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '15')
+        self.assertEqual(self.matrix['matrixVersion'], '16')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)
         saved = json.loads((HERE / 'evidence/stub-sample-inspection.json').read_text())
         for field in ('imports', 'exports', 'errors', 'compatible'):
             self.assertEqual(result[field], saved[field])
-        self.assertEqual(set(result['imports']), set(self.allowance['imports']))
+        self.assertEqual(set(result['imports']), self.imports_before_the_clock())
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertFalse(result['compatible'])
         self.assertEqual(saved['componentSize'], 18444322)
@@ -79,7 +91,7 @@ class SampleTests(unittest.TestCase):
         saved = json.loads((HERE / 'evidence/bindings-sample-inspection.json').read_text())
         for field in ('imports', 'exports', 'errors', 'compatible'):
             self.assertEqual(result[field], saved[field])
-        self.assertEqual(set(result['imports']), set(self.allowance['imports']))
+        self.assertEqual(set(result['imports']), self.imports_before_the_clock())
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertFalse(result['compatible'])
         self.assertEqual(saved['componentSize'], 18353583)
@@ -106,7 +118,7 @@ class SampleTests(unittest.TestCase):
         self.assertFalse(inner['compatible'])
         self.assertIn('    init: func(', (HERE / 'evidence/wrap-inner.wit').read_text())
         self.assertTrue(wrapped['compatible'])
-        self.assertEqual(set(wrapped['imports']), set(self.allowance['imports']))
+        self.assertEqual(set(wrapped['imports']), self.imports_before_the_clock())
         self.assertEqual(wrapped['exports'], ['falcone:host/handler@0.2.0'])
         for name, result in [('wrap-inner', inner), ('wrapped-sample', wrapped)]:
             saved = json.loads((HERE / f'evidence/{name}-inspection.json').read_text())

@@ -65,7 +65,29 @@ const __falcone_console = (() => {
     reset() { live = true; lines = 0; size = 0; omitted = false; }
   });
 })();
-const __falcone_reset_logs = __falcone_console.reset;
+// Time is read from the worker on each use and only during a call. While the component is built
+// and initialised in advance every reading is zero, so no time is kept in it.
+let __falcone_time_live = false;
+const __falcone_millis = kind => __falcone_time_live ? Number(__falcone_clock(kind)) : 0;
+(() => {
+  const NativeDate = Date;
+  const utc = () => __falcone_millis('utc');
+  const steady = () => __falcone_millis('steady');
+  // The engine's own Date does not reach the worker's clock: the forms that read the current
+  // time are given it, and every other form is the engine's.
+  const FalconeDate = new Proxy(NativeDate, {
+    construct: (target, args, newTarget) => Reflect.construct(target, args.length ? args : [utc()], newTarget),
+    apply: () => new NativeDate(utc()).toString()
+  });
+  const hidden = value => ({ value, writable: true, configurable: true, enumerable: false });
+  Object.defineProperty(NativeDate, 'now', hidden(utc));
+  Object.defineProperty(NativeDate.prototype, 'constructor', hidden(FalconeDate));
+  Object.defineProperty(globalThis, 'Date', hidden(FalconeDate));
+  if (typeof globalThis.performance !== 'object') Object.defineProperty(globalThis, 'performance', hidden({}));
+  Object.defineProperty(globalThis.performance, 'now', hidden(steady));
+  Object.defineProperty(globalThis.performance, 'timeOrigin', { get: () => utc() - steady(), configurable: true });
+})();
+const __falcone_reset_logs = () => { __falcone_time_live = true; __falcone_console.reset(); };
 // The user module's console is the global one, replaced by an immutable log-only object.
 Object.defineProperty(globalThis, 'console', {
   value: Object.freeze({
@@ -97,6 +119,7 @@ PARAMS = '''const params = input !== null && typeof input === 'object' && !Array
       '''
 
 
+CLOCK_IMPORT = "import { now as __falcone_clock } from 'falcone:host/clock@0.2.0';\n"
 HTTP_IMPORT = "import { request as __falcone_request } from 'falcone:host/http@0.2.0';\n"
 HTTP_MEMBER = """  http(method, url, {headers = [], body = new Uint8Array()} = {}) {
     try {
@@ -170,7 +193,7 @@ def console_module(template, environment=None):
     found = re.findall(LOG_IMPORT, template)
     if len(found) != 1:
         raise RuntimeError('wrapper anchor changed')
-    return found[0] + CONSOLE + settings_script(environment) + 'export { __falcone_reset_logs, __falcone_describe };\n'
+    return found[0] + CLOCK_IMPORT + CONSOLE + settings_script(environment) + 'export { __falcone_reset_logs, __falcone_describe };\n'
 
 
 def derive_wrapper(template, entry_export):
@@ -248,7 +271,7 @@ def bundle(host, work, export, deadline, allowance, environment=None):
     use_http = (work / 'http-helper').exists()
     use_secret = (work / 'secret-helper').exists()
     console = console_module(template, environment) + falcone_helper(use_http, use_secret)
-    world = host.source_world(work, use_http, use_secret) if 'sourceImports' in allowance else ROOT / 'host.wit'
+    world = host.source_world(work, use_http, use_secret)
     generated = derive_wrapper(template, export)
     (work / 'falcone-console.mjs').write_text(console)
     (work / 'entry.mjs').write_text(generated)

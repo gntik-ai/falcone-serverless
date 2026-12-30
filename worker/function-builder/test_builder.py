@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import patch
 
 import builder
+import clock_fixture
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'qualification/python'))
 
@@ -186,6 +187,7 @@ class BuilderTests(unittest.TestCase):
             (root / 'owner.json').write_text(json.dumps(profile))
             shutil.copyfile(builder.ROOT / 'wrapper.py.in', root / 'wrapper.py.in')
             shutil.copyfile(repository / 'worker/wit/host.wit', root / 'host.wit')
+            shutil.copyfile(repository / 'worker/wit/clock.wit', root / 'clock.wit')
             source = b'def main(p): return p'
             (root / 'source.py').write_bytes(source)
             (root / 'request.json').write_text(json.dumps(dict(version=1, language='python', sourceDigest=builder.digest(source))))
@@ -222,7 +224,8 @@ class BuilderTests(unittest.TestCase):
         records = []
         imports.logging = types.SimpleNamespace(Level=types.SimpleNamespace(INFO='info'),
             log=lambda severity, message, fields: records.append(message))
-        with patch.dict('sys.modules', {'source': source, 'wit_world': world,
+        imports.clock = clock_fixture.bindings()
+        with clock_fixture.restored_time(), patch.dict('sys.modules', {'source': source, 'wit_world': world,
                         'wit_world.exports': exports, 'wit_world.exports.handler': handler,
                         'componentize_py_types': bindings, 'wit_world.imports': imports}), patch.object(logging.root, 'handlers', []), patch.multiple(
                 logging, time=logging.time, logProcesses=logging.logProcesses,
@@ -247,7 +250,7 @@ class BuilderTests(unittest.TestCase):
                 print('partial', end='')
                 return 1
             namespace['_call'] = logged
-            with patch('time.time', side_effect=AssertionError('guest clock unavailable')), patch.object(
+            with patch.object(
                     os, 'getpid', side_effect=AssertionError('guest process metadata unavailable')):
                 namespace['Handler']().handle(b'{}')
             self.assertEqual(records, ['hello', 'WARNING:root:warning', 'partial'])
@@ -493,12 +496,17 @@ class HttpHelperTests(unittest.TestCase):
         self.assertEqual(builder.expected_imports(allowance, True)['imports'], allowance['sourceImports'] + allowance['httpHelperImports'])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / 'host.wit').write_text((Path(__file__).resolve().parents[1] / 'wit/host.wit').read_text())
+            for name in ('host.wit', 'clock.wit'):
+                (root / name).write_text((Path(__file__).resolve().parents[1] / 'wit' / name).read_text())
             with patch.object(builder, 'ROOT', root):
                 plain = builder.source_world(root, False).read_text()
                 http = builder.source_world(root, True).read_text()
             self.assertIn('    import logging;', plain)
-            self.assertEqual(plain, (root / 'host.wit').read_text())
+            # Apart from the clock interface, a plain source's world is host.wit's.
+            clock = (root / 'clock.wit').read_text().split('\n', 1)[1]
+            self.assertEqual(plain.replace('    import clock;\n', '').replace(clock, ''),
+                             (root / 'host.wit').read_text())
+            self.assertIn('    import clock;', plain)
             self.assertIn('    import http;', http)
             for name in ['storage', 'events', 'workflows', 'invocation-context', 'cancellation', 'progress']:
                 self.assertNotIn('    import ' + name + ';', http)
@@ -556,12 +564,14 @@ class SecretHelperTests(unittest.TestCase):
         self.assertEqual(builder.expected_imports(allowance, True, True)['imports'],
                          source + allowance['httpHelperImports'] + allowance['secretsHelperImports'])
         self.assertEqual([builder.max_host_calls(*helpers) for helpers in
-                          [(False, False), (True, False), (False, True), (True, True)]], [201, 221, 217, 237])
+                          [(False, False), (True, False), (False, True), (True, True)]], [1024, 1044, 1040, 1060])
         wit = Path(__file__).resolve().parents[1] / 'wit'
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             with patch.object(builder, 'ROOT', wit):
-                self.assertEqual(builder.source_world(work, False, False), wit / 'host.wit')
+                plain = builder.source_world(work, False, False).read_text()
+                self.assertIn('    import clock;', plain)
+                self.assertNotIn('import secrets', plain)
                 secret = builder.source_world(work, False, True).read_text()
             self.assertIn('    import secrets;', secret)
             self.assertIn('interface secrets {', secret)

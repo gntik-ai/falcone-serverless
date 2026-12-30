@@ -6,7 +6,6 @@ public static class Function {
     record Item(string Name, int Price, int Quantity);
     public static JsonNode? Main(JsonObject p) {
         switch (p["mode"]?.GetValue<string>()) {
-            case "clock": return JsonValue.Create(DateTime.UtcNow.ToString("yyyy-MM-dd"));
             case "error": Console.WriteLine("before error"); throw new ArgumentException("bad input");
             case "long-error": throw new InvalidOperationException(new string('é', 4096));
             case "log-lines": for (int i = 0; i < 205; i++) Console.WriteLine("y"); return JsonValue.Create(1);

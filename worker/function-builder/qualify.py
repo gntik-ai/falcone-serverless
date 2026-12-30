@@ -18,6 +18,18 @@ import go_builder
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def clock_cases(build, cases):
+    """The current time (issue #562): one probe per language, `examples/clock.*`. Its readings
+    are checked against the host's clock by the worker test, not against a fixed result."""
+    examples = ROOT / 'worker/function-builder/examples'
+    for language, suffix, entrypoint in [
+            ('python', 'py', 'main'), ('javascript', 'js', 'main'), ('typescript', 'ts', 'main'),
+            ('go', 'go', 'Main'), ('java', 'java', 'main'), ('dotnet', 'cs', 'Main')]:
+        name = 'clock-' + language
+        build((examples / ('clock.' + suffix)).read_bytes(), name, language=language, entrypoint=entrypoint)
+        cases.append(dict(language=language, component=name + '.wasm', clock=True))
+
+
 def java_cases(build, examples, owner, cases):
     """Java (issue #532): one component with many inputs, then the refusals (no TeaVM run)."""
     source = (examples / 'json-transform.java').read_bytes()
@@ -83,7 +95,6 @@ def dotnet_cases(build, examples, owner, cases):
     prefix = 'InvalidOperationException: '
     for params, outcome in [
             (order, transformed), (order, transformed),
-            ({'mode': 'clock'}, dict(expected='2000-01-01', logs=[])),
             ({'mode': 'error'}, dict(error='ArgumentException: bad input', logs=['before error'])),
             ({'mode': 'long-error'}, dict(error=prefix + 'é' * ((2048 - len(prefix)) // 2), logs=[])),
             ({'mode': 'log-lines'}, dict(expected=1, logs=['y'] * 200 + ['Further log output omitted'])),
@@ -207,7 +218,7 @@ def settings_cases(build, cases):
               environment={'API_KEY': 'refused'})
 
 
-def qualify(image, destination, backend="docker", settings_only=False, overlay=None):
+def qualify(image, destination, backend="docker", settings_only=False, overlay=None, clock_only=False):
     if backend == "cluster":
         import os
         if os.environ.get("FS_TEST_CLUSTER") != "1":
@@ -258,6 +269,10 @@ def qualify(image, destination, backend="docker", settings_only=False, overlay=N
             destination.joinpath(name + '.wasm').write_bytes(data)
             return result
 
+    if clock_only:
+        clock_cases(build, cases)
+        destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
+        return
     if settings_only:
         settings_cases(build, cases)
         settings_name_cases(build, cases)
@@ -406,6 +421,7 @@ def qualify(image, destination, backend="docker", settings_only=False, overlay=N
         seconds=round(time.monotonic() - started, 1))) + '\n')
     settings_cases(build, cases)
     settings_name_cases(build, cases)
+    clock_cases(build, cases)
     destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
     build(plain, 'digest', 'SOURCE_DIGEST_MISMATCH', digest_override='sha256:' + '0' * 64)
     result = build(b'def main(:', 'syntax', 'SYNTAX_ERROR')
@@ -463,8 +479,10 @@ if __name__ == '__main__':
     parser.add_argument('--out', type=Path, required=True)
     parser.add_argument('--settings-only', action='store_true',
                         help='build only the plain settings components and their cases')
+    parser.add_argument('--clock-only', action='store_true',
+                        help='build only the clock probes and their cases')
     parser.add_argument('--overlay', action='store_true',
                         help="mount this checkout's builder files over the image's (see cluster_backend.OVERLAY)")
     args = parser.parse_args()
     qualify(args.image, args.out.resolve(), args.backend, args.settings_only,
-            Path(__file__).resolve().parent if args.overlay else None)
+            Path(__file__).resolve().parent if args.overlay else None, args.clock_only)

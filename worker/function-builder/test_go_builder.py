@@ -84,6 +84,7 @@ class GoBuilderTests(unittest.TestCase):
                 (root / 'tinygo/lib/wasi-cli/wit/deps').mkdir(parents=True)
                 (root / 'tinygo/lib/wasi-cli/wit/imports.wit').write_text('fixture')
                 (root / 'host.wit').write_text('fixture')
+                (root / 'clock.wit').write_text('fixture')
                 (root / 'wrapper.go.in').write_text('fixture')
                 (root / 'go-versions.toml').write_text('fixture')
                 (root / 'owner-go.json').write_text(json.dumps(owner))

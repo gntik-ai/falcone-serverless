@@ -194,6 +194,10 @@ pub fn main() -> ExitCode {
         ("uncertain_interrupt", super::limits_cases::uncertain_is_not_hidden_by_a_later_epoch_interrupt),
         ("uncertain_memory", super::limits_cases::uncertain_is_not_hidden_by_a_later_memory_limit),
         ("blocked_read", super::limits_cases::blocked_read_uses_only_the_host_deadline_with_fuel_and_epochs_disabled),
+        ("clock_budget", super::limits_cases::clock_readings_exhaust_the_host_call_budget),
+        ("clock_late_call", super::limits_cases::a_late_clock_reading_is_a_timeout_even_with_the_budget_spent),
+        ("clock_interruption", super::limits_cases::clock_polling_guest_obeys_deadline_and_cancellation),
+        ("clock_byte_limit", super::limits_cases::clock_reading_obeys_a_narrowed_host_to_guest_limit),
     ];
     let mut passed = emit(
         "storage_key_buffer",

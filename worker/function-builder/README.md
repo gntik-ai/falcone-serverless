@@ -40,9 +40,9 @@ original bytes. During each call, `print()` and standard `logging` output go lin
 by line through `falcone:host/logging`, including when the call raises. Output is
 limited to 200 lines and 16 KiB of UTF-8 per call, followed by one
 `Further log output omitted` line. Partial final lines are flushed. Import-time
-output is discarded. The profile has no guest clock or process/thread metadata:
-standard logging records use zero timestamps and omit that metadata; the worker
-retains responsibility for invocation timing. User `time` functions are unchanged. Worker redaction remains the only output path.
+output is discarded. The profile has no process/thread metadata, so standard
+logging records omit it; their timestamps come from the worker's clock (see
+[Current time](#current-time-rc-1-issue-562)). Worker redaction remains the only output path.
 Explicit low-level I/O is unsupported. Exceptions during a call become WIT
 `handler-error.failed` with the exception type and message, truncated to 2048
 UTF-8 bytes. Import-time exceptions fail the build.
@@ -66,6 +66,43 @@ Codes are `SOURCE_DIGEST_MISMATCH`, `SYNTAX_ERROR`, `ENTRYPOINT_NOT_FOUND`,
 and `BUILD_FAILED`, plus `SETTING_NOT_ALLOWED` for invalid settings. Unexpected infrastructure errors exit nonzero. Diagnostics
 never forward raw compiler stderr, paths, or environment contents. An old
 component is removed before every build and after a rejected build.
+
+## Current time (RC 1, issue #562)
+
+Every new source build, in all six languages, imports `falcone:host/clock@0.2.0`
+([clock.wit](../wit/clock.wit)). It is read-only and grants no other system access; WASI
+clocks are still refused.
+
+| Language | Calls that return the worker's time |
+|---|---|
+| Python | `time.time`, `time_ns`, `monotonic`, `perf_counter` (and `_ns` forms), `clock_gettime`, `gmtime`, `localtime`, `ctime`, `asctime`, `strftime`, `datetime.now`, `datetime.today` |
+| JavaScript, TypeScript | `Date.now()`, `new Date()`, `Date()`, `performance.now()`, `performance.timeOrigin` |
+| Go | `time.Now`, `time.Since` |
+| Java | `System.currentTimeMillis`, `System.nanoTime`, `new Date()` |
+| .NET | `DateTime.UtcNow`, `DateTime.Now`, `DateTimeOffset.UtcNow`, `DateTimeOffset.Now`, `Stopwatch` |
+
+- **Python `zoneinfo`.** The C `datetime` type cannot read this clock, so a guest uses the
+  standard library's Python `datetime` and, with it, the Python `zoneinfo`. Code that imports
+  the private C modules `_datetime` or `_zoneinfo` does not get the current time from them.
+- **UTC.** The local time zone is UTC. The time follows the worker's system clock, so it can be
+  corrected forwards or backwards.
+- **Steady clock.** It never goes back and has a resolution of 1 ms: enough for timestamps and
+  durations, and too coarse to serve as a precise timer for timing side channels between
+  workloads. Its origin is unspecified and differs between workers.
+- **Initialisation.** No time is taken into a component while it is built or initialised in
+  advance: every call sees its own time. In Python, JavaScript and TypeScript, a value read at
+  import time is zero (1970). A Go package variable is read when the instance starts, which the
+  worker does immediately before each invocation.
+- **Accounting.** Each read is one host call, counted against the invocation's host-call budget
+  and deadline like any other. A call that exhausts the budget fails with
+  `host_call_budget_exceeded`, so a loop that polls the clock uses the budget up. The generated
+  `maxHostCalls` of a source build is 1024, plus the helpers' share.
+- **Waiting is unchanged.** Nothing sleeps. `time.sleep` in Python and timers such as
+  `setTimeout` still trap, and waiting in Go, Java and .NET is still refused at build time.
+- **Older components** keep their imports and behaviour, including fixed or synthetic time.
+  Redeploy a Function with the new builder to get the current time. The new components need the
+  new worker: after a rollback to the previous worker image they are refused because of the
+  unknown import.
 
 ## Plain settings
 
@@ -476,8 +513,9 @@ inside the guest) and argument lists,
 no initial directory and no preopened directories keep ambient data inaccessible. Input
 streams are closed, and filesystem operations trap because no file handles can exist.
 Trusted compiler hooks route printed text through the bounded Function log sink.
-The clocks supply fixed wall time and synthetic monotonic progress only.
-**There is no real clock in a Go Function; dates are not usable in this beta.**
+The clock stand-ins read `falcone:host/clock`
+(see [Current time](#current-time-rc-1-issue-562)). In components built before issue #562 they
+supply fixed wall time and synthetic monotonic progress only, so dates are not usable there.
 
 The builder re-embeds the world and componentizes the merged module; Go does not use
 `compose` or wasi-virt. A binary-section guard rejects output unless exactly one core
@@ -537,7 +575,8 @@ public class Function {
 **This is a subset of Java, not a JVM.** javac compiles the source with `--release 21` and
 `-proc:none`; TeaVM 0.14.1 translates it to one JavaScript module; the JavaScript profile's own
 bundling, componentize and import check follow. What TeaVM does not implement does not exist.
-**There is no real clock: dates and timing are not usable.**
+Dates and elapsed time come from the worker (see [Current time](#current-time-rc-1-issue-562));
+components built before issue #562 have no real clock.
 
 `params` holds Map, List, String, Double, Boolean and null, with top-level `__ow_` keys removed.
 The result may hold those, plus Integer, Long, Short, Byte and Float; anything else fails the
@@ -615,8 +654,9 @@ There is no wasi-virt or compose step. A component with anything other than one 
 more than 18 MiB, or imports outside the allowance is refused. No worker limits or
 `ALLOWED_IMPORTS` change. Randomness is normalized to `wasi:random/random@0.2.0`.
 
-There is **no real clock**: wall time is fixed at 2000-01-01 UTC and the monotonic counter is
-synthetic. Waiting (`Task.Delay`, `Thread.Sleep`) is unavailable. Files, network, processes,
+Wall and monotonic time come from the worker (see [Current time](#current-time-rc-1-issue-562)).
+In components built before issue #562, wall time is fixed at 2000-01-01 UTC and the monotonic
+counter is synthetic. Waiting (`Task.Delay`, `Thread.Sleep`) is unavailable. Files, network, processes,
 threads, reflection emit, unsafe code, `DllImport`, `LibraryImport` and `#r` are refused by
 Roslyn parsing and resolved symbols, with the existing diagnostic code and source line.
 Conditional compilation (`#if`, `#elif`, `#define`, `#undef`) is refused with
@@ -680,7 +720,7 @@ Plain Python and JavaScript/TypeScript sources retain the existing host.wit worl
 imports and build behavior, including the existing HTTP import. Only helper users
 select the HTTP-specific world: its exact imports are `sourceImports` plus
 `httpHelperImports` (cancellation, logging and HTTP). An import alone grants no
-network access. The manifest host-call budget remains 201 for plain sources and
+network access. The manifest host-call budget is 1024 for plain sources (issue #562) and
 rises to 221 only for helper users. Other language worlds stay unchanged.
 
 The worker permits HTTPS on port 443 to an exactly granted DNS host only. All

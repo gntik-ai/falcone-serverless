@@ -10,6 +10,7 @@
 !worker/wit/
 !worker/wit/host.wit
 !worker/wit/secrets.wit
+!worker/wit/clock.wit
 !docs/
 !docs/contracts/
 !docs/contracts/language-profile-matrix.json

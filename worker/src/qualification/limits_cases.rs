@@ -458,3 +458,113 @@ pub fn binding_timeout_is_cancelled_only_for_reads() {
         assert_eq!(host::outcome::classify(store.data(), Ok(())), expected);
     }
 }
+
+/// One run of the clock fixture: `calls` readings, or readings without end for 0.
+fn run_clock(host: Host, calls: u32) -> (engine::Result<(u32,)>, host::outcome::InvocationOutcome) {
+    let mut config = engine::Config::new();
+    config.epoch_interruption(true);
+    let engine = engine::Engine::new(&config).unwrap();
+    let (mut store, instance) =
+        host::instantiate(&engine, include_str!("limits_fixtures/clock.wat"), host).unwrap();
+    let run = instance
+        .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+        .unwrap();
+    let result = run.call(&mut store, (calls,));
+    let outcome = host::outcome::classify(store.data(), result.as_ref().map(|_| ()));
+    (result, outcome)
+}
+
+/// The clock needs no grant and no binding.
+fn clock_host(limits: crate::limits::Limits) -> Host {
+    let binding = Arc::new(Storage {
+        calls: std::sync::atomic::AtomicUsize::new(0),
+        reply_bytes: 0,
+    });
+    Host::with_limits(Context::default(), binding, limits)
+}
+
+#[cfg_attr(test, test)]
+pub fn clock_readings_exhaust_the_host_call_budget() {
+    for (calls, expected) in [
+        (3, host::outcome::InvocationOutcome::Success),
+        (4, host::outcome::InvocationOutcome::HostCallBudget),
+    ] {
+        let mut host = clock_host(crate::limits::Limits::compatibility());
+        host.set_max_host_calls(3);
+        let (result, outcome) = run_clock(host, calls);
+        assert_eq!(outcome, expected);
+        assert_eq!(result.is_ok(), calls == 3);
+    }
+}
+
+#[cfg_attr(test, test)]
+pub fn a_late_clock_reading_is_a_timeout_even_with_the_budget_spent() {
+    for max_host_calls in [1024, 0] {
+        let mut host = clock_host(crate::limits::Limits::compatibility());
+        host.set_max_host_calls(max_host_calls);
+        host.set_until(std::time::Instant::now());
+        let (result, outcome) = run_clock(host, 1);
+        let error = format!("{:#}", result.unwrap_err());
+        assert!(error.contains("host-call-after-deadline"), "{error}");
+        assert_eq!(outcome, host::outcome::InvocationOutcome::GuestInterrupted);
+    }
+}
+
+#[cfg_attr(test, test)]
+pub fn clock_polling_guest_obeys_deadline_and_cancellation() {
+    for cancel_early in [false, true] {
+        // Cancellation must end the loop long before this case's guest deadline would.
+        let deadline = Duration::from_millis(if cancel_early { 30_000 } else { 100 });
+        let mut host = clock_host(if cancel_early {
+            crate::limits::Limits::compatibility()
+        } else {
+            small_limits()
+        });
+        host.set_max_host_calls(u64::MAX);
+        host.set_until(std::time::Instant::now() + deadline);
+        let cancel = host.cancellation();
+        let canceller = cancel_early.then(|| {
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(50));
+                cancel.store(true, Ordering::Release);
+            })
+        });
+        let start = std::time::Instant::now();
+        let (result, outcome) = run_clock(host, 0);
+        let elapsed = start.elapsed();
+        if let Some(canceller) = canceller {
+            canceller.join().unwrap();
+        }
+        assert!(result.is_err());
+        assert_eq!(outcome, host::outcome::InvocationOutcome::GuestInterrupted);
+        assert!(
+            elapsed <= Duration::from_millis(100) + TOLERANCE,
+            "clock loop not stopped: {elapsed:?}"
+        );
+    }
+}
+
+/// Instantiation already lowers twelve bytes of invocation context, so no guest can reach a
+/// reading under a limit below its eight bytes: the guard in `now` is defence in depth.
+#[cfg_attr(test, test)]
+pub fn clock_reading_obeys_a_narrowed_host_to_guest_limit() {
+    let narrowed = |bytes| {
+        clock_host(
+            crate::limits::Limits::compatibility()
+                .narrowed(crate::limits::Field::HostToGuestBytes, bytes),
+        )
+    };
+    let (result, outcome) = run_clock(narrowed(12), 1);
+    assert_eq!(result.unwrap(), (1,));
+    assert_eq!(outcome, host::outcome::InvocationOutcome::Success);
+    let refused = host::instantiate(
+        &engine::Engine::default(),
+        include_str!("limits_fixtures/clock.wat"),
+        narrowed(7),
+    );
+    let error = format!(
+        "{:#}",
+        refused.err().expect("nothing instantiates under 7 bytes")
+    );
+    assert!(error.contains("limit-exceeded"), "{error}");
+}

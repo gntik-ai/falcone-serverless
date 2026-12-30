@@ -64,13 +64,13 @@ RUN python /opt/function-builder/install_java_tools.py /opt/function-builder/jav
 COPY worker/src/adapters/javascript/wrapper.mjs /opt/function-builder/wrapper.mjs
 COPY worker/function-builder/builder.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs worker/function-builder/wrapper.py.in /opt/function-builder/
 COPY worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac worker/qualification/python/requirements.lock /opt/function-builder/
-COPY worker/wit/host.wit worker/wit/secrets.wit /opt/function-builder/
+COPY worker/wit/host.wit worker/wit/secrets.wit worker/wit/clock.wit /opt/function-builder/
 COPY docs/contracts/language-profile-matrix.json /opt/function-builder/matrix.json
 # The owner record's toolchain identity must describe exactly this image's pins, base and recipe.
 COPY worker/function-builder/Dockerfile worker/function-builder/install_tools.py worker/function-builder/install_js_tools.py worker/function-builder/toolchain.py worker/function-builder/js_builder.py worker/function-builder/check_source.mjs /tmp/recipe/worker/function-builder/
 COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/recipe/worker/function-builder/js-tools/
 COPY worker/src/adapters/javascript/wrapper.mjs /tmp/recipe/worker/src/adapters/javascript/
-COPY worker/wit/host.wit worker/wit/secrets.wit /tmp/recipe/worker/wit/
+COPY worker/wit/host.wit worker/wit/secrets.wit worker/wit/clock.wit /tmp/recipe/worker/wit/
 RUN python -I -B /tmp/recipe/worker/function-builder/toolchain.py /opt/function-builder/matrix.json /opt/function-builder/javascript-versions.toml /tmp/recipe \
     && rm -rf /tmp/recipe
 # Go's recipe includes its source checker, wrapper, stubs and metadata gate.
@@ -80,7 +80,7 @@ COPY worker/function-builder/system-stubs/environment.wat worker/function-builde
 COPY worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json /tmp/go-recipe/worker/function-builder/js-tools/
 COPY worker/qualification/javascript/versions.toml /tmp/go-recipe/worker/qualification/javascript/
 COPY worker/src/adapters/compat_go.rs /tmp/go-recipe/worker/src/adapters/
-COPY worker/wit/host.wit /tmp/go-recipe/worker/wit/
+COPY worker/wit/host.wit worker/wit/clock.wit /tmp/go-recipe/worker/wit/
 COPY worker/qualification/python/component_metadata.py /tmp/go-recipe/worker/qualification/python/
 RUN python -I -B /opt/function-builder/go_builder.py /opt/function-builder/matrix.json /opt/function-builder/go-versions.toml /tmp/go-recipe \
     && cp -a /tmp/go-recipe /tmp/dotnet-recipe \
@@ -97,7 +97,7 @@ COPY worker/function-builder/js-tools/package.json worker/function-builder/js-to
 COPY worker/qualification/javascript/versions.toml /tmp/java-recipe/worker/qualification/javascript/
 COPY worker/qualification/python/component_metadata.py /tmp/java-recipe/worker/qualification/python/
 COPY worker/src/adapters/javascript/wrapper.mjs /tmp/java-recipe/worker/src/adapters/javascript/
-COPY worker/wit/host.wit /tmp/java-recipe/worker/wit/
+COPY worker/wit/host.wit worker/wit/clock.wit /tmp/java-recipe/worker/wit/
 RUN python -I -B -c 'import sys; sys.path.insert(0, "/opt/function-builder"); import java_builder; java_builder.main()' /opt/function-builder/matrix.json /opt/function-builder/java_versions.toml /opt/function-builder/javascript-versions.toml /tmp/java-recipe \
     && rm -rf /tmp/java-recipe
 RUN python -c 'import json,pathlib; p=pathlib.Path("/opt/function-builder"); profile=json.loads(p.joinpath("matrix.json").read_text())["profiles"]["javascript"]; allowance=profile["evidence"]["javascriptBuildAllowance"]; assert profile["status"] == "disabled" and allowance["sourceBuilds"] is False and allowance["securityQualified"] is False and allowance["scope"] == "non-production"; p.joinpath("owner-javascript.json").write_text(json.dumps(profile))'

@@ -107,7 +107,7 @@ class DotnetBuilderTests(unittest.TestCase):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory)
                 request(root, environment={'APP_NAME': 'plain-value'} if mode == 'settings' else {})
-                for name in ['host.wit', 'Example.csproj', 'wrapper.cs.in', 'dotnet_versions.toml']:
+                for name in ['host.wit', 'clock.wit', 'Example.csproj', 'wrapper.cs.in', 'dotnet_versions.toml']:
                     (root / name).write_text('fixture')
                 (root / 'owner-dotnet.json').write_text(json.dumps(owner))
                 (root / 'dotnet/packs/Microsoft.NETCore.App.Ref/10.0.14/ref/net10.0').mkdir(parents=True)

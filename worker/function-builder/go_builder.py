@@ -32,6 +32,7 @@ RECIPE = (
     'worker/function-builder/system-stubs/filesystem.wat',
     'worker/src/adapters/compat_go.rs',
     'worker/wit/host.wit',
+    'worker/wit/clock.wit',
     'worker/qualification/python/component_metadata.py',
 )
 
@@ -203,8 +204,10 @@ def build(host, args, out, deadline):
                         ignore=shutil.ignore_patterns('deps'))
         (wit / 'deps/falcone-host').mkdir()
         shutil.copyfile(ROOT / 'host.wit', wit / 'deps/falcone-host/host.wit')
+        shutil.copyfile(ROOT / 'clock.wit', wit / 'deps/falcone-host/clock.wit')
         (wit / 'world.wit').write_text('package falcone:builder;\nworld function {\n'
                                      ' include falcone:host/function@0.2.0;\n'
+                                     ' import falcone:host/clock@0.2.0;\n'
                                      ' include wasi:cli/imports@0.2.0;\n}\n')
         host.run(command(work, TOOLS / 'tinygo/bin/tinygo', 'build', '-p=2', '-target=wasip2',
                          '-buildmode=c-shared', '-no-debug', '-wit-package', str(wit),

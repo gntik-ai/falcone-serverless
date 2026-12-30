@@ -21,6 +21,14 @@ otherwise `denied`. It can neither list nor write secrets.
 A value that, with four bytes of overhead, exceeds the host-to-guest byte limit is
 `limit-exceeded`.
 
+One more, `clock` (`clock.wit`), is also outside world `function`: every new source
+build adds its import, and a component built earlier does not have it. Its single operation
+`now(kind)` returns UTC milliseconds since 1970 or a steady millisecond count that never goes
+back. The 1 ms resolution is enough for dates and durations and too coarse to serve as a precise
+timer for timing side channels between workloads. It only reads, each read is one host call under
+the same budget and deadline as any other, and nothing waits. No time is taken into a component
+while it is built or initialised in advance.
+
 ## Per-call ceilings
 
 max-guest-to-host-bytes: 1048576
