@@ -15,7 +15,8 @@
     "outcome",
     "cold_start",
     "load_duration_ns",
-    "execution_duration_ns"
+    "execution_duration_ns",
+    "memory_cache_hit"
   ],
   "properties": {
     "activation_id": {
@@ -95,6 +96,10 @@
           "minLength": 1
         }
       }
+    },
+    "memory_cache_hit": {
+      "type": "boolean",
+      "description": "Operator-only fact: verified code and imports came from process-local memory."
     }
   }
 }

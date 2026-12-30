@@ -74,6 +74,8 @@ pub struct ExecuteApiConfig {
     pub cache_unused_after_ms: u64,
     /// The compiled code cache's size limit; 0 sets none.
     pub cache_max_bytes: u64,
+    pub memory_cache_count: u64,
+    pub memory_cache_bytes: u64,
 }
 
 impl Default for ExecuteApiConfig {
@@ -85,6 +87,8 @@ impl Default for ExecuteApiConfig {
             secrets_endpoint: None,
             cache_unused_after_ms: 3_600_000,
             cache_max_bytes: 0,
+            memory_cache_count: 16,
+            memory_cache_bytes: 128 * 1024 * 1024,
         }
     }
 }
@@ -129,6 +133,14 @@ impl RuntimeConfig {
         (bytes != 0).then_some(bytes)
     }
 
+    pub fn memory_cache_limits(&self) -> (usize, u64) {
+        let extension = self.execute_api.clone().unwrap_or_default();
+        (
+            usize::try_from(extension.memory_cache_count).unwrap_or(usize::MAX),
+            extension.memory_cache_bytes,
+        )
+    }
+
     /// The effective configuration as JSON: version 2 adds its keys to the v1 fields.
     pub fn effective(&self) -> Result<serde_json::Value, String> {
         let mut value = serde_json::to_value(self).map_err(|error| error.to_string())?;
@@ -147,6 +159,14 @@ impl RuntimeConfig {
                 extension.cache_unused_after_ms.into(),
             );
             object.insert("cache_max_bytes".into(), extension.cache_max_bytes.into());
+            object.insert(
+                "memory_cache_count".into(),
+                extension.memory_cache_count.into(),
+            );
+            object.insert(
+                "memory_cache_bytes".into(),
+                extension.memory_cache_bytes.into(),
+            );
             if let Some(endpoint) = &extension.secrets_endpoint {
                 object.insert("secrets_endpoint".into(), endpoint.clone().into());
             }
@@ -304,6 +324,8 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
                 &mut extension.cache_unused_after_ms,
             ),
             ("cache_max_bytes", &mut extension.cache_max_bytes),
+            ("memory_cache_count", &mut extension.memory_cache_count),
+            ("memory_cache_bytes", &mut extension.memory_cache_bytes),
         ] {
             if let Some(value) = table.remove(field) {
                 *target = value
@@ -929,11 +951,24 @@ mod cache_removal_config_tests {
     const MINIMAL: &str = "pool_id = 'pool'\nfalcone_api_endpoint = 'https://api.invalid'\nfalcone_dispatcher_endpoint = 'https://dispatcher.invalid'\n";
 
     #[test]
+    fn memory_retention_limits_are_versioned_and_zero_disables_retention() {
+        let config = super::load_from_str(&format!(
+            "version = 2\nmemory_cache_count = 0\nmemory_cache_bytes = 1048576\n{MINIMAL}"
+        ))
+        .unwrap();
+        assert_eq!(config.memory_cache_limits(), (0, 1048576));
+        let effective = config.effective().unwrap();
+        assert_eq!(effective["memory_cache_count"], 0);
+        assert_eq!(effective["memory_cache_bytes"], 1048576);
+    }
+
+    #[test]
     fn removal_defaults_to_one_hour_without_a_size_limit_and_can_be_switched_off() {
         for version in [1, 2] {
             let config = super::load_from_str(&format!("version = {version}\n{MINIMAL}")).unwrap();
             assert_eq!(config.cache_unused_after(), Some(Duration::from_secs(3600)));
             assert_eq!(config.cache_max_bytes(), None);
+            assert_eq!(config.memory_cache_limits(), (16, 128 * 1024 * 1024));
         }
         let config = super::load_from_str(&format!(
             "version = 2\ncache_unused_after_ms = 0\ncache_max_bytes = 1024\n{MINIMAL}"
@@ -946,7 +981,12 @@ mod cache_removal_config_tests {
         let effective = config.effective().unwrap();
         assert_eq!(effective["cache_unused_after_ms"], 0);
         assert_eq!(effective["cache_max_bytes"], 1024);
-        for key in ["cache_unused_after_ms", "cache_max_bytes"] {
+        for key in [
+            "cache_unused_after_ms",
+            "cache_max_bytes",
+            "memory_cache_count",
+            "memory_cache_bytes",
+        ] {
             for bad in [format!("{key} = -1"), format!("{key} = 'x'")] {
                 let text = format!("version = 2\n{bad}\n{MINIMAL}");
                 assert!(super::load_from_str(&text).unwrap_err().contains(key));

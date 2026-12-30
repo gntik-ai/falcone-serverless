@@ -143,101 +143,9 @@ fn run(
 ) -> Result<Scrubbed<u8>, Refusal> {
     // The prepared component is not removed before this execution ends.
     let _held = super::sweep::Held::new(shared, &plan.artifact_digest);
-    // 1. The artifact, from the platform.
-    let platform = shared.platform.clone();
-    let digest = plan.artifact_digest.clone();
-    let bytes = supervise::step(&shared.abandoned, until, cancel, move |_| {
-        platform.artifact(&digest)
-    })
-    .map_err(left)?
-    .map_err(|_| failed(Reason::ArtifactUnavailable))?;
-    // Authenticate on every attempt, including cache hits, before compilation or loading.
-    let platform = shared.platform.clone();
-    let revision = plan.revision.clone();
-    let digest = plan.artifact_digest.clone();
-    let bytes = supervise::step(&shared.abandoned, until, cancel, move |_| {
-        if platform.verify_artifact(&revision, &digest, &bytes) {
-            Ok(bytes)
-        } else {
-            platform.artifact_rejected(&revision, &digest);
-            Err(Refusal::new(
-                Code::ArtifactSignatureInvalid,
-                Reason::ArtifactSignatureInvalid,
-            ))
-        }
-    })
-    .map_err(left)??;
-    // 2. Join worker-owned compilation without retaining a supervised-step unit.
-    let load_started = Instant::now();
-    let load_result = (|| {
-        // Declarations are revision-specific, even when compilation is shared by digest.
-        #[cfg(any(test, feature = "qualification-hooks"))]
-        shared
-            .cache()
-            .hooks()
-            .validations
-            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-        let input = bytes.clone();
-        let expected = plan.artifact_digest.clone();
-        let imports = plan.imports.clone();
-        let cache = shared.cache();
-        let cached = supervise::step(&shared.abandoned, until, cancel, move |_| {
-            #[cfg(any(test, feature = "qualification-hooks"))]
-            cache
-                .hooks()
-                .reach(crate::cache::hooks::Stage::InvocationValidate);
-            let validated =
-                crate::artifact::validate::validate(&input, 64 * 1024 * 1024).map_err(|error| {
-                    if error.code == "undeclared_import" {
-                        Refusal::new(Code::UndeclaredImport, Reason::ImportNotDeclared)
-                    } else {
-                        failed(Reason::ArtifactRejected)
-                    }
-                })?;
-            use sha2::{Digest, Sha256};
-            if format!("sha256:{:x}", Sha256::digest(&input)) != expected {
-                return Err(failed(Reason::ArtifactRejected));
-            }
-            if validated
-                .imports
-                .iter()
-                .any(|import| !imports.contains(import))
-            {
-                return Err(Refusal::new(
-                    Code::UndeclaredImport,
-                    Reason::ImportNotDeclared,
-                ));
-            }
-            Ok(cache.lookup(validated.artifact_digest))
-        })
-        .map_err(left)??;
-        let loaded = if let Some(loaded) = cached {
-            Ok(Ok(loaded))
-        } else {
-            let ticket = shared
-                .compilations
-                .enqueue(plan.artifact_digest.clone(), bytes)
-                .map_err(|code| {
-                    if let Some(expired) = supervise::expired(until, cancel) {
-                        left(expired)
-                    } else if code == "compile_cancelled" {
-                        failed(Reason::InternalError)
-                    } else {
-                        left(Left::Busy)
-                    }
-                })?;
-            #[cfg(any(test, feature = "qualification-hooks"))]
-            shared
-                .hooks
-                .compilation_waits
-                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
-            ticket.wait(until, cancel)
-        };
-        loaded.map_err(left)
-    })();
-    timing.load_duration_ns = Some(load_started.elapsed().as_nanos());
-    let loaded = load_result?;
-    let loaded = loaded.map_err(|code| failed(compilation_reason(code)))?;
+    let load_result = load_component(shared, plan, until, cancel, timing);
+    let (loaded, _retained) =
+        load_result.map_err(|refusal| supervise::expired(until, cancel).map_or(refusal, left))?;
     timing.cold_start = Some(!loaded.cache_hit);
     // 3. Setup: binding the credential, under the same deadline and cancel flag.
     let platform = shared.platform.clone();
@@ -292,6 +200,269 @@ fn run(
         outcome(prepared.call(&plan.params), logs, until, cancel),
         logs,
     )
+}
+
+type ComponentLoad = (crate::cache::Loaded, Option<Arc<super::memory::Entry>>);
+
+fn load_component(
+    shared: &Arc<Shared>,
+    plan: &api::Plan,
+    until: Instant,
+    cancel: &Arc<AtomicBool>,
+    timing: &mut super::usage::Timing,
+) -> Result<ComponentLoad, Refusal> {
+    let platform = shared.platform.clone();
+    let digest = plan.artifact_digest.clone();
+    let revision = plan.revision.clone();
+    #[cfg(any(test, feature = "qualification-hooks"))]
+    let signature_hooks = shared.cache().hooks();
+    let source = if shared.memory.enabled() && shared.cache().enabled() {
+        supervise::step(&shared.abandoned, until, cancel, move |_| {
+            let files = platform
+                .open_artifact(&digest)
+                .map_err(|_| failed(Reason::ArtifactUnavailable))?;
+            files
+                .map(|files| {
+                    #[cfg(any(test, feature = "qualification-hooks"))]
+                    signature_hooks
+                        .signature_checks
+                        .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                    let identity = files.authenticate(&revision, &digest).ok_or_else(|| {
+                        platform.artifact_rejected(&revision, &digest);
+                        Refusal::new(
+                            Code::ArtifactSignatureInvalid,
+                            Reason::ArtifactSignatureInvalid,
+                        )
+                    })?;
+                    Ok((files, Arc::new(identity)))
+                })
+                .transpose()
+        })
+        .map_err(left)??
+    } else {
+        None
+    };
+    let memory_started = Instant::now();
+    let _load_permit = if source.is_some() {
+        Some(
+            shared
+                .memory
+                .enter(&plan.artifact_digest, until, cancel)
+                .ok_or_else(|| {
+                    timing.load_duration_ns = Some(memory_started.elapsed().as_nanos());
+                    left(supervise::expired(until, cancel).unwrap_or(Left::Timeout))
+                })?,
+        )
+    } else {
+        None
+    };
+    let source_check = source.clone();
+    let shared_check = shared.clone();
+    let digest_check = plan.artifact_digest.clone();
+    let mut retained = supervise::step(&shared.abandoned, until, cancel, move |_| {
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        shared_check
+            .cache()
+            .hooks()
+            .reach(crate::cache::hooks::Stage::MemoryIdentity);
+        source_check
+            .as_ref()
+            .filter(|(files, identity)| files.unchanged(identity))
+            .and_then(|(_, identity)| {
+                shared_check
+                    .memory
+                    .get(&digest_check, identity.identity, &shared_check.cache())
+            })
+    })
+    .map_err(|stop| {
+        timing.load_duration_ns = Some(memory_started.elapsed().as_nanos());
+        left(stop)
+    })?;
+    let memory_duration = memory_started.elapsed();
+    let mut validated_imports = None;
+    let loaded = if let Some(entry) = retained.as_ref() {
+        timing.load_duration_ns = Some(memory_started.elapsed().as_nanos());
+        timing.memory_cache_hit = true;
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        shared
+            .cache()
+            .hooks()
+            .reach(crate::cache::hooks::Stage::MemoryHit);
+        if entry
+            .imports
+            .iter()
+            .any(|import| !plan.imports.contains(import))
+        {
+            return Err(Refusal::new(
+                Code::UndeclaredImport,
+                Reason::ImportNotDeclared,
+            ));
+        }
+        let mut loaded = entry.loaded.clone();
+        loaded.cache_hit = true;
+        loaded
+    } else {
+        // 1. The artifact, from the platform.
+        let platform = shared.platform.clone();
+        let digest = plan.artifact_digest.clone();
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        let read_hooks = shared.cache().hooks();
+        let source_files = source.as_ref().map(|(files, _)| files.clone());
+        let bytes = supervise::step(&shared.abandoned, until, cancel, move |_| {
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            {
+                read_hooks
+                    .artifact_reads
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                read_hooks.reach(crate::cache::hooks::Stage::ArtifactRead);
+            }
+            let result = match source_files {
+                Some(files) => files.read(),
+                None => platform.artifact(&digest),
+            };
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            read_hooks.reach(crate::cache::hooks::Stage::ArtifactReadComplete);
+            result
+        })
+        .map_err(left)?
+        .map_err(|_| failed(Reason::ArtifactUnavailable))?;
+        // Authenticate on every attempt, including cache hits, before compilation or loading.
+        let platform = shared.platform.clone();
+        let revision = plan.revision.clone();
+        let digest = plan.artifact_digest.clone();
+        let already_authenticated = source.is_some();
+        #[cfg(any(test, feature = "qualification-hooks"))]
+        if !already_authenticated {
+            shared
+                .cache()
+                .hooks()
+                .signature_checks
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        }
+        let bytes = supervise::step(&shared.abandoned, until, cancel, move |_| {
+            let authenticated = if already_authenticated {
+                use sha2::{Digest, Sha256};
+                format!("sha256:{:x}", Sha256::digest(&bytes)) == digest
+            } else {
+                platform.verify_artifact(&revision, &digest, &bytes)
+            };
+            if authenticated {
+                Ok(bytes)
+            } else {
+                platform.artifact_rejected(&revision, &digest);
+                Err(Refusal::new(
+                    Code::ArtifactSignatureInvalid,
+                    Reason::ArtifactSignatureInvalid,
+                ))
+            }
+        })
+        .map_err(left)??;
+        // 2. Join worker-owned compilation without retaining a supervised-step unit.
+        let load_started = Instant::now();
+        let load_result = (|| {
+            // Declarations are revision-specific, even when compilation is shared by digest.
+            #[cfg(any(test, feature = "qualification-hooks"))]
+            shared
+                .cache()
+                .hooks()
+                .validations
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+            let input = bytes.clone();
+            let expected = plan.artifact_digest.clone();
+            let imports = plan.imports.clone();
+            let cache = shared.cache();
+            let (cached, imports) = supervise::step(&shared.abandoned, until, cancel, move |_| {
+                #[cfg(any(test, feature = "qualification-hooks"))]
+                cache
+                    .hooks()
+                    .reach(crate::cache::hooks::Stage::InvocationValidate);
+                let validated = crate::artifact::validate::validate(&input, 64 * 1024 * 1024)
+                    .map_err(|error| {
+                        if error.code == "undeclared_import" {
+                            Refusal::new(Code::UndeclaredImport, Reason::ImportNotDeclared)
+                        } else {
+                            failed(Reason::ArtifactRejected)
+                        }
+                    })?;
+                #[cfg(any(test, feature = "qualification-hooks"))]
+                cache
+                    .hooks()
+                    .artifact_hashes
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                use sha2::{Digest, Sha256};
+                if format!("sha256:{:x}", Sha256::digest(&input)) != expected {
+                    return Err(failed(Reason::ArtifactRejected));
+                }
+                if validated
+                    .imports
+                    .iter()
+                    .any(|import| !imports.contains(import))
+                {
+                    return Err(Refusal::new(
+                        Code::UndeclaredImport,
+                        Reason::ImportNotDeclared,
+                    ));
+                }
+                Ok((cache.lookup(validated.artifact_digest), validated.imports))
+            })
+            .map_err(left)??;
+            validated_imports = Some(imports);
+            let loaded = if let Some(loaded) = cached {
+                Ok(Ok(loaded))
+            } else {
+                let ticket = shared
+                    .compilations
+                    .enqueue(plan.artifact_digest.clone(), bytes)
+                    .map_err(|code| {
+                        if let Some(expired) = supervise::expired(until, cancel) {
+                            left(expired)
+                        } else if code == "compile_cancelled" {
+                            failed(Reason::InternalError)
+                        } else {
+                            left(Left::Busy)
+                        }
+                    })?;
+                #[cfg(any(test, feature = "qualification-hooks"))]
+                shared
+                    .hooks
+                    .compilation_waits
+                    .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+                ticket.wait(until, cancel)
+            };
+            loaded.map_err(left)
+        })();
+        timing.load_duration_ns = Some((memory_duration + load_started.elapsed()).as_nanos());
+        let loaded = load_result?;
+        loaded.map_err(|code| failed(compilation_reason(code)))?
+    };
+    // Keep an Arc for the whole attempt: eviction cannot release code in use.
+    if retained.is_none() {
+        let source_check = source;
+        let digest = plan.artifact_digest.clone();
+        let shared_check = shared.clone();
+        let loaded_check = loaded.clone();
+        retained = supervise::step(&shared.abandoned, until, cancel, move |_| {
+            let (files, identity) = source_check?;
+            let imports = validated_imports?;
+            if !files.unchanged(&identity) {
+                return None;
+            }
+            let compiled = loaded_check.file_identity().filter(|identity| {
+                shared_check.cache().entry_identity(&loaded_check.key) == Some(*identity)
+            })?;
+            let entry = Arc::new(super::memory::Entry::new(
+                loaded_check,
+                imports,
+                identity.identity,
+                compiled,
+            ));
+            shared_check.memory.insert(digest, entry.clone());
+            Some(entry)
+        })
+        .map_err(left)?;
+    }
+    drop(_load_permit);
+    Ok((loaded, retained))
 }
 
 /// The handler result without the attempt's secret values.

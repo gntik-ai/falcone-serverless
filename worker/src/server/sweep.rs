@@ -86,6 +86,7 @@ pub(super) fn run(shared: &Shared, sweeper: &mut Sweeper) {
     let cache = shared.cache();
     for key in &swept.removed {
         cache.forget(key);
+        shared.memory.forget_key(key);
     }
     for (key, kind) in &swept.failed {
         eprintln!("compiled_code_cache_removal_failed key={key} reason={kind:?}");

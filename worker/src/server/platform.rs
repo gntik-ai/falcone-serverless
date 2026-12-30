@@ -108,6 +108,12 @@ pub trait Platform: Send + Sync + 'static {
     /// the digest of what it gets.
     fn artifact(&self, digest: &str) -> Result<Vec<u8>, Unavailable>;
 
+    /// Optional descriptor-based source for the process-local component cache.
+    /// Implementations without descriptor identities retain the full loading path.
+    fn open_artifact(&self, _: &str) -> Result<Option<ArtifactFiles>, Unavailable> {
+        Ok(None)
+    }
+
     /// Verify detached provenance against operator-configured roots. Missing support fails closed.
     fn verify_artifact(&self, _: &str, _: &str, _: &[u8]) -> bool {
         false
@@ -283,6 +289,25 @@ impl Platform for LocalPlatform {
         std::fs::read_dir(&self.directory).is_ok()
     }
 
+    fn open_artifact(&self, digest: &str) -> Result<Option<ArtifactFiles>, Unavailable> {
+        let hex = digest
+            .strip_prefix("sha256:")
+            .ok_or(Unavailable::NotFound)?;
+        if hex.len() != 64 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(Unavailable::NotFound);
+        }
+        let (component, identity) =
+            crate::cache::file_identity::open(&self.directory.join(format!("{hex}.wasm")))
+                .map_err(|_| Unavailable::NotFound)?;
+        Ok(Some(ArtifactFiles {
+            component: Arc::new(component),
+            identity,
+            component_path: self.directory.join(format!("{hex}.wasm")),
+            evidence_path: self.directory.join(format!("{hex}.signature.json")),
+            roots: self.trust_roots.clone(),
+        }))
+    }
+
     fn verify_artifact(&self, revision: &str, digest: &str, raw: &[u8]) -> bool {
         use crate::artifact_signature::{Evidence, TrustRoot, key_id_valid, verify};
         let Some(hex) = digest.strip_prefix("sha256:") else {
@@ -331,6 +356,105 @@ impl Platform for LocalPlatform {
         Ok(Arc::new(Denied {
             _credential: credential,
         }))
+    }
+}
+
+/// An open component descriptor and operator-controlled authentication locations.
+#[derive(Clone)]
+pub struct ArtifactFiles {
+    component: Arc<std::fs::File>,
+    identity: crate::cache::file_identity::FileIdentity,
+    component_path: std::path::PathBuf,
+    evidence_path: std::path::PathBuf,
+    roots: std::path::PathBuf,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct SourceIdentity {
+    component: crate::cache::file_identity::FileIdentity,
+    evidence: crate::cache::file_identity::FileIdentity,
+    root: crate::cache::file_identity::FileIdentity,
+}
+
+pub(super) struct Authentication {
+    pub identity: SourceIdentity,
+    evidence: std::fs::File,
+    root: std::fs::File,
+    root_path: std::path::PathBuf,
+}
+
+impl ArtifactFiles {
+    /// Read and verify evidence on every attempt, including a remembered component.
+    pub(super) fn authenticate(&self, revision: &str, digest: &str) -> Option<Authentication> {
+        use crate::artifact_signature::{Evidence, TrustRoot, key_id_valid, verify_digest};
+        use crate::cache::file_identity::{FileIdentity, open};
+        fn read<T: serde::de::DeserializeOwned>(file: &std::fs::File) -> Option<T> {
+            use std::io::Read;
+            let mut bytes = Vec::new();
+            file.take(crate::artifact_signature::MAX_EVIDENCE_BYTES + 1)
+                .read_to_end(&mut bytes)
+                .ok()?;
+            if bytes.len() as u64 > crate::artifact_signature::MAX_EVIDENCE_BYTES {
+                return None;
+            }
+            serde_json::from_slice(&bytes).ok()
+        }
+        let (evidence_file, evidence_identity) = open(&self.evidence_path).ok()?;
+        let evidence: Evidence = read(&evidence_file)?;
+        if !key_id_valid(&evidence.key_id) {
+            return None;
+        }
+        let (root_file, root_identity) =
+            open(&self.roots.join(format!("{}.json", evidence.key_id))).ok()?;
+        let root: TrustRoot = read(&root_file)?;
+        if !verify_digest(&root, &evidence, revision, digest)
+            || FileIdentity::of(&evidence_file).ok()? != evidence_identity
+            || FileIdentity::of(&root_file).ok()? != root_identity
+        {
+            return None;
+        }
+        Some(Authentication {
+            identity: SourceIdentity {
+                component: self.identity,
+                evidence: evidence_identity,
+                root: root_identity,
+            },
+            evidence: evidence_file,
+            root: root_file,
+            root_path: self.roots.join(format!("{}.json", evidence.key_id)),
+        })
+    }
+
+    pub(super) fn unchanged(&self, auth: &Authentication) -> bool {
+        use crate::cache::file_identity::{FileIdentity, open};
+        [
+            (
+                &*self.component,
+                &self.component_path,
+                auth.identity.component,
+            ),
+            (&auth.evidence, &self.evidence_path, auth.identity.evidence),
+            (&auth.root, &auth.root_path, auth.identity.root),
+        ]
+        .iter()
+        .all(|(file, path, identity)| {
+            FileIdentity::of(file).ok() == Some(*identity)
+                && open(path).ok().map(|(_, current)| current) == Some(*identity)
+        })
+    }
+
+    pub(super) fn read(&self) -> Result<Vec<u8>, Unavailable> {
+        use std::io::Read;
+        let mut bytes = Vec::new();
+        self.component
+            .as_ref()
+            .take(MAX_ARTIFACT_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| Unavailable::Failed)?;
+        if bytes.len() > MAX_ARTIFACT_BYTES {
+            return Err(Unavailable::Failed);
+        }
+        Ok(bytes)
     }
 }
 

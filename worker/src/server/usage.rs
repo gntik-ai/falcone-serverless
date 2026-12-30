@@ -7,6 +7,7 @@ use std::time::Instant;
 pub(super) struct Timing {
     // None means loading never completed (or never began), not a warm start.
     pub cold_start: Option<bool>,
+    pub memory_cache_hit: bool,
     pub load_duration_ns: Option<u128>,
     pub execution_started: Option<Instant>,
 }
@@ -27,6 +28,7 @@ pub struct AttemptUsage {
     pub retry_ordinal: u64,
     pub outcome: &'static str,
     pub cold_start: Option<bool>,
+    pub memory_cache_hit: bool,
     pub load_duration_ns: Option<u128>,
     pub execution_duration_ns: u128,
 }
@@ -49,6 +51,7 @@ impl AttemptUsage {
                 Err(_) => "failed",
             },
             cold_start: timing.cold_start,
+            memory_cache_hit: timing.memory_cache_hit,
             load_duration_ns: timing.load_duration_ns,
             execution_duration_ns: timing
                 .execution_started
