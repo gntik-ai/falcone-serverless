@@ -44,7 +44,8 @@ class RenderTests(ApprovedMatrixTests):
         with tempfile.TemporaryDirectory() as directory:
             pin_path = Path(directory) / 'pin.json'
             pin = json.loads(render.PIN.read_text())
-            pin.update(matrix_version='16', matrix_sha256=hashlib.sha256(render.MATRIX.read_bytes()).hexdigest())
+            pin.update(matrix_version=json.loads(render.MATRIX.read_text())['matrixVersion'],
+                       matrix_sha256=hashlib.sha256(render.MATRIX.read_bytes()).hexdigest())
             pin_path.write_text(json.dumps(pin))
             render.render(parameters(), matrix_path=render.MATRIX, pin_path=pin_path)
             pin['matrix_version'] = '11'

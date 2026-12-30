@@ -583,3 +583,17 @@ component takes effect after a new build and deployment; the previous worker ref
 matrix rollback publishes a new, higher revision. Owner and mirror SHA-256:
 `e78a50a81c4b22b409d0145c4e34bc1897f4a18255a6248ea0a8b55bc6f672cd`. Schema SHA-256:
 `aacfc569a7db8c9b640e5d79cd489dad2ba969b49526460e822094f9e823fedd`.
+
+### RC 1 Python size headroom (revision 17, issue #564)
+
+Python builds strip unused `name` and `component-name` debug sections after composition,
+before size enforcement and digest calculation. A strip failure returns BUILD_FAILED.
+Qualification requires the Python clock probe to leave at least 256 KiB free.
+The limit remains 18 MiB and imports remain those of revision 16. Shared builder bytes
+refresh only the Go, Java and .NET recipeDigest and compiler digest fields; all other
+profile fields and pins remain unchanged. No new runtime qualification is claimed.
+Administrator approval of revision 17 and updated matrix_version and matrix_sha256 in
+`deploy/alpha/allowance-pin.json` are required before deployment.
+Owner and mirror SHA-256:
+`b7c136d0df21b59244cb8a2f4d7328490e6850925dbf7950dbfbcfedc3f726d3`. Schema SHA-256:
+`3266af9040d84319aba5790400cbdde422dca7c9bd740903e5477286a67385bd`.
