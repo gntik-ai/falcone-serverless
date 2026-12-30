@@ -18,6 +18,8 @@ RECIPE = (
     'worker/function-builder/go-proxy.toml',
     'worker/function-builder/install_js_tools.py',
     'worker/function-builder/wrapper.go.in',
+    'worker/function-builder/helper.go.in',
+    'worker/wit/secrets.wit',
     'worker/function-builder/js-tools/package-lock.json',
     'worker/function-builder/js-tools/package.json',
     'worker/qualification/javascript/versions.toml',
@@ -174,6 +176,21 @@ def merge_core(host, launch, work, module, deadline, stubs=STUBS, stub_directory
                      *merge, '-o', 'merged.wasm'), deadline, work)
 
 
+def write_helper(work, use_http, use_secret):
+    if not (work / 'capability-package').exists():
+        return
+    base, rest = (ROOT / 'helper.go.in').read_text().split('// HTTP', 1)
+    http, secret = rest.split('// SECRET', 1)
+    package = work / 'bindings'
+    package.mkdir()
+    (package / 'go.mod').write_text('module falcone.local/go-profile/bindings\n\ngo 1.26\n')
+    if not (use_http or use_secret):
+        base = base.replace('"errors"', '').replace('"runtime"', '')
+    (package / 'helper.go').write_text(base + (http if use_http else '') + (secret if use_secret else ''))
+    with (work / 'go.mod').open('a') as module:
+        module.write('\nrequire falcone.local/go-profile/bindings v0.0.0\nreplace falcone.local/go-profile/bindings => ./bindings\n')
+
+
 def build(host, args, out, deadline):
     try:
         request = json.loads(host.read(args.input, 'request.json', host.MAX_REQUEST))
@@ -195,7 +212,11 @@ def build(host, args, out, deadline):
         work = Path(directory)
         (work / 'tmp').mkdir()
         analyze(host, work, source, deadline)
+        use_http = (work / 'http-helper').exists()
+        use_secret = (work / 'secret-helper').exists()
+        allowance = host.expected_imports(allowance, use_http, use_secret)
         (work / 'go.mod').write_text('module falcone.local/function\n\ngo 1.26\n')
+        write_helper(work, use_http, use_secret)
         (work / 'wrapper.go').write_bytes(generated)
         write_settings(work, environment)
         wit = work / 'wit'
@@ -203,11 +224,13 @@ def build(host, args, out, deadline):
         shutil.copytree(TOOLS / 'tinygo/lib/wasi-cli/wit', wit / 'deps/cli',
                         ignore=shutil.ignore_patterns('deps'))
         (wit / 'deps/falcone-host').mkdir()
-        shutil.copyfile(ROOT / 'host.wit', wit / 'deps/falcone-host/host.wit')
-        shutil.copyfile(ROOT / 'clock.wit', wit / 'deps/falcone-host/clock.wit')
+        shutil.copyfile(host.source_world(work, use_http, use_secret) if use_http or use_secret else ROOT / 'host.wit',
+                        wit / 'deps/falcone-host/host.wit')
+        if not (use_http or use_secret):
+            shutil.copyfile(ROOT / 'clock.wit', wit / 'deps/falcone-host/clock.wit')
         (wit / 'world.wit').write_text('package falcone:builder;\nworld function {\n'
                                      ' include falcone:host/function@0.2.0;\n'
-                                     ' import falcone:host/clock@0.2.0;\n'
+                                     + ('' if use_http or use_secret else ' import falcone:host/clock@0.2.0;\n') +
                                      ' include wasi:cli/imports@0.2.0;\n}\n')
         host.run(command(work, TOOLS / 'tinygo/bin/tinygo', 'build', '-p=2', '-target=wasip2',
                          '-buildmode=c-shared', '-no-debug', '-wit-package', str(wit),
@@ -257,7 +280,7 @@ def build(host, args, out, deadline):
                     languageProfile=dict(name='go', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                     interfaceVersion='0.2.0', imports=inspection['imports'],
-                    budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=1024),
+                    budgets=dict(fuel=100_000_000, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=host.max_host_calls(use_http, use_secret)),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build', digest=host.digest(
                         json.dumps(record, sort_keys=True, separators=(',', ':')).encode())),

@@ -313,7 +313,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "17", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "18", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -582,7 +582,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "17" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "18" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -1359,7 +1359,7 @@ fn revision_16_adds_exactly_the_clock_interface() {
 #[test]
 fn revision_17_changes_only_shared_recipe_identities() {
     let previous = fixture("valid", "revision-16");
-    let mut current = read_json(contracts().join("language-profile-matrix.json"));
+    let mut current = fixture("valid", "revision-17");
     validate(&schema(), &previous).unwrap();
     validate(&schema(), &current).unwrap();
     assert_eq!(current["matrixVersion"], "17");
@@ -1374,6 +1374,52 @@ fn revision_17_changes_only_shared_recipe_identities() {
             assert_ne!(current.pointer(&path), previous.pointer(&path));
             *current.pointer_mut(&path).unwrap() = previous.pointer(&path).unwrap().clone();
         }
+    }
+    assert_eq!(current, previous);
+}
+
+#[test]
+fn revision_18_adds_helpers_without_changing_plain_imports_or_qualification() {
+    let previous = fixture("valid", "revision-17");
+    let mut current = read_json(contracts().join("language-profile-matrix.json"));
+    validate(&schema(), &current).unwrap();
+    assert_eq!(current["matrixVersion"], "18");
+    let mut stale = previous.clone();
+    stale["profiles"]["go"]["allowedInterfaces"]
+        .as_array_mut()
+        .unwrap()
+        .push("falcone:host/secrets@0.2.0".into());
+    assert!(validate(&schema(), &stale).is_err());
+    current["matrixVersion"] = previous["matrixVersion"].clone();
+    for language in ["go", "java", "dotnet"] {
+        let allowance = format!("{language}BuildAllowance");
+        let owner = &current["profiles"][language]["evidence"][&allowance];
+        assert_eq!(
+            owner["imports"],
+            previous["profiles"][language]["evidence"][&allowance]["imports"]
+        );
+        for field in ["sourceImports", "httpHelperImports", "secretsHelperImports"] {
+            let mut bad = read_json(contracts().join("language-profile-matrix.json"));
+            bad["profiles"][language]["evidence"][&allowance]
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+            assert!(validate(&schema(), &bad).is_err());
+            bad["profiles"][language]["evidence"][&allowance][field] =
+                serde_json::json!(["falcone:host/storage@0.2.0"]);
+            assert!(validate(&schema(), &bad).is_err());
+            current["profiles"][language]["evidence"][&allowance]
+                .as_object_mut()
+                .unwrap()
+                .remove(field);
+        }
+        current["profiles"][language]["allowedInterfaces"] =
+            previous["profiles"][language]["allowedInterfaces"].clone();
+    }
+    for language in ["go", "java", "dotnet", "javascript"] {
+        let allowance = format!("{language}BuildAllowance");
+        current["profiles"][language]["evidence"][&allowance]["compiler"] =
+            previous["profiles"][language]["evidence"][&allowance]["compiler"].clone();
     }
     assert_eq!(current, previous);
 }

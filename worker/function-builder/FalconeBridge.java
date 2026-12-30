@@ -230,6 +230,13 @@ public final class FalconeBridge {
         }
     }
 
+    static Object parse(String text) { return new Reader(text).value(); }
+    static String json(Object value) {
+        StringBuilder text = new StringBuilder();
+        write(text, value, 0);
+        return text.toString();
+    }
+
     private static void write(StringBuilder out, Object value, int depth) {
         if (depth > MAX_DEPTH) {
             throw new IllegalStateException("invalid handler result: nested too deeply");

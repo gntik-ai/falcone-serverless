@@ -28,7 +28,16 @@ class FalconeDotnetCheck {
             Console.Write(JsonSerializer.Serialize(new { code = "SYNTAX_ERROR", line = syntax.Location.GetLineSpan().StartLinePosition.Line + 1, message = "Invalid C# syntax (" + syntax.Id + ")" })); return;
         }
         var references = Directory.GetFiles(args[1], "*.dll").Select(p => MetadataReference.CreateFromFile(p));
-        var compilation = CSharpCompilation.Create("Check", new[] { tree }, references,
+        var helper = CSharpSyntaxTree.ParseText("""
+public static class Falcone {
+ public sealed record Response(ushort Status, System.Collections.Generic.Dictionary<string,string> Headers, byte[] Body) {
+  public string Text => System.Text.Encoding.UTF8.GetString(Body);
+ }
+ public static Response Http(string method, string url, System.Collections.Generic.Dictionary<string,string> headers, byte[] body) => throw new System.NotSupportedException();
+ public static string Secret(string name) => throw new System.NotSupportedException();
+}
+""");
+        var compilation = CSharpCompilation.Create("Check", new[] { tree, helper }, references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true, nullableContextOptions: NullableContextOptions.Enable));
         var model = compilation.GetSemanticModel(tree);
         foreach (var node in root.DescendantNodes()) {
@@ -63,8 +72,14 @@ class FalconeDotnetCheck {
                 || full == "System.Console" && symbol?.Name is "SetOut" or "SetError" or "OpenStandardOutput" or "OpenStandardError" or "OpenStandardInput") {
                 construct = "Ambient I/O, threads, waiting or reflection emit";
             }
-            if (node is BaseNamespaceDeclarationSyntax || node is IdentifierNameSyntax id && id.Identifier.ValueText.StartsWith("Falcone")) {
+            if (node is BaseNamespaceDeclarationSyntax || node is IdentifierNameSyntax id && id.Identifier.ValueText.StartsWith("Falcone") && id.Identifier.ValueText != "Falcone") {
                 construct = node is BaseNamespaceDeclarationSyntax ? "Namespace declarations" : "Reserved wrapper identifier";
+            }
+            if (node is BaseTypeDeclarationSyntax declaration && declaration.Identifier.ValueText == "Falcone") {
+                construct = "The reserved class name Falcone";
+            }
+            if (full == "Falcone" && symbol is IMethodSymbol && symbol.Name is "Http" or "Secret") {
+                File.WriteAllText(symbol.Name == "Http" ? "http-helper" : "secret-helper", "1");
             }
             if (construct != null) { Reject(code, node, construct + " is not supported in a Function"); return; }
         }

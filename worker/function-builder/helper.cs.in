@@ -1,0 +1,42 @@
+// Trusted capability facade; selected methods are included only when the source uses them.
+using System;
+using System.Text;
+using System.Collections.Generic;
+using FunctionWorld;
+using FunctionWorld.wit.Imports.falcone.host.v0_2_0;
+
+public static class Falcone {
+    public sealed record Response(ushort Status, Dictionary<string, string> Headers, byte[] Body) {
+        public string Text => Encoding.UTF8.GetString(Body);
+    }
+// HTTP
+    public static Response Http(string method, string url, Dictionary<string, string> headers, byte[] body) {
+        try {
+            var fields = new List<IHttpImports.Header>();
+            foreach (var header in headers) fields.Add(new IHttpImports.Header(header.Key, header.Value));
+            var response = IHttpImports.Request(url, method, fields, body);
+            var result = new Dictionary<string, string>();
+            foreach (var header in response.headers) result[header.name] = header.value;
+            return new Response(response.status, result, response.body);
+        } catch (WitException<ICancellationImports.HostError> error) {
+            throw new InvalidOperationException(((ICancellationImports.HostError) error.Value).Tag switch {
+                ICancellationImports.HostError.Tags.Denied => "HTTP_DENIED",
+                ICancellationImports.HostError.Tags.Timeout => "HTTP_TIMEOUT",
+                ICancellationImports.HostError.Tags.LimitExceeded => "HTTP_LIMIT",
+                _ => "HTTP_FAILED"
+            });
+        } catch (Exception) { throw new InvalidOperationException("HTTP_FAILED"); }
+    }
+// SECRET
+    static readonly Dictionary<string, string> Values = new();
+    public static string Secret(string name) {
+        try {
+            if (Values.TryGetValue(name, out var value)) return value;
+            value = ISecretsImports.Get(name); Values[name] = value; return value;
+        }
+        catch (WitException<ICancellationImports.HostError> error) {
+            throw new InvalidOperationException(((ICancellationImports.HostError) error.Value).Tag == ICancellationImports.HostError.Tags.Denied ? "SECRET_DENIED" : "SECRET_FAILED");
+        } catch (Exception) { throw new InvalidOperationException("SECRET_FAILED"); }
+    }
+// END
+}

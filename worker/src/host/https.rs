@@ -43,6 +43,27 @@ pub(crate) fn configuration() -> Result<Arc<rustls::ClientConfig>, HostError> {
         .ok_or(HostError::Cancelled)
 }
 
+/// Local-TLS transport for component qualification only; absent from production builds.
+#[cfg(any(test, feature = "qualification-hooks"))]
+pub fn qualification_request(
+    request: &PinnedRequest,
+    config: Arc<rustls::ClientConfig>,
+    peer: std::net::SocketAddr,
+) -> Result<Response, HostError> {
+    std::hint::black_box("FALCONE_566_LOCAL_TLS_TEST_ONLY");
+    assert!(peer.ip().is_loopback());
+    let result = exchange_with(request, config, || {
+        std::net::TcpStream::connect(peer).map_err(|_| HostError::Cancelled)
+    });
+    if request.cancelled() {
+        Err(HostError::Cancelled)
+    } else if Instant::now() >= request.deadline() {
+        Err(HostError::Timeout)
+    } else {
+        result
+    }
+}
+
 struct Socket<'a> {
     stream: std::net::TcpStream,
     request: &'a PinnedRequest,

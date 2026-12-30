@@ -222,8 +222,7 @@ class StaticRulesTests(unittest.TestCase):
                  ('syscall', 'WASM-PROCESS-SPAWN'), ('unsafe', 'WASM-UNSUPPORTED-API'),
                  ('net', 'WASM-UNSUPPORTED-API'), ('net/http', 'WASM-UNSUPPORTED-API'),
                  ('plugin', 'WASM-UNSUPPORTED-API'), ('example.org/pkg', 'WASM-PACKAGE-NOT-IN-CATALOGUE'),
-                 ('./other', 'WASM-PACKAGE-NOT-IN-CATALOGUE'),
-                 ('falcone.local/go-profile/bindings', 'WASM-PACKAGE-NOT-IN-CATALOGUE')]
+                 ('./other', 'WASM-PACKAGE-NOT-IN-CATALOGUE')]
         for path, code in cases:
             for spec in ['"' + path + '"', 'alias "' + path + '"', '. "' + path + '"', '_ "' + path + '"']:
                 with self.subTest(spec=spec):
@@ -244,6 +243,25 @@ class StaticRulesTests(unittest.TestCase):
                 ('package main\nimport "un\\x73afe"', 'WASM-UNSUPPORTED-API', 2)]:
             result = self.check(source)
             self.assertEqual((result['code'], result['line']), (code, line))
+
+    def test_capability_package_is_the_only_added_import(self):
+        for spec in ['"falcone.local/go-profile/bindings"', 'cap "falcone.local/go-profile/bindings"', '. "falcone.local/go-profile/bindings"']:
+            self.assertIsNone(self.check('package main\nimport ' + spec))
+        for path in ['falcone.local/go-profile/other', 'falcone.local/function/falcone', 'falcone.local/go-profile/bindings/extra']:
+            self.assertEqual(self.check('package main\nimport "' + path + '"')['code'], 'WASM-PACKAGE-NOT-IN-CATALOGUE')
+
+    def test_helper_markers_follow_parsed_imports_and_selectors(self):
+        for source, expected in [
+                ('package main\n// falcone.HTTP falcone.Secret\nfunc Main(p any)(any,error){return p,nil}', (False, False)),
+                ('package main\nimport "falcone.local/go-profile/bindings"\nfunc Main(p any)(any,error){return falcone.Secret("X")}', (False, True)),
+                ('package main\nimport f "falcone.local/go-profile/bindings"\nfunc Main(p any)(any,error){return f.HTTP("GET","https://x",nil,nil)}', (True, False))]:
+            for name in ('http-helper', 'secret-helper', 'capability-package'):
+                (self.root / name).unlink(missing_ok=True)
+            self.assertIsNone(self.check(source, complete=False))
+            self.assertEqual(tuple((self.root / name).exists() for name in ('http-helper', 'secret-helper')), expected)
+        result = self.check('package main\ntype Falcone struct{}\nfunc Main(p any)(any,error){return p,nil}', complete=False)
+        self.assertEqual(result['code'], 'WASM-UNSUPPORTED-API')
+        self.assertIn('reserved type name Falcone', result['message'])
 
     def test_syntax_and_entrypoint_use_the_parser_not_a_text_match(self):
         for source, code, line in [

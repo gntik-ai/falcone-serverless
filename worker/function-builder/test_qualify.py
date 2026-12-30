@@ -61,7 +61,7 @@ class QualificationTests(unittest.TestCase):
         clock = [0]
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory)
-            with patch.object(qualify.subprocess, 'run', runner), patch.object(qualify, 'dotnet_cases', dotnet), \
+            with patch.object(qualify, 'capability_cases'), patch.object(qualify.subprocess, 'run', runner), patch.object(qualify, 'dotnet_cases', dotnet), \
                     patch.object(qualify, 'java_cases', java), patch.object(qualify.time, 'monotonic', lambda: clock[0]):
                 qualify.qualify('fixture-image', destination)
             self.assertEqual(json.loads((destination / 'timing-java.json').read_text())['seconds'], 3)

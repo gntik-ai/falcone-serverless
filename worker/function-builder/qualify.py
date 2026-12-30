@@ -220,7 +220,54 @@ def settings_cases(build, cases):
               environment={'API_KEY': 'refused'})
 
 
-def qualify(image, destination, backend="docker", settings_only=False, overlay=None, clock_only=False):
+
+def capability_cases(build, cases):
+    examples = ROOT / 'worker/function-builder/examples'
+    for language, file, entrypoint, plain in [
+        ('go', 'capabilities.go', 'Main', b'package main\nfunc Main(p any) (int,error) { return 42,nil }'),
+        ('java', 'Capabilities.java', 'main', b'import java.util.Map; public class Function { public static Object main(Map<String,Object> p) { return 42; } }'),
+        ('dotnet', 'capabilities.cs', 'Main', b'using System.Text.Json.Nodes; public static class Function { public static JsonNode? Main(JsonObject p) => JsonValue.Create(42); }'),
+    ]:
+        name = language + '-capabilities'
+        started = time.monotonic()
+        result = build((examples / file).read_bytes(), name, language=language, entrypoint=entrypoint)
+        seconds = time.monotonic() - started
+        baseline_started = time.monotonic()
+        baseline = build(plain, name + '-plain', language=language, entrypoint=entrypoint)
+        baseline_seconds = time.monotonic() - baseline_started
+        owner = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
+        allowance = owner['profiles'][language]['evidence'][language + 'BuildAllowance']
+        # Native toolchains omit unused declarations even in the legacy broad world.
+        assert sorted(baseline['manifest']['imports']) == sorted(allowance['imports' if language == 'java' else 'sourceImports'])
+        assert result['manifest']['budgets']['maxHostCalls'] == 1060
+        common = dict(language=language, component=name + '.wasm', logs=[], httpHelper=True, secretHelper=True,
+                      capabilities=True, fuel=result['manifest']['budgets']['fuel'])
+        for path, expected in [
+            ('text', dict(status=302, headers={'location':'https://ungranted.test/', 'x-test':'yes', 'content-length':'5'}, body=list('café'.encode()), text='café')),
+            ('binary', dict(status=200, headers={'x-test':'yes', 'content-length':'4'}, body=[0,255,195,169], text='\0\ufffdé')),
+            ('denied', dict(error='HTTP_DENIED')), ('timeout', dict(error='HTTP_TIMEOUT')),
+            ('limit', dict(error='HTTP_LIMIT')), ('failed', dict(error='HTTP_FAILED')),
+        ]:
+            cases.append(dict(common, input=dict(url=('https://ungranted.test/' if path == 'denied' else 'https://allowed.test/' + path), repeat='21' if path == 'limit' else '1'), expected=expected))
+        for mode, checksum in [('text', 11927552), ('binary', 8355840)]:
+            expected = dict(status=200, length=65536, sum=checksum, headerCount=32)
+            if language == 'java':
+                del expected['sum']
+                expected.update(first=195 if mode == 'text' else 0, last=169 if mode == 'text' else 255)
+            cases.append(dict(common, input=dict(url='https://allowed.test/large-' + mode, large=mode), expected=expected))
+        if language == 'java':
+            # Leave room for the 32 headers inside the host's 1 MiB aggregate limit.
+            cases.append(dict(common, input=dict(url='https://allowed.test/large-binary-max', large='binary'),
+                              expected=dict(status=200, length=1047000, first=0, last=215, headerCount=32)))
+        for name_, expected in [('GREETING', dict(secret='café')), ('MISSING', dict(error='SECRET_DENIED'))]:
+            cases.append(dict(common, input={'secret':name_}, expected=expected))
+        cases.append(dict(language=language, component=name + '-plain.wasm', input={}, expected=42, logs=[],
+                          fuel=baseline['manifest']['budgets']['fuel']))
+        # The result records bytes and wall time; qualification writes it beside the component.
+        result['measurement'] = dict(seconds=round(seconds, 2), plainSeconds=round(baseline_seconds, 2), buildGrowthSeconds=round(seconds-baseline_seconds, 2), componentBytes=result['componentSize'], plainComponentBytes=baseline['componentSize'], componentGrowthBytes=result['componentSize'] - baseline['componentSize'])
+        build.measurements[language] = result['measurement']
+
+def qualify(image, destination, backend="docker", settings_only=False, overlay=None, clock_only=False, capabilities_only=False):
     if backend == "cluster":
         import os
         if os.environ.get("FS_TEST_CLUSTER") != "1":
@@ -244,14 +291,23 @@ def qualify(image, destination, backend="docker", settings_only=False, overlay=N
             else:
                 mounted = [argument for file in (cluster_backend.OVERLAY if overlay else ())
                            for argument in ('-v', str(overlay / file) + ':/opt/function-builder/' + file + ':ro')]
+                invocation = [image, 'build', '--language', language, '--in', '/in', '--out', '/out']
+                if overlay:
+                    owner = json.loads((ROOT / 'docs/contracts/language-profile-matrix.json').read_text())
+                    for owner_language in ('go', 'java', 'dotnet', 'javascript'):
+                        file = root / ('owner-' + owner_language + '.json')
+                        file.write_text(json.dumps(owner['profiles'][owner_language]))
+                        mounted.extend(['-v', str(file) + ':/opt/function-builder/' + file.name + ':ro'])
+                    invocation = ['--entrypoint', '/bin/sh', image, '-c',
+                                  'python -I -B /opt/function-builder/prepare_overlay.py && '
+                                  'python -I -B /work/overlay/builder.py build --language ' + language + ' --in /in --out /out']
                 subprocess.run(['docker', 'run', '--rm', '--platform', 'linux/amd64', '--network', 'none',
                                 '--read-only', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges',
                                 '--pids-limit', '128', '--memory', '4g', '--cpus', '2',
                                 '--tmpfs', '/tmp:rw,mode=1777,size=768m',
                                 '--tmpfs', '/work:rw,exec,mode=1777,size=2g',
                                 '-e', 'FS_BUILDER_DIAGNOSTICS=1',
-                                '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', *mounted, image,
-                                'build', '--language', language, '--in', '/in', '--out', '/out'],
+                                '-v', str(inputs) + ':/in:ro', '-v', str(output) + ':/out', *mounted, *invocation],
                                check=True, timeout=330)
             result = json.loads(output.joinpath('result.json').read_text())
             destination.joinpath(name + '.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -271,6 +327,12 @@ def qualify(image, destination, backend="docker", settings_only=False, overlay=N
             destination.joinpath(name + '.wasm').write_bytes(data)
             return result
 
+    build.measurements = {}
+    if capabilities_only:
+        capability_cases(build, cases)
+        destination.joinpath('capability-measurements.json').write_text(json.dumps(build.measurements, indent=2) + '\n')
+        destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
+        return
     if clock_only:
         clock_cases(build, cases)
         destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
@@ -280,6 +342,9 @@ def qualify(image, destination, backend="docker", settings_only=False, overlay=N
         settings_name_cases(build, cases)
         destination.joinpath('cases.json').write_text(json.dumps(cases, indent=2) + '\n')
         return
+
+    capability_cases(build, cases)
+    destination.joinpath('capability-measurements.json').write_text(json.dumps(build.measurements, indent=2) + '\n')
 
     # Helper and plain worlds both go through the real image and worker import gate.
     for language, source in [
@@ -483,8 +548,9 @@ if __name__ == '__main__':
                         help='build only the plain settings components and their cases')
     parser.add_argument('--clock-only', action='store_true',
                         help='build only the clock probes and their cases')
+    parser.add_argument('--capabilities-only', action='store_true')
     parser.add_argument('--overlay', action='store_true',
                         help="mount this checkout's builder files over the image's (see cluster_backend.OVERLAY)")
     args = parser.parse_args()
     qualify(args.image, args.out.resolve(), args.backend, args.settings_only,
-            Path(__file__).resolve().parent if args.overlay else None, args.clock_only)
+            Path(__file__).resolve().parent if args.overlay else None, args.clock_only, args.capabilities_only)

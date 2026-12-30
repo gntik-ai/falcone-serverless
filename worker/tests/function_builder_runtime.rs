@@ -20,6 +20,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[path = "function_builder_capabilities/support.rs"]
+mod capabilities;
+
 struct Scratch(PathBuf);
 impl Drop for Scratch {
     fn drop(&mut self) {
@@ -63,6 +66,52 @@ fn builder_clock_components() {
     build_and_run("builder_clock_components", "--clock-only");
 }
 
+/// Issue #566: local TLS and secret cases execute inside the restricted shared-cluster pod.
+#[test]
+fn builder_capabilities_cluster() {
+    if std::env::var("FS_TEST_CLUSTER").as_deref() != Ok("1") {
+        writeln!(
+            std::io::stderr(),
+            "SKIP builder_capabilities_cluster: set FS_TEST_CLUSTER=1 and FS_BUILDER_IMAGE"
+        )
+        .unwrap();
+        return;
+    }
+    let image = std::env::var("FS_BUILDER_IMAGE").expect("FS_BUILDER_IMAGE required");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("function-builder");
+    let directory =
+        Scratch(std::env::temp_dir().join(format!("builder-capabilities-{}", std::process::id())));
+    let mut build = Command::new("python3");
+    build
+        .arg(root.join("qualify.py"))
+        .args([
+            "--backend",
+            "cluster",
+            "--capabilities-only",
+            "--image",
+            &image,
+            "--out",
+        ])
+        .arg(&directory.0);
+    if std::env::var_os("FS_BUILDER_OVERLAY").is_some() {
+        build.arg("--overlay");
+    }
+    assert!(build.status().unwrap().success());
+    assert!(
+        Command::new("python3")
+            .arg(root.join("cluster_runtime.py"))
+            .args(["--image", &image, "--cases"])
+            .arg(&directory.0)
+            .arg("--runner")
+            .arg(std::env::current_exe().unwrap())
+            .arg("--compiler")
+            .arg(env!("CARGO_BIN_EXE_artifact-compile-child"))
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
 /// Builds the selected cases with `FS_BUILDER_IMAGE` and runs them here.
 fn build_and_run(test: &str, selection: &str) {
     let Some(image) = std::env::var_os("FS_BUILDER_IMAGE").filter(|image| !image.is_empty()) else {
@@ -99,9 +148,13 @@ fn run_cases(directory: &Path) {
     // Consecutive cases that name the same component (different inputs) compile it once; only
     // one compiled component is kept at a time.
     let mut compiled = None;
-    for case in cases.as_array().unwrap() {
+    for (index, case) in cases.as_array().unwrap().iter().enumerate() {
+        eprintln!("builder case {index}: {}", case["language"]);
         if case["clock"] == true {
             run_clock_case(directory, case, &mut compiled);
+        } else if case["capabilities"] == true {
+            let (imports, loaded) = load(directory, case, &mut compiled);
+            capabilities::execute(imports, loaded, case);
         } else {
             run_case(directory, case, &mut compiled);
         }
@@ -115,7 +168,11 @@ fn run_cases(directory: &Path) {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|case| case["language"] == language && case["clock"] != true)
+            .filter(|case| {
+                case["language"] == language
+                    && case["clock"] != true
+                    && case["capabilities"] != true
+            })
             .collect();
         // One instance per component: consecutive cases that name the same one.
         for component in repeated.chunk_by(|a, b| a["component"] == b["component"]) {
@@ -243,7 +300,8 @@ fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
 }
 
 // Match builder.expected_imports: plain sources retain the owner's full world;
-// only helper sources select sourceImports plus the lists of the helpers they use.
+// helper sources select sourceImports plus their helpers. Native toolchains also prune
+// unused declarations from plain worlds, leaving the same sourceImports baseline.
 fn source_case_imports(case: &serde_json::Value) -> std::collections::BTreeSet<String> {
     let matrix: serde_json::Value = serde_json::from_str(include_str!(
         "../../docs/contracts/language-profile-matrix.json"
@@ -252,6 +310,9 @@ fn source_case_imports(case: &serde_json::Value) -> std::collections::BTreeSet<S
     let (language, name) = match case["language"].as_str() {
         None | Some("python") => ("python", "januaryAlphaAllowance"),
         Some("javascript" | "typescript") => ("javascript", "javascriptBuildAllowance"),
+        Some("go") => ("go", "goBuildAllowance"),
+        Some("java") => ("java", "javaBuildAllowance"),
+        Some("dotnet") => ("dotnet", "dotnetBuildAllowance"),
         other => panic!("not a source case: {other:?}"),
     };
     let allowance = &matrix["profiles"][language]["evidence"][name];
@@ -263,7 +324,8 @@ fn source_case_imports(case: &serde_json::Value) -> std::collections::BTreeSet<S
     .filter(|(flag, _)| case[*flag] == true)
     .map(|(_, field)| field)
     .collect();
-    let fields = if helpers.is_empty() {
+    let native = matches!(language, "go" | "dotnet");
+    let fields = if helpers.is_empty() && !native {
         vec!["imports"]
     } else {
         [vec!["sourceImports"], helpers].concat()
@@ -316,22 +378,14 @@ fn source_case_imports_follow_owner_matrix() {
 
 fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value) {
     let context = sample_context();
-    let go = case["language"] == "go";
     let dotnet = case["language"] == "dotnet";
-    if !go && !dotnet {
-        let source = case["language"].is_null()
-            || matches!(
-                case["language"].as_str(),
-                Some("python" | "javascript" | "typescript")
-            );
-        if source {
-            let expected = source_case_imports(case);
-            let actual: std::collections::BTreeSet<_> = imports.iter().cloned().collect();
-            assert_eq!(actual, expected);
-        } else {
-            assert_eq!(imports.len(), 9);
-        }
-    }
+    assert_eq!(
+        imports
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>(),
+        source_case_imports(case)
+    );
     for import in imports {
         assert!(host::import_allowed(import, &context.grants));
     }
@@ -590,4 +644,78 @@ fn run_repeated_cases(
             case["logs"]
         );
     }
+}
+
+/// The exact production image build must omit the loopback/root override.
+#[test]
+fn production_worker_excludes_capability_test_hook() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let manifest: toml::Value =
+        toml::from_str(&fs::read_to_string(root.join("Cargo.toml")).unwrap()).unwrap();
+    let features = manifest["features"].as_table().unwrap();
+    let mut pending = vec!["default".to_owned()];
+    let mut seen = std::collections::BTreeSet::new();
+    while let Some(feature) = pending.pop() {
+        assert_ne!(
+            feature, "qualification-hooks",
+            "test hooks must not be a default feature"
+        );
+        if seen.insert(feature.clone())
+            && let Some(values) = features.get(&feature).and_then(toml::Value::as_array)
+        {
+            pending.extend(
+                values
+                    .iter()
+                    .filter_map(toml::Value::as_str)
+                    .map(str::to_owned),
+            );
+        }
+    }
+    let image = fs::read_to_string(root.join("Containerfile")).unwrap();
+    let build = "cargo build --release --locked -p falcone-serverless-worker";
+    assert!(image.lines().any(|line| line == format!("RUN {build}")));
+    assert!(
+        !image.contains("--features")
+            && !image.contains("--all-features")
+            && !image.contains("qualification-hooks")
+    );
+    let output = Command::new("cargo")
+        .args(build.split_whitespace().skip(1))
+        .env("CARGO_BUILD_JOBS", "2")
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| root.parent().unwrap().join("target"));
+    let target = if target.is_absolute() {
+        target
+    } else {
+        root.join(target)
+    };
+    let binary = fs::read(target.join("release/falcone-serverless-worker")).unwrap();
+    // Assemble only at runtime, so the positive control's marker belongs to the hook.
+    let encoded = std::hint::black_box([
+        28, 27, 22, 25, 21, 20, 31, 5, 111, 108, 108, 5, 22, 21, 25, 27, 22, 5, 14, 22, 9, 5, 14,
+        31, 9, 14, 5, 21, 20, 22, 3,
+    ]);
+    let marker: Vec<u8> = encoded.into_iter().map(|byte| byte ^ 90).collect();
+    let contains = |bytes: &[u8]| {
+        bytes
+            .windows(marker.len())
+            .any(|window| window == marker.as_slice())
+    };
+    assert!(
+        !contains(&binary),
+        "production worker contains the TLS test hook"
+    );
+    assert!(
+        contains(&fs::read(std::env::current_exe().unwrap()).unwrap()),
+        "positive control: test build must contain the hook"
+    );
 }

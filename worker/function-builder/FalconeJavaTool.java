@@ -124,6 +124,8 @@ public final class FalconeJavaTool {
         try {
             Map<String, Long> references = new HashMap<>();
             Set<String> userClasses = compileUser(work, references);
+            if (references.containsKey("Falcone.http")) Files.writeString(work.resolve("http-helper"), "1");
+            if (references.containsKey("Falcone.secret")) Files.writeString(work.resolve("secret-helper"), "1");
             compileBridge(work, Path.of(args[1]), Path.of(args[2]));
             translate(work, Path.of(args[2]), userClasses, references);
         } catch (Refused refused) {
@@ -136,6 +138,19 @@ public final class FalconeJavaTool {
     }
 
     private static Set<String> compileUser(Path work, Map<String, Long> references) throws IOException {
+        Files.writeString(work.resolve("Falcone.java"), """
+public final class Falcone {
+ public static final class Response {
+  public final int status; public final java.util.Map<String,String> headers; public final byte[] body;
+  private Response(int status, java.util.Map<String,String> headers, byte[] body) {
+   this.status = status; this.headers = headers; this.body = body;
+  }
+  public String text() { return null; }
+ }
+ public static Response http(String method, String url, java.util.Map<String,String> headers, byte[] body) { return null; }
+ public static String secret(String name) { return null; }
+}
+""");
         var compiler = ToolProvider.getSystemJavaCompiler();
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         Path classes = Files.createDirectories(work.resolve("classes"));
@@ -147,15 +162,27 @@ public final class FalconeJavaTool {
                     List.of("--release", "21", "-proc:none", "-encoding", "UTF-8", "-implicit:none",
                             "-classpath", empty.toString(), "-sourcepath", empty.toString(),
                             "-d", classes.toString()),
-                    null, files.getJavaFileObjects(work.resolve("Function.java")));
+                    null, files.getJavaFileObjects(work.resolve("Function.java"), work.resolve("Falcone.java")));
             List<CompilationUnitTree> units = new ArrayList<>();
             task.parse().forEach(units::add);
             refuseErrors(diagnostics);
             Set<String> userClasses = new java.util.HashSet<>();
+            for (CompilationUnitTree unit : units) {
+                if (!unit.getSourceFile().getName().endsWith("Function.java")) continue;
+                new TreePathScanner<Void, Void>() {
+                    @Override public Void visitClass(com.sun.source.tree.ClassTree tree, Void unused) {
+                        if (tree.getSimpleName().contentEquals("Falcone")) {
+                            throw new Refused("WASM-UNSUPPORTED-API", line(Trees.instance(task), unit, tree), "The reserved class name " + tree.getSimpleName());
+                        }
+                        return super.visitClass(tree, unused);
+                    }
+                }.scan(unit, null);
+            }
             task.analyze();
             refuseErrors(diagnostics);
             Trees trees = Trees.instance(task);
             for (CompilationUnitTree unit : units) {
+                if (!unit.getSourceFile().getName().endsWith("Function.java")) continue;
                 if (unit.getPackage() != null) {
                     throw new Refused("ENTRYPOINT_NOT_FOUND",
                             line(trees, unit, unit.getPackage()), "a package declaration");
@@ -313,7 +340,7 @@ public final class FalconeJavaTool {
         var diagnostics = new DiagnosticCollector<JavaFileObject>();
         Path classes = work.resolve("classes");
         var classPath = new StringBuilder(classes.toString());
-        List<Path> sources = new ArrayList<>(List.of(bridge));
+        List<Path> sources = new ArrayList<>(List.of(bridge, bridge.resolveSibling("Falcone.java")));
         Path settings = work.resolve(SETTINGS);
         if (Files.exists(settings)) {
             sources.add(settings);

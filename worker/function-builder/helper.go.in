@@ -1,0 +1,69 @@
+// Trusted capability bindings. Only the selected sections are supplied to a build.
+package falcone
+
+import (
+ "errors"
+ "unsafe"
+ "runtime"
+)
+
+func ptr(data []byte) uint32 { return uint32(uintptr(unsafe.Pointer(unsafe.SliceData(data)))) }
+func address[T any](value *T) uint32 { return uint32(uintptr(unsafe.Pointer(value))) }
+func bytesAt(p, n uint32) []byte { return append([]byte(nil), unsafe.Slice((*byte)(unsafe.Pointer(uintptr(p))), int(n))...) }
+
+// Response preserves response bytes, including non-UTF-8 bodies.
+type Response struct { Status uint16; Headers map[string]string; Body []byte }
+func (r Response) Text() string { return string(r.Body) }
+
+// HTTP
+//go:wasmimport falcone:host/http@0.2.0 request
+func request(url, urlSize, method, methodSize, headers, count, body, bodySize, result uint32)
+
+func HTTP(method, url string, headers map[string]string, body []byte) (Response, error) {
+ u, m := []byte(url), []byte(method)
+ var fields [][4]uint32
+ var keep [][]byte
+ for name, value := range headers {
+  n, v := []byte(name), []byte(value)
+  keep = append(keep, n, v)
+  fields = append(fields, [4]uint32{ptr(n), uint32(len(n)), ptr(v), uint32(len(v))})
+ }
+ var result [6]uint32
+ request(ptr(u), uint32(len(u)), ptr(m), uint32(len(m)), uint32(uintptr(unsafe.Pointer(unsafe.SliceData(fields)))), uint32(len(fields)), ptr(body), uint32(len(body)), address(&result))
+ // Keep the backing byte slices live through the synchronous host call.
+ runtime.KeepAlive(keep)
+ runtime.KeepAlive(u)
+ runtime.KeepAlive(m)
+ runtime.KeepAlive(fields)
+ runtime.KeepAlive(body)
+ if result[0] != 0 {
+  code := "HTTP_FAILED"
+  switch result[1] { case 0: code = "HTTP_DENIED"; case 1: code = "HTTP_LIMIT"; case 2: code = "HTTP_TIMEOUT" }
+  return Response{}, errors.New(code)
+ }
+ response := Response{Status: uint16(result[1]), Headers: map[string]string{}, Body: bytesAt(result[4], result[5])}
+ for _, field := range unsafe.Slice((*[4]uint32)(unsafe.Pointer(uintptr(result[2]))), int(result[3])) {
+  response.Headers[string(bytesAt(field[0], field[1]))] = string(bytesAt(field[2], field[3]))
+ }
+ return response, nil
+}
+
+// SECRET
+//go:wasmimport falcone:host/secrets@0.2.0 get
+func get(name, size, result uint32)
+
+var values = map[string]string{}
+func Secret(name string) (string, error) {
+ if value, ok := values[name]; ok { return value, nil }
+ n := []byte(name)
+ var result [3]uint32
+ get(ptr(n), uint32(len(n)), address(&result))
+ runtime.KeepAlive(n)
+ if result[0] != 0 {
+  if result[1] == 0 { return "", errors.New("SECRET_DENIED") }
+  return "", errors.New("SECRET_FAILED")
+ }
+ value := string(bytesAt(result[1], result[2]))
+ values[name] = value
+ return value, nil
+}

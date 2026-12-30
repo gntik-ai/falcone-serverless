@@ -22,6 +22,7 @@ RECIPE = tuple(dict.fromkeys((*go_builder.RECIPE,
     'worker/function-builder/install_dotnet_tools.py',
     'worker/function-builder/FalconeDotnetCheck.cs',
     'worker/function-builder/wrapper.cs.in',
+    'worker/function-builder/helper.cs.in',
     'worker/qualification/profiles/dotnet/Example.csproj',
     *(f'worker/function-builder/system-stubs/{file}.wat' for _, file in EXTRA_STUBS))))
 CODES = ('SYNTAX_ERROR', 'ENTRYPOINT_NOT_FOUND', 'WASM-NATIVE-LIBRARY',
@@ -190,10 +191,20 @@ def build(host, args, out, deadline):
         work = Path(directory)
         (work / 'tmp').mkdir()
         analyze(host, work, source, deadline)
+        use_http = (work / 'http-helper').exists()
+        use_secret = (work / 'secret-helper').exists()
+        allowance = host.expected_imports(allowance, use_http, use_secret)
+        if use_http or use_secret:
+            base, rest = (ROOT / 'helper.cs.in').read_text().split('// HTTP', 1)
+            http, rest = rest.split('// SECRET', 1)
+            secret, end = rest.split('// END', 1)
+            (work / 'Falcone.cs').write_text(base + (http if use_http else '') + (secret if use_secret else '') + end)
+
         (work / 'Handler.cs').write_bytes(generated)
         write_settings(work, environment)
         shutil.copyfile(TOOLS / 'Example.csproj', work / 'Example.csproj')
-        shutil.copyfile(ROOT / 'host.wit', work / 'host.wit')
+        shutil.copyfile(host.source_world(work, use_http, use_secret) if use_http or use_secret else ROOT / 'host.wit',
+                        work / 'host.wit')
         (work / 'nuget.config').write_text(config(TOOLS))
         host.run(command(work, TOOLS / 'dotnet/dotnet', 'build', 'Example.csproj', '-c', 'Release',
                          '--configfile', 'nuget.config', '--disable-build-servers', '-m:1',
@@ -218,8 +229,9 @@ def build(host, args, out, deadline):
         wit = work / 'wit'
         (wit / 'deps/falcone-host').mkdir(parents=True)
         (wit / 'deps/random').mkdir()
-        shutil.copyfile(ROOT / 'host.wit', wit / 'deps/falcone-host/host.wit')
-        shutil.copyfile(ROOT / 'clock.wit', wit / 'deps/falcone-host/clock.wit')
+        shutil.copyfile(work / 'host.wit', wit / 'deps/falcone-host/host.wit')
+        if not (use_http or use_secret):
+            shutil.copyfile(ROOT / 'clock.wit', wit / 'deps/falcone-host/clock.wit')
         (wit / 'deps/random/random.wit').write_text(
             'package wasi:random@0.2.0;\ninterface random {\n'
             ' get-random-bytes: func(len: u64) -> list<u8>;\n'
@@ -227,7 +239,7 @@ def build(host, args, out, deadline):
         (wit / 'world.wit').write_text(
             'package falcone:builder;\nworld function {\n'
             ' include falcone:host/function@0.2.0;\n'
-            ' import falcone:host/clock@0.2.0;\n'
+            + ('' if use_http or use_secret else ' import falcone:host/clock@0.2.0;\n') +
             ' import wasi:random/random@0.2.0;\n}\n')
         go_builder.merge_core(host, command, work, modules[0], deadline,
                               (*go_builder.STUBS, *EXTRA_STUBS),
@@ -260,7 +272,7 @@ def build(host, args, out, deadline):
                     languageProfile=dict(name='dotnet', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                     interfaceVersion='0.2.0', imports=inspection['imports'],
-                    budgets=dict(fuel=FUEL, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=1024),
+                    budgets=dict(fuel=FUEL, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=host.max_host_calls(use_http, use_secret)),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build', digest=host.digest(
                         json.dumps(record, sort_keys=True, separators=(',', ':')).encode())),
