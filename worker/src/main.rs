@@ -140,6 +140,10 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
     )));
     server_config.cache_unused_after = config.cache_unused_after();
     server_config.cache_max_bytes = config.cache_max_bytes();
+    (
+        server_config.memory_cache_count,
+        server_config.memory_cache_bytes,
+    ) = config.memory_cache_limits();
     server_config.secrets_endpoint = config.secrets_endpoint();
     if server_config.secrets_endpoint.is_some() {
         // Before the listeners, and so before any value is fetched.

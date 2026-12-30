@@ -2209,6 +2209,7 @@ fn usage_keeps_failed_cold_and_retried_attempts_separate_without_prices() {
             "retry_ordinal",
             "outcome",
             "cold_start",
+            "memory_cache_hit",
             "load_duration_ns",
             "execution_duration_ns",
         ];
@@ -4130,3 +4131,6 @@ fn removal_fails_until_permissions_return() {
     wait_until("removal", || !entry.exists());
     assert_eq!(harness.run(&Spec::new(&stays)).status, 200);
 }
+
+#[path = "support/memory_cache.rs"]
+mod memory_cache;

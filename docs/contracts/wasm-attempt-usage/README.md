@@ -12,11 +12,24 @@ request's one-based attempt number minus one. The worker preserves these supplie
 identifiers; it does not allocate retry identities or decide whether to retry.
 
 `cold_start` is true when the validated component required compilation, false when
-loaded from the trusted cache, and null if loading did not complete successfully.
-Several invocations joining one shared compilation can each report `cold_start: true`.
-`load_duration_ns` measures supervised validation, compilation or cache loading,
+loaded from the trusted cache (including process-local retained code), and null if loading did not complete successfully.
+Several invocations joining one shared compilation can each report `cold_start: true`
+when memory retention is disabled or the loaded component could not be retained.
+With retention (enabled by default), waiters normally use the retained component
+and report `cold_start: false` and `memory_cache_hit: true`; only the loading attempt
+reports `cold_start: true`. This does not change how many compilations occur.
+`memory_cache_hit` says whether the attempt used process-local verified code and
+imports. It is an operator-only fact, never a caller response field. Each attempt
+still verifies fresh detached provenance and checks revision import declarations.
+`load_duration_ns` retains the full-path boundary at step 2, after artifact reading
+and authentication: it measures supervised validation, compilation or cache loading,
 including time queued behind compilation of other digests and waiting for shared compilation,
-including an interrupted load; null means that phase never began.
+including an interrupted load; null means that phase never began (including missing
+artifacts and invalid signatures). It also includes waiting at the per-digest
+memory gate and the supervised memory lookup, starting after provenance
+authentication, including interrupted waits or lookups. When a full load follows, these durations are added to step 2; artifact
+reading and authentication remain excluded. On a memory hit, only the gate wait
+and lookup are measured.
 `execution_duration_ns` measures instantiation and handler execution, and is zero
 if execution never began. Durations use the worker's monotonic clock. Timeouts and
 other unsuccessful outcomes are `failed`; explicit cancellations are `cancelled`.

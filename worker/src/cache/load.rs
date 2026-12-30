@@ -22,9 +22,14 @@ pub struct Loaded {
     pub key: String,
     pub cache_hit: bool,
     component: engine::component::Component,
+    pub(super) identity: Option<super::file_identity::FileIdentity>,
 }
 
 impl Loaded {
+    pub fn file_identity(&self) -> Option<super::file_identity::FileIdentity> {
+        self.identity
+    }
+
     /// Borrow the verified component without allowing its replacement.
     pub fn component(&self) -> &engine::component::Component {
         &self.component
@@ -64,7 +69,7 @@ pub(super) fn engine() -> Result<Engine, Error> {
 }
 
 /// The entry's bytes and the stamp of the file as it was before they were read.
-fn read(path: &Path) -> Result<(Vec<u8>, Stamp), &'static str> {
+fn read(path: &Path) -> Result<(Vec<u8>, Stamp, super::file_identity::FileIdentity), &'static str> {
     // NOFOLLOW rejects symlinks; NONBLOCK prevents a FIFO from blocking before fstat.
     let file = OpenOptions::new()
         .read(true)
@@ -76,14 +81,29 @@ fn read(path: &Path) -> Result<(Vec<u8>, Stamp), &'static str> {
         return Err("not_bounded_regular_file");
     }
     let stamp = Stamp::of(&metadata);
+    let identity = super::file_identity::FileIdentity::from_metadata(&metadata);
     let mut bytes = Vec::new();
-    file.take(MAX_ENTRY_BYTES as u64 + 1)
+    (&file)
+        .take(MAX_ENTRY_BYTES as u64 + 1)
         .read_to_end(&mut bytes)
         .map_err(|_| "unavailable")?;
     if bytes.len() > MAX_ENTRY_BYTES {
         return Err("not_bounded_regular_file");
     }
-    Ok((bytes, stamp))
+    if file.metadata().map(|m| Stamp::of(&m)).ok() != Some(stamp) {
+        return Err("changed_during_read");
+    }
+    Ok((bytes, stamp, identity))
+}
+
+/// Bind fresh owned code to the exact published bytes, without another native load.
+/// A writer or replacement racing publication must not supply a remembered identity.
+pub(super) fn published_identity(
+    path: &Path,
+    expected: &[u8],
+) -> Option<super::file_identity::FileIdentity> {
+    let (bytes, _, identity) = read(path).ok()?;
+    (bytes == expected).then_some(identity)
 }
 
 pub(super) fn cached(
@@ -95,8 +115,11 @@ pub(super) fn cached(
     witness!(cache, LoadEvent::Read);
     #[cfg(any(test, feature = "qualification-hooks"))]
     cache.hooks.reach(super::hooks::Stage::Read);
-    let loaded = read(path).and_then(|(bytes, stamp)| {
-        verified(cache, &bytes, key, expected, true).map(|loaded| (loaded, stamp))
+    let loaded = read(path).and_then(|(bytes, stamp, identity)| {
+        verified(cache, &bytes, key, expected, true).map(|mut loaded| {
+            loaded.identity = Some(identity);
+            (loaded, stamp)
+        })
     });
     match loaded {
         Ok((loaded, stamp)) => {
@@ -182,5 +205,6 @@ pub(super) fn verified(
         key: key.as_str().to_owned(),
         cache_hit,
         component,
+        identity: None,
     })
 }

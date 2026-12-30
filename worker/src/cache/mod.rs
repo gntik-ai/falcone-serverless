@@ -1,5 +1,6 @@
 //! Pod-local, process-owned trusted compile cache for validated components.
 pub mod eviction;
+pub mod file_identity;
 mod load;
 pub mod sweep;
 
@@ -120,6 +121,10 @@ pub mod hooks {
     pub enum Stage {
         Validate,
         InvocationValidate,
+        ArtifactRead,
+        ArtifactReadComplete,
+        MemoryHit,
+        MemoryIdentity,
         Read,
         Compile,
         ChildSpawned,
@@ -133,6 +138,9 @@ pub mod hooks {
         callback: Mutex<Option<Callback>>,
         /// Invocation/cache API validations; preparation is observed through `Stage::Validate`.
         pub validations: AtomicUsize,
+        pub artifact_reads: AtomicUsize,
+        pub artifact_hashes: AtomicUsize,
+        pub signature_checks: AtomicUsize,
         /// PID of the last trusted compiler child, for lifecycle qualification.
         pub child_pid: AtomicUsize,
         /// Native loads after all authentication checks.
@@ -289,6 +297,13 @@ impl Cache {
             .is_ok_and(|metadata| metadata.is_file() && Stamp::of(&metadata) == trusted)
     }
 
+    /// Descriptor identity of a currently open compiled entry; no native bytes are read.
+    pub fn entry_identity(&self, key: &str) -> Option<file_identity::FileIdentity> {
+        file_identity::open_nofollow(&self.directory.join(format!("{key}.cache")))
+            .ok()
+            .map(|(_, identity)| identity)
+    }
+
     /// Drop what is known about a removed entry.
     pub fn forget(&self, key: &str) {
         self.trust(key, None);
@@ -425,10 +440,10 @@ impl Cache {
         entry.extend_from_slice(&(header.len() as u32).to_be_bytes());
         entry.extend_from_slice(&header);
         entry.extend_from_slice(&output);
-        let loaded = load::verified(self, &entry, &key, &expected, false)
+        let mut loaded = load::verified(self, &entry, &key, &expected, false)
             .map_err(|_| error("trusted_cache_unavailable"))?;
         if self.enabled {
-            self.publish(key.as_str(), &path, &entry, limits, cancelled)?;
+            loaded.identity = self.publish(key.as_str(), &path, &entry, limits, cancelled)?;
         }
         Ok(loaded)
     }
@@ -440,7 +455,7 @@ impl Cache {
         entry: &[u8],
         limits: CompileLimits,
         cancelled: &AtomicBool,
-    ) -> Result<(), Error> {
+    ) -> Result<Option<file_identity::FileIdentity>, Error> {
         // A PID and restarting counter can collide with crash remnants in a
         // surviving pod-local directory. Never adopt or remove another owner's file.
         let mut nonce = [0; 16];
@@ -467,7 +482,7 @@ impl Cache {
         // Of the written file itself, so a later replacement of the path never matches. Taken
         // after the rename, which changes the file's change time.
         self.trust(key, file.metadata().ok().map(|m| Stamp::of(&m)));
-        Ok(())
+        Ok(load::published_identity(path, entry))
     }
 }
 

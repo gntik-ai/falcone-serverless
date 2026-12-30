@@ -316,7 +316,8 @@ An execute request names its artifact by `projection.artifact_digest`. The worke
 supplies the bytes (this version reads `<artifact_path>/<hex digest>.wasm` from a pod-local
 directory; how the dispatcher delivers artifacts is recorded with INV-01) and the worker checks
 the digest. Nothing a tenant supplies is ever deserialized as native code: the artifact is
-validated for each invocation and independently for worker-owned preparation, compiled by
+validated before retention (or on each invocation without a matching retained entry)
+and independently for worker-owned preparation, compiled by
 the trusted compile child, and the compiled output is loaded only
 after its integrity and provenance are verified.
 
@@ -674,3 +675,47 @@ Falcone pins a copy of this contract and maps worker failures generically rather
 than by reason; a later refresh of that copy is needed and accepted for alpha.
 R3 requires a second review and administrator approval before merge. This change
 performs no deployment or image release.
+
+### Process-local loaded component retention (RC 1)
+
+The worker retains only verified compiled code and its validated import list, keyed
+by artifact digest. Every attempt still reads the detached evidence and public
+trust root and verifies Ed25519 provenance for that attempt's revision and digest,
+and compares the validated imports with that revision's declarations. A memory
+hit remembers only the hash and validation of unchanged component bytes and the
+previously authenticated, owned native code; it skips component reads, hashing,
+validation, compiled-entry MAC checking and deserialization. It never uses a
+file-backed native mapping. A missing component remains `artifact_unavailable`.
+
+Retention requires matching device, inode, size and nanosecond change time of the
+component, evidence, trust root and compiled entry. Identities come from open
+regular-file descriptors, checked before and after reads. Changes or replacement
+during loading prevent retention. Later changes force the complete loading path.
+Cache cleanup also removes retained code. Active attempts own references, so
+removal cannot free their code. Concurrent first calls of a digest share one
+retained load. If that load cannot be retained, its waiters check memory once
+and then load independently in parallel; they do not queue for successive full loads.
+
+Version 2 worker configuration accepts `memory_cache_count` (default **16**) and
+`memory_cache_bytes` (default **134217728**, 128 MiB). Either zero disables retention;
+count zero restores the previous full loading path. The byte charge includes the
+owned compiled image, validated import strings, and a 1 MiB per-entry metadata
+allowance. This bounds retained code; it is not a bound on total process RSS.
+Pool sizing must reserve this 128 MiB in addition to the worker, compiler and
+concurrent guest-store budgets; lower it or disable retention when that headroom
+is unavailable. In a 1 GiB staging pool, 128 MiB is one eighth of the limit,
+leaving 896 MiB for that existing runtime budget. The staging pool's memory sizing remains authoritative;
+this setting does not raise its pod limit. Both count and byte limits apply, with
+least recently used idle entries evicted first. An active entry is never evicted
+to make room. If all entries are active, another component runs without retention.
+
+Every attempt still creates its own store, instance, limits, fuel, host and
+credential bindings. No guest state is shared, even for equal digests.
+`wasm_attempt_usage.v1.memory_cache_hit` is an operator-only boolean, false when
+no retained component supplied the attempt. `cold_start` keeps its existing
+meaning: whether compilation was needed, rather than whether memory retention
+was used. Caller responses never expose the memory-hit flag. Faster calls can
+still reveal that the same component ran previously; this timing signal is
+accepted for non-production staging RC 1. Operator approval and independent R3
+review remain required before merge/deployment. Rollback uses the previous image
+or `memory_cache_count = 0`.

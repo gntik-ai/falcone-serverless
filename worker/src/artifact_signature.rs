@@ -63,6 +63,13 @@ pub fn verify(
     digest: &str,
     raw: &[u8],
 ) -> bool {
+    format!("sha256:{:x}", Sha256::digest(raw)) == digest
+        && verify_digest(root, evidence, revision, digest)
+}
+
+/// Verify fresh evidence for bytes whose digest was already checked by this process.
+/// Callers must establish that the opened component has the remembered file identity.
+pub fn verify_digest(root: &TrustRoot, evidence: &Evidence, revision: &str, digest: &str) -> bool {
     let p = &evidence.provenance;
     p.version == 1
         && key_id_valid(&evidence.key_id)
@@ -71,7 +78,6 @@ pub fn verify(
         && digest_valid(&p.source_digest)
         && !root.builder.is_empty()
         && p.builder == root.builder
-        && format!("sha256:{:x}", Sha256::digest(raw)) == digest
         && UnparsedPublicKey::new(&ED25519, root.public_key)
             .verify(&signing_message(p), &evidence.signature)
             .is_ok()

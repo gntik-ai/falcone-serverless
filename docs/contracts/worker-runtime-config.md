@@ -169,13 +169,15 @@ unsigned execution switch. See the [artifact authentication wire format](worker-
 
 ## Removal of prepared components (#545, #547)
 
-Versions 2 and 3 additionally accept two optional non-negative integers. Version 1
+Versions 2 and 3 additionally accept the following optional non-negative integers. Version 1
 rejects them and uses the defaults.
 
 | key | unit | default | meaning |
 | --- | --- | --- | --- |
 | cache_unused_after_ms | ms | 3600000 | A prepared component is removed once its source has been gone from `artifact_path` this long. `0` switches this off. |
 | cache_max_bytes | bytes | 0 | Size limit of the compiled code cache. `0` sets none. |
+| memory_cache_count | entries | 16 | Maximum retained in-memory components. `0` disables retention and restores the full loading path. |
+| memory_cache_bytes | bytes | 134217728 | Maximum charge for retained compiled code and metadata. `0` disables retention. Reserve this memory in addition to worker, compiler and concurrent guest-store budgets; see the [memory reservation](worker-execution-api/execution-api-v1.md#process-local-loaded-component-retention-rc-1). |
 
 A source is gone only when `artifact_path` is a readable directory without
 `<hex digest>.wasm`. A component that is still in the directory, whether active,

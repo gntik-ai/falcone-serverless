@@ -20,6 +20,7 @@
 mod compilation;
 mod http;
 pub mod identity;
+mod memory;
 mod metrics;
 mod platform;
 mod probe;
@@ -31,7 +32,7 @@ mod sweep;
 pub mod usage;
 
 pub use http::Deadlines;
-pub use platform::{Component, LocalPlatform, Platform, Secret, Unavailable};
+pub use platform::{ArtifactFiles, Component, LocalPlatform, Platform, Secret, Unavailable};
 pub use redact::{LINE_CHARS, MARKER, MAX_LINES, Redactor, SCAN_BUDGET_CHARS, SECRET_MARKER};
 pub use secrets::Endpoint as SecretsEndpoint;
 pub use supervise::Abandoned;
@@ -87,6 +88,10 @@ pub struct ServerConfig {
     /// A cache that stays above this size is reported; it never removes a component sooner
     /// than `cache_unused_after` allows. `None` sets no limit.
     pub cache_max_bytes: Option<u64>,
+    /// Maximum retained verified components; zero disables memory retention.
+    pub memory_cache_count: usize,
+    /// Retained compiled image/import budget, including per-entry metadata allowance.
+    pub memory_cache_bytes: u64,
     /// Serves `GET /metrics`. A listener that cannot bind does not stop the worker.
     pub metrics_addr: Option<SocketAddr>,
     /// The trusted compile child, beside the worker binary.
@@ -122,6 +127,8 @@ impl ServerConfig {
             cache_dir,
             cache_unused_after: Some(CACHE_UNUSED_AFTER),
             cache_max_bytes: None,
+            memory_cache_count: 16,
+            memory_cache_bytes: 128 * 1024 * 1024,
             metrics_addr: None,
             compiler,
             execute_deadlines: Deadlines::EXECUTE,
@@ -359,6 +366,7 @@ pub(crate) struct Shared {
     pub(crate) platform: Arc<dyn Platform>,
     cache: Mutex<Cache>,
     compilations: compilation::Registry,
+    memory: memory::Memory,
     /// Running executions and last use, by component digest.
     uses: Mutex<HashMap<String, sweep::Use>>,
     cache_bytes: AtomicU64,
@@ -497,6 +505,7 @@ impl Server {
             platform,
             cache: Mutex::new(cache),
             compilations: compilation::Registry::new(config.concurrency.max(4)),
+            memory: memory::Memory::new(config.memory_cache_count, config.memory_cache_bytes),
             uses: Mutex::default(),
             cache_bytes: AtomicU64::new(0),
             cache_removals: AtomicU64::new(0),
@@ -581,6 +590,12 @@ impl Server {
 
     pub fn control_addr(&self) -> SocketAddr {
         self.control_addr
+    }
+
+    /// Retained component count and charged bytes, for qualification.
+    #[cfg(any(test, feature = "qualification-hooks"))]
+    pub fn memory_cache_stats(&self) -> (usize, u64) {
+        self.shared.memory.stats()
     }
 
     /// The cache directory's stage hooks and validation counter.
