@@ -7,7 +7,84 @@ from wit_world.exports.handler import HandlerError_Failed
 
 
 from wit_world.imports import logging as _logging
+from wit_world.imports import clock as _clock
 import os
+import time as _time
+
+
+class _TimeSource:
+    """The worker's clock, read on each use and only during a call. While the component is
+    built and initialised in advance every reading is zero, so no time is kept in it."""
+    live = False
+
+    def utc(self):
+        return _clock.now(_clock.ClockKind.UTC) if self.live else 0
+
+    def steady(self):
+        return _clock.now(_clock.ClockKind.STEADY) if self.live else 0
+
+
+class _Call:
+    """Like the built-in functions it replaces, this never binds as a method when a class
+    keeps it (logging.Formatter.converter does)."""
+    def __init__(self, function):
+        self.function = function
+
+    def __call__(self, *args, **kwargs):
+        return self.function(*args, **kwargs)
+
+
+def _install_time():
+    source = _TimeSource()
+    gmtime, localtime, strftime = _time.gmtime, _time.localtime, _time.strftime
+    ctime, asctime = _time.ctime, _time.asctime
+
+    def seconds():
+        return source.utc() / 1000
+
+    def seconds_or(value):
+        return seconds() if value is None else value
+
+    replaced = {
+        'time': seconds,
+        'time_ns': lambda: source.utc() * 1_000_000,
+        'monotonic': lambda: source.steady() / 1000,
+        'monotonic_ns': lambda: source.steady() * 1_000_000,
+        'perf_counter': lambda: source.steady() / 1000,
+        'perf_counter_ns': lambda: source.steady() * 1_000_000,
+        'gmtime': lambda secs=None: gmtime(seconds_or(secs)),
+        'localtime': lambda secs=None: localtime(seconds_or(secs)),
+        'ctime': lambda secs=None: ctime(seconds_or(secs)),
+        'asctime': lambda *t: asctime(*t) if t else asctime(localtime(seconds())),
+        'strftime': lambda format, *t: strftime(format, *(t or (localtime(seconds()),))),
+    }
+    for name, kind in (('clock_gettime', 1), ('clock_gettime_ns', 1_000_000)):
+        original = getattr(_time, name, None)
+        if original is None:
+            continue
+
+        def read(clock_id, original=original, ns=kind != 1):
+            if clock_id == getattr(_time, 'CLOCK_REALTIME', None):
+                value = source.utc()
+            elif clock_id == getattr(_time, 'CLOCK_MONOTONIC', None):
+                value = source.steady()
+            else:
+                return original(clock_id)
+            return value * 1_000_000 if ns else value / 1000
+        replaced[name] = read
+    for name, function in replaced.items():
+        setattr(_time, name, _Call(function))
+    # The C datetime type reads the operating system's clock itself, which a Function does not
+    # have. The standard library's Python implementation reads time.time(), replaced above.
+    import _pydatetime
+    sys.modules['datetime'] = _pydatetime
+    # The C zoneinfo type needs the C datetime API, which that implementation lacks. Refusing the
+    # C module makes zoneinfo use its own Python implementation, built on the same classes.
+    sys.modules['_zoneinfo'] = None
+    return source
+
+
+_source_time = _install_time()
 
 
 
@@ -60,16 +137,8 @@ sys.stderr = _lines
 os.environ.update(ENVIRONMENT)
 if USE_LOGGING:
     import logging as _python_logging
-    # The owner profile stubs WASI clocks and process/thread metadata. Standard
-    # LogRecord creation otherwise traps before StreamHandler can reach our sink.
-    # Only logging's private clock reference is replaced; user time is unchanged.
-    class _LogClock:
-        time = staticmethod(lambda: 0.0)
-        time_ns = staticmethod(lambda: 0)
-        strftime = staticmethod(_python_logging.time.strftime)
-
-
-    _python_logging.time = _LogClock()
+    # The owner profile stubs process/thread metadata. Standard LogRecord creation
+    # otherwise traps before StreamHandler can reach our sink.
     _python_logging.logProcesses = False
     _python_logging.logThreads = False
     _python_logging.logMultiprocessing = False
@@ -92,7 +161,11 @@ class Handler(exports.Handler):
         os.environ.update(ENVIRONMENT)
         _lines.reset()
         _lines.active = True
+        _source_time.live = True
         try:
+            if USE_LOGGING:
+                # "Relative to start" means to this call, not to when the component was built.
+                _python_logging._startTime = _time.time_ns()
             if _is_class:
                 return bytes(_call(bytes(params)))
             value = _loads(bytes(params))
@@ -108,3 +181,4 @@ class Handler(exports.Handler):
                 _lines.flush()
             finally:
                 _lines.active = False
+                _source_time.live = False

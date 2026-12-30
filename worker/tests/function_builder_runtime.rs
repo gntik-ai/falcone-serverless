@@ -1,8 +1,9 @@
 //! Execute raw components produced by the beta function-builder image.
 //! This does not enable source builds or establish security qualification.
 //!
-//! `builder_setting_components` (issue #548) is part of `cargo test`. It builds two-setting
-//! components in all five languages with the image `FS_BUILDER_IMAGE` names and runs them here.
+//! `builder_setting_components` (issue #548) and `builder_clock_components` (issue #562) are part
+//! of `cargo test`. They build two-setting components and clock probes with the image
+//! `FS_BUILDER_IMAGE` names and run them here.
 //! It uses Docker, or with `FS_TEST_CLUSTER=1` restricted pods in the shared namespace
 //! (`FS_TEST_NAMESPACE_MODE=shared`, `FS_TEST_NAMESPACE`). Without an image it says it skipped.
 use falcone_serverless_worker::{
@@ -53,23 +54,34 @@ fn builder_components() {
 
 #[test]
 fn builder_setting_components() {
+    build_and_run("builder_setting_components", "--settings-only");
+}
+
+/// Issue #562: a probe in each of the six languages reads the worker's clock.
+#[test]
+fn builder_clock_components() {
+    build_and_run("builder_clock_components", "--clock-only");
+}
+
+/// Builds the selected cases with `FS_BUILDER_IMAGE` and runs them here.
+fn build_and_run(test: &str, selection: &str) {
     let Some(image) = std::env::var_os("FS_BUILDER_IMAGE").filter(|image| !image.is_empty()) else {
         // Written past the test harness's capture, so a passing run still says it skipped.
+        let mut stderr = std::io::stderr();
         writeln!(
-            std::io::stderr(),
-            "SKIP builder_setting_components: no component was built; set FS_BUILDER_IMAGE to a \
-             function-builder image of this checkout"
+            stderr,
+            "SKIP {test}: no component was built; set FS_BUILDER_IMAGE to a function-builder \
+             image of this checkout"
         )
         .unwrap();
         return;
     };
-    let directory =
-        Scratch(std::env::temp_dir().join(format!("builder-settings-{}", std::process::id())));
+    let directory = Scratch(std::env::temp_dir().join(format!("{test}-{}", std::process::id())));
     let cluster = std::env::var_os("FS_TEST_CLUSTER").is_some_and(|value| value == "1");
     let status = Command::new("python3")
         .arg("-B")
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("function-builder/qualify.py"))
-        .arg("--settings-only")
+        .arg(selection)
         .args(["--backend", if cluster { "cluster" } else { "docker" }])
         .arg("--image")
         .arg(image)
@@ -77,7 +89,7 @@ fn builder_setting_components() {
         .arg(&directory.0)
         .status()
         .expect("python3 is required to build the components");
-    assert!(status.success(), "building the settings components failed");
+    assert!(status.success(), "{test}: building the components failed");
     run_cases(&directory.0);
 }
 
@@ -88,7 +100,11 @@ fn run_cases(directory: &Path) {
     // one compiled component is kept at a time.
     let mut compiled = None;
     for case in cases.as_array().unwrap() {
-        run_case(directory, case, &mut compiled);
+        if case["clock"] == true {
+            run_clock_case(directory, case, &mut compiled);
+        } else {
+            run_case(directory, case, &mut compiled);
+        }
     }
     for (language, allowance) in [
         ("go", "goBuildAllowance"),
@@ -99,7 +115,7 @@ fn run_cases(directory: &Path) {
             .as_array()
             .unwrap()
             .iter()
-            .filter(|case| case["language"] == language)
+            .filter(|case| case["language"] == language && case["clock"] != true)
             .collect();
         // One instance per component: consecutive cases that name the same one.
         for component in repeated.chunk_by(|a, b| a["component"] == b["component"]) {
@@ -115,6 +131,15 @@ fn run_case(
     case: &serde_json::Value,
     compiled: &mut Option<(String, Compiled)>,
 ) {
+    let (imports, loaded) = load(directory, case, compiled);
+    execute(imports, loaded, case);
+}
+
+fn load<'a>(
+    directory: &Path,
+    case: &serde_json::Value,
+    compiled: &'a mut Option<(String, Compiled)>,
+) -> (&'a [String], &'a cache::Loaded) {
     let component = case["component"].as_str().unwrap();
     if compiled.as_ref().is_none_or(|(name, _)| name != component) {
         *compiled = None;
@@ -122,7 +147,7 @@ fn run_case(
         *compiled = Some((component.to_owned(), compile(&bytes, case)));
     }
     let (_, (imports, loaded, _scratch)) = compiled.as_ref().unwrap();
-    execute(imports, loaded, case);
+    (imports, loaded)
 }
 
 fn compile(bytes: &[u8], case: &serde_json::Value) -> Compiled {
@@ -281,11 +306,11 @@ fn source_case_imports_follow_owner_matrix() {
                     .collect()
             };
             assert_eq!(source_case_imports(&case), expected);
-            assert_eq!(expected.len(), if http_helper { 3 } else { 8 });
+            assert_eq!(expected.len(), if http_helper { 4 } else { 9 });
         }
         let case = serde_json::json!({"language": language, "secretHelper": true});
         assert!(source_case_imports(&case).contains("falcone:host/secrets@0.2.0"));
-        assert_eq!(source_case_imports(&case).len(), 3);
+        assert_eq!(source_case_imports(&case).len(), 4);
     }
 }
 
@@ -304,7 +329,7 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
             let actual: std::collections::BTreeSet<_> = imports.iter().cloned().collect();
             assert_eq!(actual, expected);
         } else {
-            assert_eq!(imports.len(), 8);
+            assert_eq!(imports.len(), 9);
         }
     }
     for import in imports {
@@ -322,7 +347,7 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
     } else {
         100_000_000
     });
-    host.set_max_host_calls(if go || dotnet { 1024 } else { 201 });
+    host.set_max_host_calls(1024);
     host.set_until(Instant::now() + Duration::from_secs(30));
     let input = serde_json::to_vec(&case["input"]).unwrap();
     let outcome = host::execute(loaded, host, &input);
@@ -341,6 +366,139 @@ fn execute(imports: &[String], loaded: &cache::Loaded, case: &serde_json::Value)
     assert_eq!(
         serde_json::to_value(&*logs).unwrap(),
         case.get("logs").cloned().unwrap_or(serde_json::json!([]))
+    );
+}
+
+fn host_millis() -> f64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis() as f64
+}
+
+fn numbers(value: &serde_json::Value) -> Vec<f64> {
+    value
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|number| number.as_f64().unwrap())
+        .collect()
+}
+
+/// Accepts each log line after 30 ms, so the guest has something to measure.
+struct SlowLog;
+impl host::Bindings for SlowLog {
+    fn call(
+        &self,
+        _: &Context,
+        operation: host::Operation,
+    ) -> Result<host::Reply, host::HostError> {
+        assert!(matches!(operation, host::Operation::Log { .. }));
+        std::thread::sleep(Duration::from_millis(30));
+        Ok(host::Reply::Empty)
+    }
+}
+
+/// Issue #562: the probes in `examples/clock.*` return every customary "now" reading as
+/// milliseconds since 1970 (`dates`, local ones taken as UTC), the milliseconds elapsed since
+/// the probe logged a line (`steady`) and one reading taken before the call (`early`).
+fn run_clock_case(
+    directory: &Path,
+    case: &serde_json::Value,
+    compiled: &mut Option<(String, Compiled)>,
+) {
+    let language = case["language"].as_str().unwrap().to_owned();
+    let (imports, loaded) = load(directory, case, compiled);
+    assert!(
+        imports
+            .iter()
+            .any(|name| name == "falcone:host/clock@0.2.0"),
+        "{language}: {imports:?}"
+    );
+    assert!(
+        !imports.iter().any(|name| name.starts_with("wasi:clocks/")),
+        "{language}: {imports:?}"
+    );
+    // The component was built and compiled before this: each call must see its own time.
+    let new_host = |max_host_calls| {
+        let mut host = Host::new(sample_context(), Arc::new(SlowLog));
+        host.set_fuel(500_000_000);
+        host.set_max_host_calls(max_host_calls);
+        host.set_until(Instant::now() + Duration::from_secs(30));
+        host
+    };
+    let call = |max_host_calls| {
+        let host = new_host(max_host_calls);
+        let before = host_millis();
+        let outcome = host::execute(loaded, host, b"{}");
+        (before, outcome.result, host_millis())
+    };
+    // Checks one call's readings against the host's clock around that call. `started` is when
+    // its instance was created: a reading the guest takes while starting dates from then.
+    let check =
+        |started: f64, before: f64, result: Result<Vec<u8>, host::ExecuteError>, after: f64| {
+            let output: serde_json::Value = serde_json::from_slice(&result.unwrap()).unwrap();
+            let near = |time: f64| time >= before - 2000.0 && time <= after + 2000.0;
+            let dates = numbers(&output["dates"]);
+            assert!(!dates.is_empty());
+            assert!(
+                dates.iter().all(|time| near(*time)),
+                "{language}: {dates:?} is not within two seconds of {before}"
+            );
+            // Zero is a reading taken while the component was built.
+            let early = output["early"].as_f64().unwrap();
+            assert!(
+                early == 0.0 || (early >= started - 2000.0 && early <= after + 2000.0),
+                "{language}: the build's time was kept: {early}"
+            );
+            let steady = numbers(&output["steady"]);
+            assert!(
+                steady.len() > 2 && steady[0] == 0.0,
+                "{language}: {steady:?}"
+            );
+            assert!(steady.is_sorted(), "{language}: went back: {steady:?}");
+            assert!(
+                steady.iter().all(|time| time.fract() == 0.0),
+                "{language}: finer than 1 ms: {steady:?}"
+            );
+            let elapsed = steady[steady.len() - 1];
+            assert!(
+                (29.0..=after - before + 1.0).contains(&elapsed),
+                "{language}: {elapsed} ms elapsed"
+            );
+            dates[0]
+        };
+    let read = || {
+        let (before, result, after) = call(1024);
+        check(before, before, result, after)
+    };
+    let first = read();
+    let pause = Duration::from_millis(2500);
+    std::thread::sleep(pause);
+    let second = read();
+    assert!(
+        second - first >= pause.as_millis() as f64 - 100.0,
+        "{language}: {}",
+        second - first
+    );
+    // Instantiated in advance and invoked later than the two-second tolerance: a time kept
+    // from the initialisation fails the checks on the handler's readings. A value the language
+    // reads while the instance starts (a Go package variable) may date from then, never from
+    // the build.
+    let started = host_millis();
+    let Ok(prepared) = host::Prepared::new(loaded, new_host(1024)) else {
+        panic!("{language}: preparation failed");
+    };
+    std::thread::sleep(Duration::from_millis(3000));
+    let before = host_millis();
+    let outcome = prepared.call(b"{}");
+    check(started, before, outcome.result, host_millis());
+    // Every reading is a host call of the same budget.
+    let (_, result, _) = call(8);
+    assert_eq!(
+        result.unwrap_err().code,
+        "host_call_budget_exceeded",
+        "{language}"
     );
 }
 

@@ -850,6 +850,9 @@ pub fn absent_grants_and_ambient_imports_fail_before_a_guest_start() {
         "wasi:cli/exit@0.2.0",
         "wasi:clocks/wall-clock@0.2.0",
         "wasi:clocks/monotonic-clock@0.2.0",
+        // The one clock is falcone:host/clock at its exact version.
+        "falcone:host/clock@0.1.0",
+        "falcone:host/clock@0.3.0",
         "wasi:io/poll@0.2.0",
         "falcone:host/storage@0.2.0",
         "falcone:host/events@0.2.0",
@@ -869,20 +872,25 @@ pub fn absent_grants_and_ambient_imports_fail_before_a_guest_start() {
         assert!(error.contains(import), "{error}");
         assert_eq!(binding.0.load(Ordering::SeqCst), 0);
     }
-    let binding = Arc::new(Recording::default());
-    let source = include_str!("fixtures/capability-import.wat")
-        .replace("IMPORT", "falcone:host/cancellation@0.2.0");
-    host::instantiate(
-        &engine,
-        &source,
-        Host::new(Context::default(), binding.clone()),
-    )
-    .unwrap();
-    assert_eq!(
-        binding.0.load(Ordering::SeqCst),
-        1,
-        "control must record its start marker"
-    );
+    // Neither control needs a grant.
+    for import in [
+        "falcone:host/cancellation@0.2.0",
+        "falcone:host/clock@0.2.0",
+    ] {
+        let binding = Arc::new(Recording::default());
+        let source = include_str!("fixtures/capability-import.wat").replace("IMPORT", import);
+        host::instantiate(
+            &engine,
+            &source,
+            Host::new(Context::default(), binding.clone()),
+        )
+        .unwrap();
+        assert_eq!(
+            binding.0.load(Ordering::SeqCst),
+            1,
+            "control must record its start marker: {import}"
+        );
+    }
 }
 
 #[cfg_attr(test, test)]

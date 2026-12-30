@@ -11,6 +11,15 @@ fn startup_stand_ins_share_one_memory_and_answer_deterministically() {
     let instance = linker.instantiate(&mut store, &owner).unwrap();
     let memory = instance.get_memory(&mut store, "memory").unwrap();
     linker.define(&mut store, "main", "memory", memory).unwrap();
+    linker
+        .func_wrap("falcone:host/clock@0.2.0", "now", |kind: i32| -> i64 {
+            match kind {
+                0 => 1_798_633_800_123, // utc
+                1 => 7,                 // steady
+                _ => panic!("unknown clock kind {kind}"),
+            }
+        })
+        .unwrap();
     for (name, text) in [
         (
             "environment",
@@ -50,9 +59,16 @@ fn startup_stand_ins_share_one_memory_and_answer_deterministically() {
         ),
     ] {
         let module = Module::new(&engine, text).unwrap();
+        // Each takes at most the shared memory; the two clocks also read the worker's one
+        // clock interface, stood in for here by fixed readings.
         for import in module.imports() {
-            assert_eq!((import.module(), import.name()), ("main", "memory"));
-            assert!(matches!(import.ty(), ExternType::Memory(_)));
+            if (import.module(), import.name()) == ("falcone:host/clock@0.2.0", "now") {
+                assert!(matches!(name, "wall-clock" | "monotonic-clock"));
+                assert!(matches!(import.ty(), ExternType::Func(_)));
+            } else {
+                assert_eq!((import.module(), import.name()), ("main", "memory"));
+                assert!(matches!(import.ty(), ExternType::Memory(_)));
+            }
         }
         let instance = linker.instantiate(&mut store, &module).unwrap();
         memory.write(&mut store, 64, &[255; 16]).unwrap();
@@ -85,15 +101,17 @@ fn startup_stand_ins_share_one_memory_and_answer_deterministically() {
                     .unwrap()
                     .call(&mut store, 64)
                     .unwrap();
-                assert_eq!(&memory.data(&store)[64..72], &946_684_800_u64.to_le_bytes());
-                assert_eq!(&memory.data(&store)[72..76], &[0; 4]);
+                assert_eq!(
+                    &memory.data(&store)[64..72],
+                    &1_798_633_800_u64.to_le_bytes()
+                );
+                assert_eq!(&memory.data(&store)[72..76], &123_000_000_u32.to_le_bytes());
             }
             "monotonic-clock" => {
                 let now = instance
                     .get_typed_func::<(), i64>(&mut store, "now")
                     .unwrap();
-                assert_eq!(now.call(&mut store, ()).unwrap(), 2000);
-                assert_eq!(now.call(&mut store, ()).unwrap(), 3000);
+                assert_eq!(now.call(&mut store, ()).unwrap(), 7_000_000);
             }
             "stdin" | "stdout" | "stderr" => {
                 assert_eq!(

@@ -4,7 +4,9 @@
 //! is bounded by the guest linear memory capped by the store limiter. UTF-8
 //! validation still takes CPU proportional to the guest range. No raw ABI lifting.
 use super::secrets::SecretValues;
-use super::{Bindings, Context, HostError, Level, Operation, Pair, Reply, import_allowed};
+use super::{
+    Bindings, ClockKind, Context, HostError, Level, Operation, Pair, Reply, import_allowed,
+};
 use crate::host::secrets::Scrubbed;
 use std::collections::BTreeMap;
 use std::sync::{
@@ -12,7 +14,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
     mpsc,
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wasmtime::component::{
     Component, ComponentType, Instance, Lift, Linker, LinkerInstance, Resource, ResourceType,
     WasmList, WasmStr,
@@ -858,6 +860,37 @@ fn link_stdout(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
     Ok(())
 }
 
+/// Whole milliseconds only, the resolution `clock.wit` states. The steady origin is one per
+/// worker process, so no reading can be below an earlier one, in this invocation or another.
+/// It starts at 1: Go's `time` package takes a reading of 0 to mean "no monotonic clock".
+fn clock_millis(kind: ClockKind) -> wasmtime::Result<u64> {
+    static ORIGIN: OnceLock<Instant> = OnceLock::new();
+    let elapsed = match kind {
+        ClockKind::Utc => SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_err(|_| wasmtime::Error::msg("system clock before 1970"))?,
+        ClockKind::Steady => ORIGIN.get_or_init(Instant::now).elapsed() + Duration::from_millis(1),
+    };
+    u64::try_from(elapsed.as_millis()).map_err(|_| wasmtime::Error::msg("clock out of range"))
+}
+
+fn link_clock(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
+    linker.instance("falcone:host/clock@0.2.0")?.func_wrap(
+        "now",
+        |store: StoreContextMut<'_, Host>, (kind,): (ClockKind,)| {
+            let host = store.data();
+            host.enter()?;
+            // The eight result bytes count against a narrowed host-to-guest limit too.
+            if host.output_limit() < 8 {
+                host.record::<()>(&Err(HostError::LimitExceeded));
+                return Err(wasmtime::Error::msg("clock byte limit exceeded"));
+            }
+            Ok((clock_millis(kind)?,))
+        },
+    )?;
+    Ok(())
+}
+
 // ring is already an exactly pinned production dependency. SystemRandom uses the
 // operating system CSPRNG; errors trap rather than substituting predictable bytes.
 fn link_random(linker: &mut Linker<Host>) -> wasmtime::Result<()> {
@@ -940,6 +973,7 @@ pub(super) fn instantiate_in_store(
         }
     }
     let mut linker = Linker::new(engine);
+    link_clock(&mut linker)?;
     link_random(&mut linker)?;
     link_stdout(&mut linker)?;
     linker

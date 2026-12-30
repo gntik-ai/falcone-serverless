@@ -135,6 +135,10 @@ fn dotnet_libc_sleep_and_read_imports_resolve_to_guest_local_pollables() {
     let owner = Module::new(&engine, r#"(module (memory (export "memory") 1 1))"#).unwrap();
     let main = linker.instantiate(&mut store, &owner).unwrap();
     linker.instance(&mut store, "main", main).unwrap();
+    // The monotonic clock reads the worker's clock interface; its subscriptions never wait.
+    linker
+        .func_wrap("falcone:host/clock@0.2.0", "now", |_: i32| -> i64 { 7 })
+        .unwrap();
     for (name, text) in [
         (
             "wasi:clocks/monotonic-clock@0.2.0",

@@ -26,6 +26,7 @@ RECIPE = (
     'worker/src/adapters/javascript/wrapper.mjs',
     'worker/wit/host.wit',
     'worker/wit/secrets.wit',
+    'worker/wit/clock.wit',
 )
 
 

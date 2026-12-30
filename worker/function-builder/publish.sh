@@ -20,7 +20,7 @@ sha256sum worker/function-builder/*.py worker/function-builder/*.mjs worker/func
   worker/function-builder/js-tools/package.json worker/function-builder/js-tools/package-lock.json \
   worker/qualification/javascript/versions.toml worker/src/adapters/javascript/wrapper.mjs \
   worker/qualification/python/component_metadata.py worker/qualification/python/sample.wac \
-  worker/qualification/python/requirements.lock worker/wit/host.wit worker/wit/secrets.wit \
+  worker/qualification/python/requirements.lock worker/wit/host.wit worker/wit/secrets.wit worker/wit/clock.wit \
   docs/contracts/language-profile-matrix.json > evidence/inputs.sha256
 sha256sum builder.oci.tar > evidence/archive.sha256
 skopeo copy --preserve-digests --dest-creds "$GITHUB_ACTOR:$GITHUB_TOKEN" \

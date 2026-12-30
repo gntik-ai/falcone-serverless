@@ -219,6 +219,7 @@ def build(host, args, out, deadline):
         (wit / 'deps/falcone-host').mkdir(parents=True)
         (wit / 'deps/random').mkdir()
         shutil.copyfile(ROOT / 'host.wit', wit / 'deps/falcone-host/host.wit')
+        shutil.copyfile(ROOT / 'clock.wit', wit / 'deps/falcone-host/clock.wit')
         (wit / 'deps/random/random.wit').write_text(
             'package wasi:random@0.2.0;\ninterface random {\n'
             ' get-random-bytes: func(len: u64) -> list<u8>;\n'
@@ -226,6 +227,7 @@ def build(host, args, out, deadline):
         (wit / 'world.wit').write_text(
             'package falcone:builder;\nworld function {\n'
             ' include falcone:host/function@0.2.0;\n'
+            ' import falcone:host/clock@0.2.0;\n'
             ' import wasi:random/random@0.2.0;\n}\n')
         go_builder.merge_core(host, command, work, modules[0], deadline,
                               (*go_builder.STUBS, *EXTRA_STUBS),

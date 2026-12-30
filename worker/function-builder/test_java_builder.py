@@ -82,8 +82,10 @@ class JavaBuilderTests(unittest.TestCase):
                 root = Path(directory)
                 request(root, environment={'APP_NAME': 'plain-value'} if mode == 'settings' else {})
                 (root / 'owner-java.json').write_text(json.dumps(owner))
-                for name in ('java_versions.toml', 'FalconeBridge.java', 'host.wit'):
+                for name in ('java_versions.toml', 'FalconeBridge.java'):
                     (root / name).write_text('fixture')
+                for name in ('host.wit', 'clock.wit'):
+                    (root / name).write_text((REPOSITORY / 'worker/wit' / name).read_text())
                 (root / 'wrapper.mjs').write_text(
                     (REPOSITORY / 'worker/src/adapters/javascript/wrapper.mjs').read_text())
                 commands = []
@@ -107,6 +109,7 @@ class JavaBuilderTests(unittest.TestCase):
                     compatible=mode != 'imports', imports=imports))
                 temporary = tempfile.TemporaryDirectory
                 with patch.object(java_builder, 'ROOT', root), patch.object(js_builder, 'ROOT', root), \
+                        patch.object(builder, 'ROOT', root), \
                         patch.object(builder, 'run', run), patch.dict(sys.modules, component_metadata=inspection), \
                         patch.object(java_builder.tempfile, 'TemporaryDirectory',
                                      lambda **_: temporary(dir=directory)):

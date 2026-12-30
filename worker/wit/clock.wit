@@ -1,0 +1,24 @@
+package falcone:host@0.2.0;
+
+/// The one read-only clock. It is no part of world `function`: a source build adds its import,
+/// and a component built without it keeps its imports and behaviour.
+/// max-guest-to-host-bytes: 1048576
+/// max-host-to-guest-bytes: 1048576
+/// host-call-timeout-ms: 30000
+/// cancellation: Blocking calls are cancelled independently of fuel/epoch.
+interface clock {
+    enum clock-kind {
+        /// UTC: milliseconds since 1970-01-01T00:00:00Z, without leap seconds. It follows the
+        /// worker's system clock, so it can be corrected forwards or backwards.
+        utc,
+        /// Milliseconds since an unspecified origin in the worker process. It never goes back
+        /// and measures elapsed time; values of different workers are not comparable.
+        steady,
+    }
+
+    /// Resolution is 1 ms and no finer: enough for dates, timestamps and durations, and too
+    /// coarse to serve as a precise timer for timing side channels between workloads.
+    /// Each read is one host call and counts against the invocation's host-call budget and
+    /// deadline like any other. It reads only: nothing waits and nothing can be set.
+    now: func(kind: clock-kind) -> u64;
+}

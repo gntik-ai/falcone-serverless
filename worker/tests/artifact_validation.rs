@@ -46,9 +46,11 @@ fn raw_component_accepts_exact_world_function_interfaces() {
         })
         .collect();
     assert_eq!(expected.len(), 8);
-    // The secrets import is admitted beside the world: only a source using the helper has it.
+    // Two imports are admitted beside the world: secrets, which only a source using the helper
+    // has, and the clock, which components built before it do not have.
     let mut admitted = expected.clone();
     admitted.insert("falcone:host/secrets@0.2.0".to_owned());
+    admitted.insert("falcone:host/clock@0.2.0".to_owned());
     assert_eq!(
         artifact::validate::ALLOWED_IMPORTS
             .iter()

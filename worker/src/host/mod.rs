@@ -45,6 +45,17 @@ pub enum Level {
     Error,
 }
 
+/// `falcone:host/clock`'s two readings.
+#[derive(Clone, Copy, Debug, ComponentType, Lift, Lower)]
+#[component(enum)]
+#[repr(u8)]
+pub enum ClockKind {
+    #[component(name = "utc")]
+    Utc,
+    #[component(name = "steady")]
+    Steady,
+}
+
 #[derive(Clone, Debug, ComponentType, Lift, Lower)]
 #[component(record)]
 pub struct Pair {

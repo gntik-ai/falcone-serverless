@@ -274,18 +274,18 @@ sys.modules['falcone'] = _falcone
 
 
 def source_world(work, use_http, use_secret=False):
-    if not (use_http or use_secret):
-        return ROOT / 'host.wit'
-    interfaces = {'logging', 'http'} if use_http else {'logging'}
     text = (ROOT / 'host.wit').read_text()
-    text = re.sub(r'^    import ([a-z-]+);\n',
-                  lambda match: match[0] if match[1] in interfaces else '', text, flags=re.M)
-    if use_secret:
-        # The interface lives beside host.wit, outside world `function`.
-        declared = (ROOT / 'secrets.wit').read_text().split('\n', 1)
+    if use_http or use_secret:
+        interfaces = {'logging', 'http'} if use_http else {'logging'}
+        text = re.sub(r'^    import ([a-z-]+);\n',
+                      lambda match: match[0] if match[1] in interfaces else '', text, flags=re.M)
+    # These interfaces live beside host.wit, outside world `function`. Every build may read
+    # the clock; only a source that uses the secret helper may read a secret.
+    for name in ['clock'] + (['secrets'] if use_secret else []):
+        declared = (ROOT / (name + '.wit')).read_text().split('\n', 1)
         if not declared[0].startswith('package ') or text.count('    import logging;\n') != 1:
             raise RuntimeError('WIT anchor changed')
-        text = text.replace('    import logging;\n', '    import logging;\n    import secrets;\n') + declared[1]
+        text = text.replace('    import logging;\n', '    import logging;\n    import %s;\n' % name) + declared[1]
     path = work / 'source-host.wit'
     path.write_text(text)
     return path
@@ -301,9 +301,10 @@ def expected_imports(allowance, use_http, use_secret=False):
 
 
 def max_host_calls(use_http, use_secret):
-    """201 for the log lines and handler; more only for the helpers the source uses: 20 HTTP
+    """1024 for the log lines, the handler and clock reads (each read is one host call, and 201
+    of the 1024 are the log lines' share); more only for the helpers the source uses: 20 HTTP
     calls, and one read for each of the 16 secrets a call may name."""
-    return 201 + (20 if use_http else 0) + (16 if use_secret else 0)
+    return 1024 + (20 if use_http else 0) + (16 if use_secret else 0)
 
 
 def wrapper(entrypoint, is_class, environment=None, use_logging=True, use_http=False, use_secret=False):

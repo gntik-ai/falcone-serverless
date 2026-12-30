@@ -129,8 +129,10 @@ fn validate(schema: &Value, matrix: &Value) -> Result<(), String> {
             _ => None,
         })
         .collect();
-    // The optional import a source world adds; the function world does not list it.
+    // The optional imports a source world adds; the function world does not list them.
+    // The schema decides which revisions may name them.
     interfaces.insert(package.name.interface_id("secrets"));
+    interfaces.insert(package.name.interface_id("clock"));
     let mut ids = BTreeSet::new();
     for (language, profile) in matrix["profiles"].as_object().unwrap() {
         if !ids.insert(profile["id"].as_str().unwrap()) {
@@ -311,7 +313,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "15", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "16", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -412,6 +414,8 @@ fn language_profile_matrix_json_contract() {
         let mut candidate = matrix.clone();
         let mut profile = enabled["profiles"]["javascript"].clone();
         profile["id"] = matrix["profiles"][*language]["id"].clone();
+        // Revision 16 fixes each profile's interface list; the gate is about evidence.
+        profile["allowedInterfaces"] = matrix["profiles"][*language]["allowedInterfaces"].clone();
         candidate["profiles"][*language] = profile;
         validate(&schema, &candidate).unwrap();
         candidate["profiles"][*language]["evidence"] = serde_json::json!({});
@@ -578,7 +582,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "15" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "16" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -835,6 +839,7 @@ fn assert_toolchain_identity(compiler: &Value) {
         "worker/src/adapters/javascript/wrapper.mjs",
         "worker/wit/host.wit",
         "worker/wit/secrets.wit",
+        "worker/wit/clock.wit",
     ]
     .iter()
     .map(|path| format!("{}  {path}\n", sha(&read(path))))
@@ -886,7 +891,16 @@ fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
             .unwrap()
             .clone(),
     );
-    assert_eq!(javascript["allowedInterfaces"], Value::Array(allowed));
+    // Revisions append their interface, so only the two sets are compared; the schema refuses
+    // duplicates.
+    let names = |list: &[Value]| {
+        list.iter()
+            .map(|item| item.as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    let profile = javascript["allowedInterfaces"].as_array().unwrap();
+    assert_eq!(profile.len(), allowed.len());
+    assert_eq!(names(profile), names(&allowed));
     // The tool pins are copied exactly from versions.toml.
     let compiler = &allowance["compiler"];
     let versions: toml::Value = toml::from_str(
@@ -920,6 +934,7 @@ fn javascript_build_allowance_is_non_production_and_pinned_to_the_toolchain() {
             .unwrap()
     );
     let schema = schema();
+    validate(&schema, &matrix).unwrap();
     let mut production = matrix.clone();
     production["profiles"]["javascript"]["status"] = serde_json::json!("enabled");
     assert!(
@@ -993,8 +1008,12 @@ fn go_build_allowance_is_disabled_scoped_and_exactly_pinned() {
     ] {
         assert_eq!(allowance[key], python[key], "{key}");
     }
+    // The nine imports of earlier revisions and the clock.
     let imports = allowance["imports"].as_array().unwrap();
-    assert_eq!(imports.len(), 9);
+    assert_eq!(imports.len(), 10);
+    let clock = serde_json::json!("falcone:host/clock@0.2.0");
+    assert_eq!(imports.iter().filter(|import| **import != clock).count(), 9);
+    validate(&schema(), &matrix).unwrap();
     for import in imports {
         assert!(
             falcone_serverless_worker::artifact::validate::ALLOWED_IMPORTS
@@ -1056,6 +1075,7 @@ fn go_build_allowance_is_disabled_scoped_and_exactly_pinned() {
 #[test]
 fn java_build_allowance_is_disabled_scoped_and_runs_on_the_javascript_profile() {
     let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    validate(&schema(), &matrix).unwrap();
     let profile = &matrix["profiles"]["java"];
     let allowance = &profile["evidence"]["javaBuildAllowance"];
     let javascript = &matrix["profiles"]["javascript"]["evidence"]["javascriptBuildAllowance"];
@@ -1106,6 +1126,7 @@ fn java_build_allowance_is_disabled_scoped_and_runs_on_the_javascript_profile() 
 #[test]
 fn dotnet_build_allowance_is_disabled_scoped_and_exactly_pinned() {
     let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    validate(&schema(), &matrix).unwrap();
     let profile = &matrix["profiles"]["dotnet"];
     let allowance = &profile["evidence"]["dotnetBuildAllowance"];
     assert_eq!(profile["status"], "disabled");
@@ -1144,9 +1165,10 @@ fn dotnet_build_allowance_is_disabled_scoped_and_exactly_pinned() {
 }
 
 #[test]
-fn revision_15_requires_narrow_source_and_conditional_helper_imports() {
+fn revision_16_requires_narrow_source_and_conditional_helper_imports() {
     let matrix = read_json(contracts().join("language-profile-matrix.json"));
     let schema = schema();
+    validate(&schema, &matrix).unwrap();
     for (language, allowance) in [
         ("python", "januaryAlphaAllowance"),
         ("javascript", "javascriptBuildAllowance"),
@@ -1156,7 +1178,8 @@ fn revision_15_requires_narrow_source_and_conditional_helper_imports() {
             owner["sourceImports"],
             serde_json::json!([
                 "falcone:host/cancellation@0.2.0",
-                "falcone:host/logging@0.2.0"
+                "falcone:host/logging@0.2.0",
+                "falcone:host/clock@0.2.0"
             ])
         );
         assert_eq!(
@@ -1241,5 +1264,94 @@ fn generated_source_world_imports_are_transitively_closed() {
             }
             assert_eq!(actual, expected, "{language} http={http} secret={secret}");
         }
+    }
+}
+
+/// Issue #562: revision 16 adds the one clock interface to the five profiles and refreshes the
+/// recipe identities; earlier revisions stay valid and cannot name the clock.
+#[test]
+fn revision_16_adds_exactly_the_clock_interface() {
+    const CLOCK: &str = "falcone:host/clock@0.2.0";
+    let schema = schema();
+    let matrix = read_json(contracts().join("language-profile-matrix.json"));
+    let previous = fixture("valid", "revision-15");
+    validate(&schema, &matrix).unwrap();
+    validate(&schema, &previous).unwrap();
+    let lists = [
+        ("python", "januaryAlphaAllowance"),
+        ("javascript", "javascriptBuildAllowance"),
+        ("go", "goBuildAllowance"),
+        ("java", "javaBuildAllowance"),
+        ("dotnet", "dotnetBuildAllowance"),
+    ]
+    .into_iter()
+    .flat_map(|(language, allowance)| {
+        let base = format!("/profiles/{language}");
+        let record = format!("{base}/evidence/{allowance}");
+        [
+            Some(format!("{base}/allowedInterfaces")),
+            Some(format!("{record}/imports")),
+            matrix
+                .pointer(&format!("{record}/sourceImports"))
+                .map(|_| format!("{record}/sourceImports")),
+        ]
+        .into_iter()
+        .flatten()
+    })
+    .collect::<Vec<_>>();
+    assert_eq!(lists.len(), 12);
+
+    let mut restored = matrix.clone();
+    for path in &lists {
+        let list = restored.pointer_mut(path).unwrap().as_array_mut().unwrap();
+        assert_eq!(list.pop().unwrap(), CLOCK, "{path}");
+        // Without it, or with anything beside it, revision 16 is refused.
+        let mut missing = matrix.clone();
+        missing
+            .pointer_mut(path)
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .pop();
+        assert!(validate(&schema, &missing).is_err(), "missing {path}");
+        for extra in [
+            "wasi:clocks/wall-clock@0.2.0",
+            "wasi:clocks/monotonic-clock@0.2.0",
+            "falcone:host/clock@0.3.0",
+        ] {
+            let mut broad = matrix.clone();
+            broad
+                .pointer_mut(path)
+                .unwrap()
+                .as_array_mut()
+                .unwrap()
+                .push(extra.into());
+            assert!(validate(&schema, &broad).is_err(), "{extra} in {path}");
+        }
+        let mut early = previous.clone();
+        early
+            .pointer_mut(path)
+            .unwrap()
+            .as_array_mut()
+            .unwrap()
+            .push(CLOCK.into());
+        assert!(validate(&schema, &early).is_err(), "revision 15 {path}");
+    }
+    restored["matrixVersion"] = "15".into();
+    for (language, allowance) in [
+        ("javascript", "javascriptBuildAllowance"),
+        ("go", "goBuildAllowance"),
+        ("java", "javaBuildAllowance"),
+        ("dotnet", "dotnetBuildAllowance"),
+    ] {
+        let path = format!("/profiles/{language}/evidence/{allowance}/compiler");
+        for field in ["recipeDigest", "digest"] {
+            restored.pointer_mut(&path).unwrap()[field] =
+                previous.pointer(&path).unwrap()[field].clone();
+        }
+    }
+    assert_eq!(restored, previous);
+    for language in LANGUAGES {
+        assert_eq!(matrix["profiles"][language]["status"], "disabled");
     }
 }
