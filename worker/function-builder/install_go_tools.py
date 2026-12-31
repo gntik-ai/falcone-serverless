@@ -21,6 +21,7 @@ import (
 	"go/scanner"
 	"go/token"
 	"go/types"
+ "strconv"
 	"os"
 	"strings"
 )
@@ -50,6 +51,28 @@ func main() {
 		}
 		result = map[string]any{"code": "SYNTAX_ERROR", "message": "Invalid Go syntax", "line": line}
 	} else {
+        aliases := map[string]bool{}
+        for _, spec := range file.Imports {
+            path, _ := strconv.Unquote(spec.Path.Value)
+            if path == "falcone.local/go-profile/bindings" {
+                alias := "falcone"
+                if spec.Name != nil { alias = spec.Name.Name }
+                aliases[alias] = true
+                os.WriteFile("capability-package", []byte("1"), 0600)
+            }
+        }
+        ast.Inspect(file, func(node ast.Node) bool {
+            name := ""
+            if selector, ok := node.(*ast.SelectorExpr); ok {
+                if qualifier, ok := selector.X.(*ast.Ident); ok && qualifier.Obj == nil && aliases[qualifier.Name] {
+                    name = selector.Sel.Name
+                }
+            }
+            if id, ok := node.(*ast.Ident); ok && id.Obj == nil && aliases["."] { name = id.Name }
+            if name == "HTTP" { os.WriteFile("http-helper", []byte("1"), 0600) }
+            if name == "Secret" { os.WriteFile("secret-helper", []byte("1"), 0600) }
+            return true
+        })
 		valid := false
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body == nil {
@@ -78,8 +101,13 @@ func main() {
 		// The glue shares package main. Keep its private names and the builtins it uses
 		// outside tenant control; local shadowing of builtins in Main is harmless.
 		reserved := token.NoPos
+        reservedMessage := "Reserved wrapper identifier or package-level builtin shadowing"
 		ast.Inspect(file, func(node ast.Node) bool {
-			if id, ok := node.(*ast.Ident); ok && strings.HasPrefix(id.Name, "falcone") {
+            if declared, ok := node.(*ast.TypeSpec); ok && declared.Name.Name == "Falcone" {
+                reserved = declared.Pos()
+                reservedMessage = "The reserved type name Falcone is not supported in a Function"
+            }
+			if id, ok := node.(*ast.Ident); ok && strings.HasPrefix(id.Name, "falcone") && id.Name != "falcone" {
 				if reserved == token.NoPos || id.Pos() < reserved {
 					reserved = id.Pos()
 				}
@@ -92,7 +120,7 @@ func main() {
 			}
 		}
 		if reserved != token.NoPos {
-			result = map[string]any{"code": "WASM-UNSUPPORTED-API", "message": "Reserved wrapper identifier or package-level builtin shadowing", "line": files.Position(reserved).Line}
+			result = map[string]any{"code": "WASM-UNSUPPORTED-API", "message": reservedMessage, "line": files.Position(reserved).Line}
 		}
 	}
 	json.NewEncoder(os.Stdout).Encode(result)

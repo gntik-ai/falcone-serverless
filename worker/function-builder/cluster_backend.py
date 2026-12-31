@@ -16,7 +16,9 @@ def command(*args, data=None, check=True):
 # The checkout's files that the image copies to /opt/function-builder and that decide what a build
 # produces. Mounting them over a published image tries this checkout's builder without an image build.
 OVERLAY = ('builder.py', 'js_builder.py', 'go_builder.py', 'java_builder.py', 'dotnet_builder.py',
-           'check_source.mjs', 'wrapper.py.in', 'wrapper.go.in', 'wrapper.cs.in')
+           'check_source.mjs', 'wrapper.py.in', 'wrapper.go.in', 'wrapper.cs.in',
+           'helper.go.in', 'helper.cs.in', 'Falcone.java', 'FalconeBridge.java',
+           'FalconeJavaTool.java', 'FalconeDotnetCheck.cs', 'prepare_overlay.py', 'install_go_tools.py')
 
 
 def build(image, inputs, output, language='python', overlay=None):
@@ -45,9 +47,15 @@ def build(image, inputs, output, language='python', overlay=None):
     try:
         files = ({'python': 'source.py', 'javascript': 'source.js', 'typescript': 'source.ts', 'go': 'source.go', 'java': 'Function.java', 'dotnet': 'Function.cs'}[language], 'request.json')
         overlaid = OVERLAY if overlay else ()
-        create('ConfigMap', {'binaryData': {name: base64.b64encode((directory / name).read_bytes()).decode()
-                                          for directory, names in ((inputs, files), (overlay, overlaid))
-                                          for name in names}})
+        data = {name: base64.b64encode((directory / name).read_bytes()).decode()
+                for directory, names in ((inputs, files), (overlay, overlaid)) for name in names}
+        if overlay:
+            matrix = json.loads((overlay.parents[1] / 'docs/contracts/language-profile-matrix.json').read_text())
+            for owner_language in ('go', 'java', 'dotnet', 'javascript'):
+                key = 'owner-' + owner_language + '.json'
+                data[key] = base64.b64encode(json.dumps(matrix['profiles'][owner_language]).encode()).decode()
+                overlaid += (key,)
+        create('ConfigMap', {'binaryData': data})
         create('NetworkPolicy', {'spec': {'podSelector': {'matchLabels': labels},
                                          'policyTypes': ['Ingress', 'Egress'], 'ingress': [], 'egress': []}})
         mounts = [{'name': name, 'mountPath': path}
@@ -62,7 +70,7 @@ def build(image, inputs, output, language='python', overlay=None):
                                  seccompProfile={'type': 'RuntimeDefault'}),
             containers=[dict(name='build', image=image,
                 env=[dict(name='FS_BUILDER_DIAGNOSTICS', value='1')],
-                command=['/bin/sh', '-c', 'python -I -B /opt/function-builder/builder.py build --language ' + language + ' --in /in --out /out; status=$?; echo "$status" > /work/exit; sleep 550'],
+                command=['/bin/sh', '-c', ('python -I -B /opt/function-builder/prepare_overlay.py && ' if overlay else '') + 'python -I -B ' + ('/work/overlay/' if overlay else '/opt/function-builder/') + 'builder.py build --language ' + language + ' --in /in --out /out; status=$?; echo "$status" > /work/exit; sleep 550'],
                 securityContext=dict(readOnlyRootFilesystem=True, allowPrivilegeEscalation=False,
                                      capabilities={'drop': ['ALL']}),
                 resources={'requests': {'cpu': '1', 'memory': '1Gi'}, 'limits': {'cpu': '2', 'memory': '4Gi'}},

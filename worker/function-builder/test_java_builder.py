@@ -1,6 +1,8 @@
 """Java beta request, compiler identity, pipeline and installer regressions."""
 import copy
 import json
+import os
+import time
 from pathlib import Path
 import sys
 import tempfile
@@ -148,6 +150,51 @@ class JavaBuilderTests(unittest.TestCase):
                 patch.object(install_java_tools.time, 'sleep'), self.assertRaises(urllib.error.HTTPError):
             install_java_tools.download({})
         self.assertEqual(fetch.call_count, 5)
+
+
+@unittest.skipUnless(os.environ.get('FS_JAVA_TOOLS'), 'requires installed pinned tools: FS_JAVA_TOOLS')
+class JavacCapabilityTests(unittest.TestCase):
+    def translate(self, source):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with patch.object(java_builder, 'TOOLS', Path(os.environ['FS_JAVA_TOOLS'])):
+                java_builder.translate(builder, work, source.encode(), time.monotonic() + 60)
+            return tuple((work / name).exists() for name in ('http-helper', 'secret-helper'))
+
+    def test_helpers_and_plain_sources_are_selected_independently_of_bridge(self):
+        plain = 'import java.util.Map; public class Function { public static Object main(Map<String,Object> p) { return 42; } }'
+        self.assertEqual(self.translate('// Falcone.http Falcone.secret\n' + plain), (False, False))
+        for expression, expected in [('Falcone.secret("X")', (False, True)),
+                                     ('Falcone.http("GET", "https://example.test/", Map.of(), new byte[0]).text()', (True, False))]:
+            self.assertEqual(self.translate(plain.replace('42', expression)), expected)
+
+    def test_nested_and_local_prefixed_names_remain_usable(self):
+        source = """import java.util.Map;
+public class Function {
+ static class FalconeEvent { }
+ public static Object main(Map<String,Object> p) {
+  class FalconeLocal { }
+  return 42;
+ }
+}"""
+        self.assertEqual(self.translate(source), (False, False))
+
+    def test_exact_nested_and_local_reserved_name_reports_declaration_line(self):
+        for declaration in ('static class Falcone {}',
+                            'public static Object main(java.util.Map<String,Object> p) { class Falcone {} return 42; }'):
+            with self.subTest(declaration=declaration), self.assertRaises(builder.Rejected) as error:
+                self.translate('public class Function {\n\n' + declaration + '\n}')
+            self.assertIn('reserved class name Falcone', error.exception.result['message'])
+            self.assertEqual(error.exception.result['line'], 3)
+
+    def test_collisions_and_ambient_network_still_fail(self):
+        plain = 'import java.util.Map; public class Function { public static Object main(Map<String,Object> p) { return 42; } }'
+        for source, message in [(plain + ' class Falcone {}', 'reserved class name Falcone'),
+                                (plain + ' class FalconeEvent {}', 'reserved class name FalconeEvent'),
+                                (plain.replace('42', 'java.net.Socket.class'), 'not supported')]:
+            with self.assertRaises(builder.Rejected) as error:
+                self.translate(source)
+            self.assertIn(message, error.exception.result['message'])
 
 
 if __name__ == '__main__':

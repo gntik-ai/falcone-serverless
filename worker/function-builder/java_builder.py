@@ -19,6 +19,8 @@ RECIPE = (
     'worker/function-builder/builder.py',
     'worker/function-builder/java_builder.py',
     'worker/function-builder/FalconeBridge.java',
+    'worker/function-builder/Falcone.java',
+    'worker/wit/secrets.wit',
     'worker/function-builder/FalconeJavaTool.java',
     'worker/function-builder/install_java_tools.py',
     'worker/function-builder/install_js_tools.py',
@@ -39,6 +41,9 @@ JAVASCRIPT_TOOLS = (('jco', 'jco'), ('componentizeJs', 'componentize_js'), ('was
 # Measured on Wasmtime 49.0.5: starting the module needs more than 100,000,000 fuel and json-transform
 # passes at 110,000,000. The manifest carries twice that.
 FUEL = 220_000_000
+# The bounded 21-call quota probe exercises TeaVM's JSON bridge repeatedly. Keep
+# plain builds at their old allowance; helper sources reserve twice that fuel.
+HELPER_FUEL = 440_000_000
 CODES = ('SYNTAX_ERROR', 'ENTRYPOINT_NOT_FOUND', 'IMPORT_NOT_AVAILABLE', 'WASM-NATIVE-LIBRARY',
          'WASM-PROCESS-SPAWN', 'WASM-UNSUPPORTED-API')
 # The only user module export: the Java reply becomes a value or an Error named after its class.
@@ -175,6 +180,8 @@ def build(host, args, out, deadline):
     with tempfile.TemporaryDirectory(prefix='build-', dir='/work') as directory:
         work = Path(directory)
         translate(host, work, source, deadline, environment)
+        use_http = (work / 'http-helper').exists()
+        use_secret = (work / 'secret-helper').exists()
         (work / 'glue.mjs').write_text(GLUE)
         host.run([str(js_builder.TOOLS / 'esbuild'), 'glue.mjs', '--bundle', '--platform=neutral',
                   '--outfile=user.mjs'] + js_builder.COMMON, deadline, work)
@@ -198,7 +205,7 @@ def build(host, args, out, deadline):
                     languageProfile=dict(name='java', version=profile['toolchainVersion']),
                     engineVersion=profile['wasmtimeVersion'], wasiVersion=profile['wasiVersion'],
                     interfaceVersion='0.2.0', imports=imports,
-                    budgets=dict(fuel=FUEL, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=host.max_host_calls(False, False)),
+                    budgets=dict(fuel=HELPER_FUEL if use_http or use_secret else FUEL, memoryBytes=256 * 1024 * 1024, timeoutMs=30_000, maxHostCalls=host.max_host_calls(use_http, use_secret)),
                     grants=[], effectiveConfiguration={},
                     provenance=dict(ref='urn:falcone:build-result:build',
                                     digest=digest(json.dumps(record, sort_keys=True,

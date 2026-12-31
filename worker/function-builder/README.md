@@ -786,3 +786,120 @@ the revision declares it in its imports and the execute request carries the name
 
 Do not build a value into source or settings. The worker redacts the value, its base64 and
 its URL-encoded forms from results and logs, not other transformations of it.
+
+### Go, Java and .NET capabilities (RC 1, issue #566)
+
+These helpers use the same versioned host HTTP and secrets interfaces as Python and
+JavaScript. The verified revision must grant the HTTPS host and name the workspace
+secret. A missing or ungranted name raises `SECRET_DENIED`; `SECRET_FAILED` means a
+host read failed. `SECRET_UNAVAILABLE` stops admission before the Function runs.
+Secret values stay out of build inputs and artifacts.
+
+Go imports the builder-owned package at the one fixed path below. `HTTP` returns
+`(Response, error)` with `Status`, `Headers`, `Body` and `Text()`. Error text is the
+code, without destination, certificate or secret details.
+
+```go
+import "falcone.local/go-profile/bindings"
+// Inside Main:
+secret, err := falcone.Secret("SERVICE_TOKEN")
+if err != nil { return nil, err }
+response, err := falcone.HTTP("POST", "https://api.example.com/events",
+    map[string]string{"authorization": "Bearer " + secret}, []byte("hello"))
+if err != nil { return nil, err }
+return response.Text(), nil
+```
+
+Java's supplied `Falcone` class exposes `http` and `secret`; `Response` has `status`,
+`headers`, `body` and `text()`. It calls the JavaScript helper through the trusted
+TeaVM bridge. The exception's message is the error code.
+
+```java
+String secret = Falcone.secret("SERVICE_TOKEN");
+Falcone.Response response = Falcone.http("POST", "https://api.example.com/events",
+    Map.of("authorization", "Bearer " + secret), "hello".getBytes(StandardCharsets.UTF_8));
+return response.text();
+```
+
+.NET's supplied static `Falcone` class exposes `Http` and `Secret`; `Response` has
+`Status`, `Headers`, `Body` and `Text`. The exception's message is the error code.
+
+```csharp
+var secret = Falcone.Secret("SERVICE_TOKEN");
+var response = Falcone.Http("POST", "https://api.example.com/events",
+    new Dictionary<string, string> { ["authorization"] = "Bearer " + secret },
+    Encoding.UTF8.GetBytes("hello"));
+return JsonValue.Create(response.Text);
+```
+
+HTTP failures are `HTTP_DENIED`, `HTTP_TIMEOUT`, `HTTP_LIMIT` and `HTTP_FAILED`.
+Redirects are returned, never followed. Bodies remain bytes; text is decoded as
+UTF-8. Existing host rules still enforce HTTPS on port 443, destination grants,
+private-address refusal, reserved headers, 1 MiB aggregate buffers, deadlines and
+20 HTTP calls per invocation. There are at most 16 named secrets; successful reads
+are cached per instance. The manifest reserves 20 additional host calls for HTTP
+and 16 for secrets, only when the source uses those helpers. Sources using neither
+retain their old import lists and 1,024-call budget. The immutable owner matrix,
+revision **18**, records the exact permitted imports, including cancellation.
+
+User types/packages named `Falcone` are reserved. Ambient network APIs (`net`,
+`net/http`, `java.net`, `HttpClient`), filesystem access, native libraries and
+process execution remain unsupported. Response header maps in Go, Java and .NET
+retain only the last value for a repeated name (including `Set-Cookie`); use of
+multiple values for one response header is not supported by these facades.
+No external package, plain HTTP or other
+port is added. See [examples/capabilities.go](examples/capabilities.go),
+[examples/Capabilities.java](examples/Capabilities.java) and
+[examples/capabilities.cs](examples/capabilities.cs) for complete probes.
+
+Focused builder and runtime qualification:
+
+```sh
+FS_TEST_CLUSTER=1 FS_TEST_NAMESPACE_MODE=shared FS_TEST_NAMESPACE=in-falcone-staging \
+  python3 worker/function-builder/qualify.py --backend cluster --overlay \
+  --capabilities-only --image ghcr.io/gntik-ai/falcone-function-builder@sha256:ACTUAL_DIGEST \
+  --out target/capabilities
+```
+
+`capability-measurements.json` records component sizes and build durations against
+plain functions with the same toolchain; timings include pod startup and overlay
+checker compilation. `builder_capabilities_cluster` in the Rust runtime test uses
+that selection and executes it through `cluster_runtime.py` in a restricted pod,
+including a local TLS server with a test root. Without `FS_TEST_CLUSTER=1` it prints
+an explicit skip. `production_worker_excludes_capability_test_hook` builds the exact
+release command from `worker/Containerfile`, checks absence of the fixed test-hook
+marker and its presence in the test executable, and rejects default/image features
+that enable the hook. The loopback/root override is compiled only for tests or the
+existing `qualification-hooks` feature.
+
+Deployment is a draft for administrator approval, with the next builder image in
+falcone-staging only; nothing is deployed or queued here. The administrator must
+record/pin the newly built image digest and approve owner revision 18. The digest
+used for overlay qualification is a baseline image, not the digest of this change.
+Falcone still needs its separate language eligibility update for granted hosts and
+secrets. Rollback uses the previous builder image and, if needed, a higher matrix
+revision restoring the old import policy.
+
+The 30 December staging overlay rehearsal measured these probes against plain
+functions returning `42` with the same pinned tools (bytes; whole pod/build seconds):
+
+| Language | Helper component | Plain component | Growth | Build-time difference |
+| --- | ---: | ---: | ---: | ---: |
+| Go | 483,750 | 475,863 | +7,887 | +1.27 s |
+| Java | 13,656,091 | 13,165,007 | +491,084 | −0.08 s |
+| .NET | 4,162,568 | 4,092,346 | +70,222 | −2.93 s |
+
+These are probe comparisons, including their response conversion code and noisy
+pod/overlay setup time, not a per-function performance guarantee. Exact results
+and the baseline image reference are recorded in [issue-566.json](evidence/issue-566.json).
+
+Java helper sources reserve 440,000,000 runtime fuel; plain Java sources retain
+220,000,000. HTTP bodies cross the trusted TeaVM bridge as typed arrays in both
+directions, without JSON numbers or per-byte Java parsing. Qualification runs
+64 KiB UTF-8 and binary request/response bodies with 32 response headers for every
+language, using each manifest's own fuel and returning only length/checksum data.
+Java also verifies a 1,047,000-byte binary response with 32 headers at 440 million
+fuel; the remaining space accommodates headers within the aggregate host limit.
+The host's 1 MiB aggregate buffer limit still applies; no smaller facade size limit
+is imposed. Builder deadlines, the 18 MiB component ceiling, and the other
+languages' fuel budgets are unchanged.

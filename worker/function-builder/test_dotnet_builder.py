@@ -216,8 +216,23 @@ class RoslynTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'Function.cs'
             path.write_text(source)
-            return json.loads(subprocess.check_output([str(tools / 'dotnet/dotnet'), str(tools / 'checker/Check.dll'),
-                                                       str(path), str(refs)], text=True))
+            result = json.loads(subprocess.check_output([str(tools / 'dotnet/dotnet'), str(tools / 'checker/Check.dll'),
+                                                         str(path), str(refs)], text=True, cwd=directory,
+                                                         env={**os.environ, 'DOTNET_SYSTEM_GLOBALIZATION_INVARIANT': '1'}))
+            self.helpers = tuple((path.parent / name).exists() for name in ('http-helper', 'secret-helper'))
+            return result
+
+    def test_helpers_are_resolved_from_source_and_collisions_are_clear(self):
+        source = (REPOSITORY / 'worker/function-builder/examples/capabilities.cs').read_text()
+        self.assertEqual(self.check(source), {})
+        self.assertEqual(self.helpers, (True, True))
+        self.assertEqual(self.check('// Falcone.Http Falcone.Secret\n' + SOURCE.decode()), {})
+        self.assertEqual(self.helpers, (False, False))
+        result = self.check(SOURCE.decode() + '\npublic class Falcone {}')
+        self.assertEqual(result['code'], 'WASM-UNSUPPORTED-API')
+        self.assertIn('reserved class name Falcone', result['message'])
+        for statement in ('new System.Net.Http.HttpClient();', 'System.IO.File.ReadAllText("x");'):
+            self.assertEqual(self.check(SOURCE.decode().replace('=> p;', '{ ' + statement + ' return p; }'))['code'], 'WASM-UNSUPPORTED-API')
 
     def test_records_linq_strings_and_interpolation_are_allowed(self):
         self.assertEqual(self.check((REPOSITORY / 'worker/function-builder/examples/json-transform.cs').read_text()), {})

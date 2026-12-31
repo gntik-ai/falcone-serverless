@@ -10,6 +10,7 @@ fn python_and_javascript_source_helpers_obey_the_source_contract() {
             "test_builder.SecretHelperTests",
             "test_js_builder.SecretHelperTests",
             "test_http_evidence.EvidenceTests",
+            "test_capability_builders.CapabilityBuilderTests",
         ])
         .env("PYTHONDONTWRITEBYTECODE", "1")
         .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("function-builder"))
