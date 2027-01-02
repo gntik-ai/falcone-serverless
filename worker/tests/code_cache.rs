@@ -108,3 +108,40 @@ fn changed_engine_configuration_compiles() {
 fn changed_interface_version_compiles() {
     changed_key_is_a_miss(4);
 }
+
+#[path = "../src/qualification/compile_cache_fixtures.rs"]
+mod compile_cache_fixtures;
+#[path = "../src/qualification/parallel_compile_cases.rs"]
+mod parallel_compile_cases;
+
+#[test]
+fn serial_and_parallel_components_preserve_results_logs_errors_and_cache_identity() {
+    let root = std::env::temp_dir().join(format!("compile-equivalence-{}", std::process::id()));
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let root = Cleanup(root);
+    parallel_compile_cases::qualify_equivalence(
+        &root.0,
+        std::path::Path::new(env!("CARGO_BIN_EXE_artifact-compile-child")),
+    );
+}
+
+#[test]
+fn parallel_compilation_preserves_limits_and_other_function_deadlines() {
+    let root = std::env::temp_dir().join(format!("parallel-compile-{}", std::process::id()));
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let root = Cleanup(root);
+    parallel_compile_cases::qualify(
+        &root.0,
+        std::path::Path::new(env!("CARGO_BIN_EXE_artifact-compile-child")),
+    );
+}

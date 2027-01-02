@@ -12,6 +12,7 @@ mod execute_runner;
 mod leakage_runner;
 mod limits_cases;
 mod limits_runner;
+mod parallel_compile_cases;
 pub use falcone_serverless_worker::host;
 pub use falcone_serverless_worker::limits;
 
@@ -68,6 +69,7 @@ fn budget_case(
 
 fn qualify(root: &Path, child: &Path) -> Result<(), String> {
     code_cache_cases::qualify(&root.join("run03"), child);
+    parallel_compile_cases::qualify(&root.join("parallel"), child);
     let directory = root.join("cache");
     let mut cache = Cache::new(&directory, child).map_err(|error| error.code.to_owned())?;
     let first = compiled(&mut cache, &small(), limits())?;
@@ -132,6 +134,7 @@ fn qualify(root: &Path, child: &Path) -> Result<(), String> {
 
 fn main() -> std::process::ExitCode {
     match std::env::args().nth(1).as_deref() {
+        Some("--parallel-compile") => {}
         Some("--was03-probes") => return leakage_runner::probes_main(),
         Some("--was03") => return leakage_runner::main(),
         Some("--guest-execute-allocation") => return execute_runner::allocation_main(),
@@ -211,7 +214,20 @@ fn main() -> std::process::ExitCode {
                 .join("artifact-compile-child");
             // Never adopt a pre-existing scratch directory or its entries.
             std::fs::create_dir(&root).map_err(|_| "scratch_create")?;
-            let result = qualify(&root, &child);
+            let result = if std::env::args().nth(1).as_deref() == Some("--parallel-compile") {
+                let expected = std::env::var("FS_TEST_EXPECTED_COMPILE_THREADS")
+                    .map_err(|_| "expected_compile_threads_missing")?
+                    .parse::<usize>()
+                    .map_err(|_| "expected_compile_threads_invalid")?;
+                assert_eq!(
+                    falcone_serverless_worker::compile_threads::container_threads(),
+                    expected
+                );
+                parallel_compile_cases::qualify(&root.join("parallel"), &child);
+                Ok(())
+            } else {
+                qualify(&root, &child)
+            };
             let cleanup = std::fs::remove_dir_all(&root).map_err(|_| "scratch_cleanup".to_owned());
             cleanup?;
             result

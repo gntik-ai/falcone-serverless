@@ -197,14 +197,25 @@ impl Cache {
         })
     }
 
+    /// Set the bounded compiler pool size, also inherited by future forks.
+    pub fn set_compile_threads(&mut self, threads: usize) -> Result<(), Error> {
+        if !(1..=8).contains(&threads) {
+            return Err(error("compile_failed"));
+        }
+        self.supervisor.threads = threads;
+        Ok(())
+    }
+
     /// A handle on the same cache directory, MAC key and engine with its own supervisor, so
     /// concurrent executions never share a lock and an abandoned operation blocks no one.
     pub fn fork(&self) -> Self {
+        let mut supervisor = Supervisor::new(self.child.clone());
+        supervisor.threads = self.supervisor.threads;
         Self {
             directory: self.directory.clone(),
             mac_key: self.mac_key.clone(),
             engine: self.engine.clone(),
-            supervisor: Supervisor::new(self.child.clone()),
+            supervisor,
             child: self.child.clone(),
             enabled: self.enabled,
             trusted: self.trusted.clone(),

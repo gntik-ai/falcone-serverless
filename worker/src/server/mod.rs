@@ -100,6 +100,7 @@ pub struct ServerConfig {
     pub metrics_addr: Option<SocketAddr>,
     /// The trusted compile child, beside the worker binary.
     pub compiler: std::path::PathBuf,
+    pub compile_threads: usize,
     pub execute_deadlines: Deadlines,
     pub control_deadlines: Deadlines,
     pub admission_connections: usize,
@@ -136,6 +137,7 @@ impl ServerConfig {
             memory_cache_bytes: 128 * 1024 * 1024,
             metrics_addr: None,
             compiler,
+            compile_threads: 1,
             execute_deadlines: Deadlines::EXECUTE,
             control_deadlines: Deadlines::CONTROL,
             admission_connections: ADMISSION_CONNECTIONS,
@@ -504,6 +506,9 @@ impl Server {
         let execute = TcpListener::bind(config.execute_addr)?;
         let control = TcpListener::bind(config.control_addr)?;
         let mut cache = Cache::new(&config.cache_dir, &config.compiler)
+            .map_err(|error| std::io::Error::other(error.code))?;
+        cache
+            .set_compile_threads(config.compile_threads)
             .map_err(|error| std::io::Error::other(error.code))?;
         cache.set_enabled(std::env::var_os("FS_CODE_CACHE_DISABLED").is_none());
         // With the cache disabled nothing is ever prepared, so nothing is waited for.

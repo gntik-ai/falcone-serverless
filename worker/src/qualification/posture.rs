@@ -438,3 +438,6 @@ pub mod artifact_signature;
 
 #[path = "leakage.rs"]
 pub mod leakage;
+
+#[path = "../compile_threads.rs"]
+pub mod compile_threads;

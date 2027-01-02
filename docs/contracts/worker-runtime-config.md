@@ -273,3 +273,40 @@ For #506 set `probe_port`, `startup_probe_path` and `readiness_probe_path`, targ
 those paths on that port, and use `/livez` for liveness. For a python-only pool
 also set `interactive_profiles = ["python@1"]` (using its actual pinned version)
 in a version 2 or 3 file and configure `service_identity` and `artifact_path`.
+
+### Bounded parallel preparation (versions 2 and 3)
+
+| Key | Unit | Default | Meaning |
+| --- | --- | --- | --- |
+| compile_threads | threads | container CPU quota | Integer from 1 to 8. Omitted: floor the container's cgroup CPU quota, bounded to 1–4. Unlimited or unreadable quota uses 1. Version 1 refuses this key. |
+
+For example, `compile_threads = 4` selects exactly four threads in the trusted
+compile child. `compile_threads = 1` selects serial Wasmtime compilation.
+`--check-config` reports the resolved count and refuses invalid values with
+`compile_threads: must be an integer from 1 to 8`. CPU quotas of 0.5 and 2 resolve
+to 1 and 2 threads respectively; node CPU count is never used.
+
+The serving engine explicitly disables parallel compilation and still only loads
+verified platform-produced cache entries. Each compile child owns its own bounded
+Rayon pool and runs at nice priority 10, inherited by its threads. Priority alone
+does not reserve CPU under a shared container quota: qualify concurrent invocation
+latency under the deployment's actual CPU limit before rollout.
+
+The child also bounds glibc's `MALLOC_ARENA_MAX` to `compile_threads`. A single
+arena made four compiler threads contend on allocation in the representative
+runtime measurements. One arena per compiler thread removes that bottleneck;
+the existing address-space limit still covers every arena and thread stack.
+
+The existing CPU, address-space and wall-clock budgets are unchanged. Linux
+`RLIMIT_CPU` accounts for all compiler threads together. `RLIMIT_AS` includes their
+stacks and bounded allocator arena reserves.
+Cancellation and deadline termination kill and reap the child, ending all its
+threads. A successful child emits one parent-side `component_prepared` line with
+source digest, source size in bytes, elapsed seconds and thread count, without
+request content or credentials.
+
+Thread count is not part of the engine configuration or cache key. The scheduling
+feature changes neither code-generation options nor the cache format; existing trusted
+entries remain eligible under the existing authentication policy. Changing the
+count requires restarting the worker. Roll back with `compile_threads = 1` or the
+previous worker image. Deployment remains subject to operator approval.

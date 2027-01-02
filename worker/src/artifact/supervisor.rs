@@ -82,6 +82,7 @@ impl StopReason {
 
 pub struct Supervisor {
     child_path: PathBuf,
+    pub threads: usize,
     spawned: Arc<AtomicUsize>,
     last_child: Option<Child>,
     #[cfg(any(test, feature = "qualification-hooks"))]
@@ -103,6 +104,7 @@ impl Supervisor {
     pub fn new(child_path: impl Into<PathBuf>) -> Self {
         Self {
             child_path: child_path.into(),
+            threads: 1,
             spawned: Arc::new(AtomicUsize::new(0)),
             last_child: None,
             #[cfg(any(test, feature = "qualification-hooks"))]
@@ -156,7 +158,8 @@ impl Supervisor {
         limits: CompileLimits,
         cancelled: &AtomicBool,
     ) -> Result<(CacheKey, Vec<u8>), Error> {
-        if limits.input_bytes == 0
+        if !(1..=8).contains(&self.threads)
+            || limits.input_bytes == 0
             || limits.cpu_seconds == 0
             || limits.cpu_seconds == u64::MAX
             || limits.memory_bytes == 0
@@ -174,6 +177,7 @@ impl Supervisor {
         let stop = StopReason::new();
         let child = spawn(
             &self.child_path,
+            self.threads,
             limits.wall_clock_deadline,
             cancelled,
             &stop,
@@ -186,6 +190,7 @@ impl Supervisor {
             hook(child.id());
         }
         // Before this returns, even setup and I/O failures terminate and reap.
+        let started = Instant::now();
         let result = run(child, validated.bytes(), limits, cancelled, &stop);
         let cleanup = terminate_and_reap(child);
         // A child the supervisor stopped is reported by the reason it was stopped, even when
@@ -194,7 +199,19 @@ impl Supervisor {
             return Err(Error::new(code));
         }
         cleanup?;
-        Ok((key, result?))
+        let output = result?;
+        eprintln!(
+            "component_prepared digest={} size={} seconds={:.6} threads={}",
+            validated
+                .artifact_digest
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>(),
+            validated.bytes().len(),
+            started.elapsed().as_secs_f64(),
+            self.threads
+        );
+        Ok((key, output))
     }
 }
 
@@ -202,13 +219,19 @@ impl Supervisor {
 /// thread's fork still holds open for writing; it is retried until the deadline or a cancel.
 fn spawn(
     path: &std::path::Path,
+    threads: usize,
     deadline: Instant,
     cancelled: &AtomicBool,
     stop: &StopReason,
 ) -> Result<Child, Error> {
     loop {
         match Command::new(path)
+            .arg(threads.to_string())
             .env_clear()
+            // One arena per compiler thread avoids serializing parallel
+            // Cranelift allocation behind a single glibc arena. The count is
+            // bounded with the pool (1–8); RLIMIT_AS still bounds all arenas.
+            .env("MALLOC_ARENA_MAX", threads.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

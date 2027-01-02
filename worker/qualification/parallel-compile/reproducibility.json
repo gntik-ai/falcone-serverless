@@ -1,0 +1,20 @@
+{
+  "all_compiles_succeeded": true,
+  "all_output_bytes_equal": false,
+  "command_exit_code": 1,
+  "component": "worker/src/qualification/execute_fixtures/handler-wrapper.wasm",
+  "distinct_outputs_by_threads": {
+    "1": 2,
+    "2": 2,
+    "4": 2
+  },
+  "language": "component",
+  "output_hashes": [
+    "999e4f747eb76df79020c637cbd5c97fc480f317e1d03d43c371b489ef56358e",
+    "a14cbc4bbc2c16d9a4df01286dddb5fb64ceabf8bd37d5701e91343e55005249"
+  ],
+  "runs_per_thread_count": 20,
+  "source_bytes": 594,
+  "source_sha256": "3ae603dc4024dc810219f4a1039e37a92397e7eaf12ff7dab4ffaa00b0ba0e78",
+  "status": "known unsatisfied acceptance criterion; pinned Wasmtime metadata export order"
+}

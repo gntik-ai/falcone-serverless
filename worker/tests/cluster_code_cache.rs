@@ -404,3 +404,77 @@ fn cluster_compile_cache() -> Result<(), String> {
     )
     .map(drop)
 }
+
+fn parallel_pod_manifest(
+    plan: &NamespacePlan,
+    image: &str,
+    cpu: Option<&str>,
+    expected: usize,
+) -> Result<serde_json::Value, String> {
+    let mut pod = pod_manifest(plan, image)?;
+    let container = &mut pod["spec"]["containers"][0];
+    container["command"] = serde_json::json!([
+        "/usr/local/bin/compile-cache-qualification",
+        "--parallel-compile"
+    ]);
+    container["env"] = serde_json::json!([{"name":"FS_TEST_EXPECTED_COMPILE_THREADS", "value":expected.to_string()}]);
+    container["resources"]["requests"]["cpu"] = "100m".into();
+    if let Some(cpu) = cpu {
+        container["resources"]["limits"]["cpu"] = cpu.into();
+    } else {
+        container["resources"]["limits"]
+            .as_object_mut()
+            .unwrap()
+            .remove("cpu");
+    }
+    Ok(pod)
+}
+
+#[test]
+fn parallel_quota_manifests_keep_restricted_posture_and_run_ownership() {
+    let plan = NamespacePlan::new("parallel", &NamespaceMode::Create).unwrap();
+    let image = format!("registry.invalid/compiler@sha256:{}", "a".repeat(64));
+    for (cpu, expected) in [(Some("500m"), 1), (Some("2"), 2), (None, 1)] {
+        let pod = parallel_pod_manifest(&plan, &image, cpu, expected).unwrap();
+        let container = &pod["spec"]["containers"][0];
+        assert_eq!(pod["metadata"]["labels"][RUN_LABEL], plan.run());
+        assert_eq!(container["securityContext"]["readOnlyRootFilesystem"], true);
+        assert_eq!(
+            container["securityContext"]["allowPrivilegeEscalation"],
+            false
+        );
+        assert_eq!(container["resources"]["limits"]["cpu"].as_str(), cpu);
+        assert_eq!(container["env"][0]["value"], expected.to_string());
+    }
+}
+
+#[test]
+fn cluster_parallel_compile_quotas() -> Result<(), String> {
+    if std::env::var("FS_TEST_CLUSTER").ok().as_deref() != Some("1") {
+        println!("UNVERIFIED: FS_TEST_CLUSTER is unset; parallel compile quota matrix skipped");
+        return Ok(());
+    }
+    let image = std::env::var("FS_TEST_WAS02_IMAGE").map_err(
+        |_| "UNVERIFIED: FS_TEST_WAS02_IMAGE must pin the newly built qualification image",
+    )?;
+    if !image::pinned_image(&image) {
+        return Err(
+            "UNVERIFIED: FS_TEST_WAS02_IMAGE must pin the newly built qualification image".into(),
+        );
+    }
+    let mode = NamespaceMode::parse(
+        std::env::var("FS_TEST_NAMESPACE_MODE").ok().as_deref(),
+        std::env::var("FS_TEST_NAMESPACE").ok().as_deref(),
+    )?;
+    let configs = kubeconfig::Kubeconfigs::parse(std::env::var("KUBECONFIG").ok().as_deref())?;
+    let cluster = RealCluster::connect(&configs)?;
+    for (cpu, expected) in [(Some("500m"), 1), (Some("2"), 2), (None, 1)] {
+        let plan = NamespacePlan::new("parallel", &mode)?;
+        let pod = parallel_pod_manifest(&plan, &image, cpu, expected)?;
+        let guard = plan.acquire(&cluster)?;
+        let result = cluster.run_pod(guard.namespace(), &pod);
+        guard.close()?;
+        result?;
+    }
+    Ok(())
+}

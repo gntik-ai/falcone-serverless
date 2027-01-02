@@ -523,3 +523,85 @@ fn every_allowed_raw_import_must_remain_an_instance() {
         assert_eq!(error.import.as_deref(), Some(wrong_version.as_str()));
     }
 }
+
+#[test]
+fn thread_count_preserves_cache_key() {
+    let mut compiler = supervisor();
+
+    let bytes = small();
+    let one = compiler
+        .compile_output(&bytes, limits(), &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    compiler.threads = 4;
+    let four = compiler
+        .compile_output(&bytes, limits(), &std::sync::atomic::AtomicBool::new(false))
+        .unwrap();
+    assert_eq!(one.0, four.0);
+}
+
+#[test]
+fn allocator_arenas_follow_the_bounded_compiler_pool() {
+    for threads in [1, 4, 8] {
+        let mut compiler = supervisor();
+        compiler.threads = threads;
+        compiler.on_spawn = Some(std::sync::Arc::new(move |pid| {
+            // spawn can return before exec publishes the new environment; a read
+            // can still see the inherited environment as well as an empty one.
+            // The child waits on stdin until this hook returns.
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+            let expected = format!("MALLOC_ARENA_MAX={threads}");
+            loop {
+                let environment = std::fs::read(format!("/proc/{pid}/environ")).unwrap();
+                if environment
+                    .split(|byte| *byte == 0)
+                    .any(|entry| entry == expected.as_bytes())
+                {
+                    break;
+                }
+                assert!(
+                    std::time::Instant::now() < deadline,
+                    "child environment never published {expected}"
+                );
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        }));
+        compiler
+            .compile(
+                &small(),
+                limits(),
+                &std::sync::atomic::AtomicBool::new(false),
+            )
+            .unwrap();
+        assert_reaped(&mut compiler);
+    }
+}
+
+#[test]
+fn four_thread_compilation_obeys_cpu_memory_deadline_and_cancellation() {
+    use std::sync::atomic::AtomicBool;
+    use std::time::{Duration, Instant};
+    let bytes = heavy();
+    for code in [
+        "compile_cpu_limit_exceeded",
+        "compile_memory_limit_exceeded",
+        "compile_deadline_exceeded",
+        "compile_cancelled",
+    ] {
+        let mut compiler = supervisor();
+        compiler.threads = 4;
+        let mut budget = limits();
+        let cancelled = AtomicBool::new(code == "compile_cancelled");
+        match code {
+            "compile_cpu_limit_exceeded" => budget.cpu_seconds = 1,
+            "compile_memory_limit_exceeded" => budget.memory_bytes = 32 * 1024 * 1024,
+            "compile_deadline_exceeded" => {
+                budget.wall_clock_deadline = Instant::now() + Duration::from_millis(100)
+            }
+            _ => (),
+        }
+        let error = compiler.compile(bytes, budget, &cancelled).unwrap_err();
+        assert_eq!(error.code, code);
+        assert_reaped(&mut compiler);
+        assert_recovery(&mut compiler, limits());
+    }
+}

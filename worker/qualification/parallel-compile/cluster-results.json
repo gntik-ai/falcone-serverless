@@ -1,0 +1,61 @@
+{
+  "namespace": "in-falcone-staging",
+  "method": "restricted test pods with transferred repository-built binaries; not a new worker-image qualification",
+  "runs": [
+    {
+      "cpu_limit": "500m",
+      "automatic_threads": 1,
+      "compile_threads": 4,
+      "calls": 100,
+      "call_deadline_ms": 250,
+      "highest_call_seconds": 0.06581,
+      "status": "passed",
+      "resource_cases": [
+        "aggregate_cpu_limit",
+        "address_space_limit",
+        "wall_deadline",
+        "active_cancellation",
+        "reaping_and_recovery",
+        "invalid_and_native_input_rejection",
+        "cache_key_compatibility"
+      ]
+    },
+    {
+      "cpu_limit": "2",
+      "automatic_threads": 2,
+      "compile_threads": 4,
+      "calls": 100,
+      "call_deadline_ms": 250,
+      "highest_call_seconds": 0.033644,
+      "status": "passed",
+      "resource_cases": [
+        "aggregate_cpu_limit",
+        "address_space_limit",
+        "wall_deadline",
+        "active_cancellation",
+        "reaping_and_recovery",
+        "invalid_and_native_input_rejection",
+        "cache_key_compatibility"
+      ]
+    },
+    {
+      "cpu_limit": null,
+      "automatic_threads": 1,
+      "compile_threads": 4,
+      "calls": 100,
+      "call_deadline_ms": 250,
+      "highest_call_seconds": 0.000538,
+      "status": "passed",
+      "resource_cases": [
+        "aggregate_cpu_limit",
+        "address_space_limit",
+        "wall_deadline",
+        "active_cancellation",
+        "reaping_and_recovery",
+        "invalid_and_native_input_rejection",
+        "cache_key_compatibility"
+      ]
+    }
+  ],
+  "cleanup_verified": true
+}

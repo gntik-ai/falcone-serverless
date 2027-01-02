@@ -654,3 +654,50 @@ fn memory_fixture_fails_only_memory_and_compiles_at_the_control_budgets() {
     failure.memory_bytes = 128 * 1024 * 1024;
     limit_and_control(&bytes, failure, "compile_memory_limit_exceeded");
 }
+
+#[test]
+fn component_prepared_log_has_only_required_fields_and_skips_cache_hits() {
+    const CHILD: &str = "FALCONE_TEST_PREPARATION_LOG";
+    if std::env::var_os(CHILD).is_some() {
+        let store = Store::new();
+        let mut cache = store.cache();
+        let first = cache
+            .compile(3, &small(), limits(), &AtomicBool::new(false))
+            .unwrap();
+        assert!(!first.cache_hit);
+        eprintln!("preparation-complete");
+        let second = cache
+            .compile(3, &small(), limits(), &AtomicBool::new(false))
+            .unwrap();
+        assert!(second.cache_hit);
+        return;
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "component_prepared_log_has_only_required_fields_and_skips_cache_hits",
+            "--nocapture",
+        ])
+        .env(CHILD, "1")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{stderr}");
+    let (prepared, hit) = stderr.split_once("preparation-complete\n").unwrap();
+    assert!(hit.is_empty(), "cache hit logged: {hit}");
+    let lines: Vec<_> = prepared.lines().collect();
+    assert_eq!(lines.len(), 1, "{stderr}");
+    let fields: Vec<_> = lines[0].split_whitespace().collect();
+    assert_eq!(fields.len(), 5, "{stderr}");
+    assert_eq!(fields[0], "component_prepared");
+    use sha2::{Digest, Sha256};
+    assert_eq!(fields[1], format!("digest={:x}", Sha256::digest(small())));
+    assert_eq!(fields[2], format!("size={}", small().len()));
+    let seconds = fields[3]
+        .strip_prefix("seconds=")
+        .unwrap()
+        .parse::<f64>()
+        .unwrap();
+    assert!(seconds.is_finite() && seconds >= 0.0);
+    assert_eq!(fields[4], "threads=1");
+}

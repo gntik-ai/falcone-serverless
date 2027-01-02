@@ -1,0 +1,126 @@
+{
+  "binaries": {
+    "artifact-compile-child": "f502b43ecf61f4b72723660ab679fc94b7d6f013b477ec922823615cc8b57840",
+    "compile-cache-qualification": "d34344292c59530143a85b88f7c20fd2b5f5f3e6e3f3a60aac37f24c87613a3d"
+  },
+  "build_profile": "dev; dependencies opt-level=2; stripped copies of the built binaries",
+  "builder_image": "ghcr.io/gntik-ai/falcone-function-builder@sha256:2fe0f20c06fb8ab945834ca11c683bda2f88203f2aafeb4197fc1533d3d6d907",
+  "cluster_cgroup_cpu_max": "400000 100000",
+  "cluster_namespace": "in-falcone-staging",
+  "components": {
+    "javascript": {
+      "artifactDigest": "sha256:051e5842da9b6c827dbfdfd4eb94ad26bd38b86b6c4911043daf94d6885a61da",
+      "build": {
+        "compiler": {
+          "architecture": "linux/amd64",
+          "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+          "digest": "sha256:4c28b04d044565d82aa33951c339d6ea0eec120c4febd8951039446a384681e9",
+          "kind": "toolchain",
+          "recipeDigest": "sha256:e49815b0653e61582b1baaab1f8bcc909700bf2e61cc6e5b423ea48fd3bb70c5",
+          "tools": {
+            "componentizeJs": {
+              "sha256": "b2e4b6fdee055805370950f127c21d7c549dcc7a1e907f20c5ee769ebba7ad10",
+              "version": "0.23.0"
+            },
+            "esbuild": {
+              "sha256": "9573bb2233aab0f9ea7647d5cca9726113cc1768de61d66b17267f4db84488f6",
+              "version": "0.28.2"
+            },
+            "jco": {
+              "sha256": "abe7ab13d0fb1b6ecc6f7d3fffd6ff27862d158936a11d6f48bcb0ada00af4c6",
+              "version": "1.41.0"
+            },
+            "libatomic": {
+              "sha256": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2",
+              "version": "14.2.0-19"
+            },
+            "node": {
+              "sha256": "d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997",
+              "version": "v26.13.0"
+            },
+            "wasiVirt": {
+              "rev": "bca61c27499d2c290b5431cfcff013737b3ba01d",
+              "sha256": "a2e76ba6fb9fc3a3374fb548f96909f09c198ac79aba5a4877b15234c3576e4d",
+              "version": "0.2.0"
+            }
+          }
+        },
+        "engine": "StarlingMonkey",
+        "entryPoint": "falcone:host/handler@0.2.0#handle",
+        "language": "javascript",
+        "profile": "javascript-wasi-v1",
+        "typeChecked": false,
+        "wasmTools": "1.240.0",
+        "wasmtimeVersion": "49.0.5",
+        "wrapper": {
+          "digest": "sha256:3061fb8c990361ac25351a63fa0bea09fce135104ba2c9c765091486d6c2d385",
+          "originalEntryPoint": "main"
+        }
+      },
+      "componentSize": 12121653,
+      "sourceDigest": "sha256:f6d39d474c745f1c479b408544fca7bbbc3536dcdaafa65667e992d0f6e18bcc",
+      "status": "succeeded"
+    },
+    "python": {
+      "artifactDigest": "sha256:53080cc5c00988f5249a3d5f6646e388ac3befb054d2cdf7770cfefdc857f2df",
+      "build": {
+        "compilerImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+        "componentizePy": "0.25.1",
+        "cpython": "3.14.0",
+        "entryPoint": "falcone:host/handler@0.2.0#handle",
+        "profile": "python-wasi-v1",
+        "wac": "0.12.0",
+        "wasmTools": "1.240.0",
+        "wasmtimeVersion": "49.0.5",
+        "wrapper": {
+          "digest": "sha256:67beb923db92f8124472c35baf2c3d7d08af53d9bb2ee216cb9341149a37f110",
+          "originalEntryPoint": "main"
+        }
+      },
+      "componentSize": 18471190,
+      "sourceDigest": "sha256:8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c",
+      "status": "succeeded"
+    }
+  },
+  "datasets": {
+    "four-arena-probe.jsonl": {
+      "compiler_sha256": "d83075a1b4a358bfe57c55feae77063fc089ebf1b6d1ed767e261d890d29ce29",
+      "cpu_limit": 2,
+      "malloc_arena_max": 4,
+      "purpose": "allocator comparison, not the three-run acceptance matrix",
+      "runs_per_count": 1
+    },
+    "measurements-four-cpu.jsonl": {
+      "compiler_sha256": "f502b43ecf61f4b72723660ab679fc94b7d6f013b477ec922823615cc8b57840",
+      "cpu_limit": 4,
+      "malloc_arena_max": "compile_threads",
+      "runs_per_count": 3,
+      "source_revision": "working tree; exact source hashes recorded"
+    },
+    "measurements-two-cpu-one-arena.jsonl": {
+      "compiler_sha256": "d83075a1b4a358bfe57c55feae77063fc089ebf1b6d1ed767e261d890d29ce29",
+      "cpu_limit": 2,
+      "malloc_arena_max": 1,
+      "runs_per_count": 3,
+      "source_revision": "ab1d535; benchmark reporting changes only"
+    }
+  },
+  "date": "2027-01-02",
+  "engine_version": "49.0.5",
+  "image_qualification": "not performed; repository-built binaries transferred into a restricted test pod",
+  "issue": 568,
+  "limits": {
+    "address_space_bytes": 4294967296,
+    "cpu_seconds": 120,
+    "wall_seconds": 300
+  },
+  "local_cgroup_cpu_max": "200000 100000",
+  "new_worker_image": null,
+  "sources": {
+    "worker/qualification/parallel-compile/javascript.js": "f6d39d474c745f1c479b408544fca7bbbc3536dcdaafa65667e992d0f6e18bcc",
+    "worker/qualification/parallel-compile/measure.py": "a319420ad95c75d77460477a979451d2143b83472fa80b8425f2c6d2eb56d0e0",
+    "worker/qualification/profiles/python/examples/json-transform/handler.py": "8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c",
+    "worker/src/artifact/compile_child.rs": "4aebd2c1a67e2b31827e284ff3ffe82b471661675877d1d579e439e97c278924",
+    "worker/src/artifact/supervisor.rs": "e3abec31a7e30f5d8e77c164a83f2810f1ae200e8b1f1cd5825ca353b3a59840"
+  }
+}
