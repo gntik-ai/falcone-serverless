@@ -1,0 +1,16 @@
+FROM python@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS runtime
+COPY oci-adapters/python/adapter.py oci-adapters/python/example.py /app/
+WORKDIR /tmp
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/python3", "-B", "/app/adapter.py", "/app/example.py"]
+
+FROM runtime AS qualification
+COPY oci-adapters/operator/oci-function-conformance /conformance
+
+FROM runtime AS example
+USER 0:0
+COPY oci-adapters/python/requirements.txt oci-adapters/python/numpy_example.py /app/
+RUN test "$(uname -m)" = x86_64 && python3 -m pip install --no-cache-dir --target /opt/numpy --require-hashes --only-binary :all: -r /app/requirements.txt
+ENV PYTHONPATH=/opt/numpy
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/python3", "-B", "/app/adapter.py", "/app/numpy_example.py"]

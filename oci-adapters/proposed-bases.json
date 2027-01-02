@@ -64,5 +64,71 @@
       },
       "defaults": []
     }
+  },
+  {
+    "license": "PSF-2.0",
+    "upstream_version": "3.14.11",
+    "entry": {
+      "schema_version": "ctr-base-catalog/v1",
+      "entry_id": "00000000-0000-0000-0000-000000000573",
+      "kind": "oci-base",
+      "name": "python-oci",
+      "version": "3.14.11",
+      "digest": "sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0",
+      "source": {
+        "kind": "registry",
+        "reference": "python@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0"
+      },
+      "verification": {
+        "signature": "not_requested",
+        "record_id": "00000000-0000-0000-0000-000000000010",
+        "was_03_evidence_id": null
+      },
+      "lifecycle": {
+        "status": "draft",
+        "window_end": null,
+        "replacement_id": null,
+        "block_invocations": false
+      },
+      "visibility": {
+        "global": false,
+        "tenant_ids": [],
+        "projects": []
+      },
+      "defaults": []
+    }
+  },
+  {
+    "license": "MIT",
+    "upstream_version": "26.15.1",
+    "entry": {
+      "schema_version": "ctr-base-catalog/v1",
+      "entry_id": "00000000-0000-0000-0000-000000000574",
+      "kind": "oci-base",
+      "name": "node-oci",
+      "version": "26.15.1",
+      "digest": "sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e",
+      "source": {
+        "kind": "registry",
+        "reference": "node@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e"
+      },
+      "verification": {
+        "signature": "not_requested",
+        "record_id": "00000000-0000-0000-0000-000000000010",
+        "was_03_evidence_id": null
+      },
+      "lifecycle": {
+        "status": "draft",
+        "window_end": null,
+        "replacement_id": null,
+        "block_invocations": false
+      },
+      "visibility": {
+        "global": false,
+        "tenant_ids": [],
+        "projects": []
+      },
+      "defaults": []
+    }
   }
 ]

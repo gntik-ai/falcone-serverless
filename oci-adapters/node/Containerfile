@@ -1,0 +1,17 @@
+FROM node@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS runtime
+COPY oci-adapters/node/adapter.mjs oci-adapters/node/example.mjs /app/
+WORKDIR /tmp
+USER 10001:10001
+ENTRYPOINT ["/usr/local/bin/node", "/app/adapter.mjs", "/app/example.mjs"]
+
+FROM runtime AS qualification
+COPY oci-adapters/operator/oci-function-conformance /conformance
+
+FROM runtime AS example
+USER 0:0
+COPY oci-adapters/node/package*.json oci-adapters/node/crc32_example.mjs /app/
+WORKDIR /app
+RUN test "$(uname -m)" = x86_64 && npm ci --ignore-scripts --cache /tmp/npm && rm -rf /tmp/npm
+USER 10001:10001
+WORKDIR /tmp
+ENTRYPOINT ["/usr/local/bin/node", "/app/adapter.mjs", "/app/crc32_example.mjs"]

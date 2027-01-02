@@ -13,7 +13,7 @@ spec.loader.exec_module(conformance)
 
 class HarnessTests(unittest.TestCase):
     def test_pods_are_restricted_and_run_process_tester(self):
-        for language in ("java", "dotnet"):
+        for language in ("java", "dotnet", "python", "node"):
             pod = conformance.pod("in-falcone-staging", "own-run", language, "mirror/image@sha256:" + "a" * 64)
             self.assertEqual(pod["metadata"]["labels"], {"falcone.test/run": "own-run"})
             spec = pod["spec"]
@@ -22,6 +22,10 @@ class HarnessTests(unittest.TestCase):
             self.assertEqual(spec["securityContext"]["seccompProfile"]["type"], "RuntimeDefault")
             container = spec["containers"][0]
             self.assertEqual(container["command"][:3], ["/conformance", "process", "--"])
+            if language == "python":
+                self.assertEqual(container["command"][3:], ["/usr/local/bin/python3", "-B", "/app/adapter.py", "/app/example.py"])
+            if language == "node":
+                self.assertEqual(container["command"][3:], ["/usr/local/bin/node", "/app/adapter.mjs", "/app/example.mjs"])
             self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
             self.assertFalse(container["securityContext"]["allowPrivilegeEscalation"])
             self.assertEqual(container["securityContext"]["capabilities"]["drop"], ["ALL"])
@@ -37,6 +41,8 @@ class HarnessTests(unittest.TestCase):
 
     def test_create_denial_precedes_every_mutation(self):
         env = {"FS_OCI_ADAPTER_CONFORMANCE": "1", "FS_TEST_CLUSTER": "1",
+               "OCI_PYTHON_QUALIFICATION_IMAGE": "mirror/python@sha256:" + "c" * 64,
+               "OCI_NODE_QUALIFICATION_IMAGE": "mirror/node@sha256:" + "d" * 64,
                "OCI_ARTIFACT_ID": "test", "FS_TEST_NAMESPACE_MODE": "create",
                "OCI_JAVA_QUALIFICATION_IMAGE": "mirror/java@sha256:" + "a" * 64,
                "OCI_DOTNET_QUALIFICATION_IMAGE": "mirror/dotnet@sha256:" + "b" * 64}
@@ -75,6 +81,8 @@ class HarnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as output:
             env = {"FS_OCI_ADAPTER_CONFORMANCE": "1", "FS_TEST_CLUSTER": "1",
                    "FS_TEST_NAMESPACE_MODE": "shared", "FS_TEST_NAMESPACE": "in-falcone-staging",
+                   "OCI_PYTHON_QUALIFICATION_IMAGE": "mirror/python@sha256:" + "c" * 64,
+                   "OCI_NODE_QUALIFICATION_IMAGE": "mirror/node@sha256:" + "d" * 64,
                    "OCI_ARTIFACT_ID": "test", "OCI_REPORT_DIR": output,
                    "OCI_JAVA_QUALIFICATION_IMAGE": "mirror/java@sha256:" + "a" * 64,
                    "OCI_DOTNET_QUALIFICATION_IMAGE": "mirror/dotnet@sha256:" + "b" * 64}
