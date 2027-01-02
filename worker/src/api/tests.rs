@@ -15,7 +15,7 @@ fn projection(mode: &str, base: Option<Value>) -> Value {
         "artifact_digest": ARTIFACT,
         "component_digest": ARTIFACT,
         "language_profile": {"name": "profile-unit", "version": "1"},
-        "engine_version": "49.0.5",
+        "engine_version": "48.0.12",
         "wasi_version": "0.2.6",
         "interface_version": "0.2.0",
         "imports": [],
@@ -67,7 +67,7 @@ fn result(base_digest: Option<Value>) -> Value {
         "function_revision": "rev-unit-0001",
         "runtime_mode": "wasm",
         "artifact_digest": ARTIFACT,
-        "wasmtime_version": "49.0.5",
+        "wasmtime_version": "48.0.12",
         "language_profile": {"name": "profile-unit", "version": "1"},
         "interface_version": "0.2.0"
     });

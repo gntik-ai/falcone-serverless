@@ -57,6 +57,8 @@ macro_rules! cluster_cases {
     )*};
 }
 cluster_cases! {
+    failed_grow => "failed-grow",
+    failed_bulk => "failed-bulk",
     local_runner => "local-runner",
     import_fields => "import-fields",
     import_limit => "import-limit",

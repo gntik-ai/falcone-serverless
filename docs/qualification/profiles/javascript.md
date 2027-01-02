@@ -17,7 +17,7 @@ A static test keeps this page, the manifest and both matrix copies consistent.
 | Component | Version |
 | --- | --- |
 | Engine | StarlingMonkey (SpiderMonkey), prebuilt inside ComponentizeJS |
-| Wasmtime | `49.0.5` |
+| Wasmtime | `48.0.12` |
 | `@bytecodealliance/jco` | `1.41.0` |
 | `@bytecodealliance/componentize-js` | `0.23.0` |
 | `wasi-virt` | git revision `bca61c27499d2c290b5431cfcff013737b3ba01d` (source archive checked by SHA-256), built with `--locked` in the trusted image |

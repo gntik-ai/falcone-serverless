@@ -256,7 +256,9 @@
     "wasm-bindgen-macro-support",
     "wasm-bindgen-shared",
     "wasm-encoder",
+    "wasm-encoder",
     "wasm-metadata",
+    "wasmparser",
     "wasmparser",
     "wasmparser",
     "wasmprinter",
@@ -321,7 +323,7 @@
           "component-model",
           "parallel-compilation"
         ],
-        "version": "=49.0.5"
+        "version": "=48.0.12"
       }
     }
   },
@@ -353,14 +355,15 @@
         "version": "=1.1.5"
       },
       "rustls": {
-        "version": "=0.23.46",
         "default-features": false,
         "features": [
           "std",
           "ring",
           "tls12"
-        ]
+        ],
+        "version": "=0.23.46"
       },
+      "rustls-native-certs": "=0.8.5",
       "serde": {
         "features": [
           "derive"
@@ -384,8 +387,7 @@
           "call-hook"
         ],
         "workspace": true
-      },
-      "rustls-native-certs": "=0.8.5"
+      }
     },
     "dev-dependencies": {
       "falcone-serverless-worker": {

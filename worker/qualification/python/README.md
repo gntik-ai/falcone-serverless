@@ -21,7 +21,7 @@ The exact proposed toolchain is componentize-py **0.25.1**, embedding CPython
 
 The compiler's host Python version is distinct from embedded guest CPython.
 Target architecture is linux/amd64. The approved profile is python-wasi-v1,
-WASI 0.2.0, Wasmtime 49.0.5; its exact Falcone imports are in owner matrix v7,
+Historical measurement: WASI 0.2.0, Wasmtime 49.0.5; its exact Falcone imports are in owner matrix v7,
 with export `falcone:host/handler@0.2.0#handle`. No other imports are authorized
 by this allowance. If actual componentize-py output requires additional WASI
 interfaces, refuse preflight and seek a new reviewed owner revision; do not
@@ -389,3 +389,6 @@ Full adversarial, leakage and crash-recovery qualification stays WAS-03
 (#189/#53). R3 second review and administrator approval remain required. Rollback
 publishes a later reviewed owner revision or disables installation alpha; retain
 revision 4/5/6/7 evidence, published image and immutable consumer pins.
+
+The current worker uses Wasmtime 48.0.12. Historical sample results above need
+new engine/image qualification; see [the migration evidence](../../../docs/qualification/rc2/engine-48.md).

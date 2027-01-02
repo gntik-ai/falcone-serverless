@@ -75,11 +75,11 @@ class ProofTests(unittest.TestCase):
     def test_identity_and_envelope_are_required(self):
         request = {'version': '1', 'activation_id': 'act', 'attempt_id': 'att', 'attempt_number': 1,
                    'admitted_revision': 'rev', 'projection': {'artifact_digest': proof.PIN,
-                   'interface_version': '0.2.0', 'engine_version': '49.0.5'}}
+                   'interface_version': '0.2.0', 'engine_version': '48.0.12'}}
         body = {key: request[key] for key in ('version', 'activation_id', 'attempt_id', 'attempt_number')}
         body.update(type='result', logs=[], identity={'function_revision': 'rev', 'runtime_mode': 'wasm',
                     'language_profile': {'name': 'python', 'version': '1'}, 'artifact_digest': proof.PIN,
-                    'interface_version': '0.2.0', 'wasmtime_version': '49.0.5'})
+                    'interface_version': '0.2.0', 'wasmtime_version': '48.0.12'})
         proof.check_envelope(body, request)
         for key in body['identity']:
             changed = copy.deepcopy(body)

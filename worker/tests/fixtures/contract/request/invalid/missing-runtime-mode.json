@@ -50,7 +50,7 @@
       "name": "javascript-profile-synthetic",
       "version": "2026.11.0"
     },
-    "engine_version": "49.0.5",
+    "engine_version": "48.0.12",
     "wasi_version": "0.2.6",
     "interface_version": "0.2.0",
     "imports": [

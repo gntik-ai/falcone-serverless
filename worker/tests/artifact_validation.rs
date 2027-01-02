@@ -126,7 +126,7 @@ fn cache_identity_requires_and_distinguishes_every_component() {
     use artifact::cache_key::{CacheKey, ENGINE_VERSION};
     let digest = [0xab; 32];
     let original =
-        CacheKey::new(digest, "49.0.5", "x86_64", "epoch=true;fuel=true", "0.1.0").unwrap();
+        CacheKey::new(digest, "48.0.12", "x86_64", "epoch=true;fuel=true", "0.1.0").unwrap();
     assert!(
         original
             .as_str()
@@ -135,15 +135,27 @@ fn cache_identity_requires_and_distinguishes_every_component() {
     for (digest, engine, target, config, interface) in [
         (
             [0xcd; 32],
-            "49.0.5",
+            "48.0.12",
             "x86_64",
             "epoch=true;fuel=true",
             "0.1.0",
         ),
-        (digest, "49.0.6", "x86_64", "epoch=true;fuel=true", "0.1.0"),
-        (digest, "49.0.5", "aarch64", "epoch=true;fuel=true", "0.1.0"),
-        (digest, "49.0.5", "x86_64", "epoch=false;fuel=true", "0.1.0"),
-        (digest, "49.0.5", "x86_64", "epoch=true;fuel=true", "0.2.0"),
+        (digest, "49.0.5", "x86_64", "epoch=true;fuel=true", "0.1.0"),
+        (
+            digest,
+            "48.0.12",
+            "aarch64",
+            "epoch=true;fuel=true",
+            "0.1.0",
+        ),
+        (
+            digest,
+            "48.0.12",
+            "x86_64",
+            "epoch=false;fuel=true",
+            "0.1.0",
+        ),
+        (digest, "48.0.12", "x86_64", "epoch=true;fuel=true", "0.2.0"),
     ] {
         assert_ne!(
             original,
@@ -151,7 +163,7 @@ fn cache_identity_requires_and_distinguishes_every_component() {
         );
     }
     for missing in 0..4 {
-        let mut parts = ["49.0.5", "x86_64", "epoch=true;fuel=true", "0.1.0"];
+        let mut parts = ["48.0.12", "x86_64", "epoch=true;fuel=true", "0.1.0"];
         parts[missing] = "";
         assert!(CacheKey::new(digest, parts[0], parts[1], parts[2], parts[3]).is_err());
     }

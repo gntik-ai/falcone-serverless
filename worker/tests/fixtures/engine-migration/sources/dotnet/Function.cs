@@ -1,0 +1,1 @@
+using System.Text.Json.Nodes; public static class Function { public static JsonNode? Main(JsonObject p) => p.DeepClone(); }

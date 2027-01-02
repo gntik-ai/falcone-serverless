@@ -15,7 +15,7 @@ qualification = "not-qualified"
 engine = "StarlingMonkey"
 
 [toolchain]
-wasmtime = "49.0.5"
+wasmtime = "48.0.12"
 wasi = "none"
 jco = "1.41.0"
 jco_sha256 = "abe7ab13d0fb1b6ecc6f7d3fffd6ff27862d158936a11d6f48bcb0ada00af4c6"

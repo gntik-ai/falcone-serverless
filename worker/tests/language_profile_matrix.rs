@@ -313,7 +313,7 @@ fn language_profile_matrix_json_contract() {
         "matrixVersion"
     );
     let profiles = matrix["profiles"].as_object().unwrap();
-    assert_eq!(matrix["matrixVersion"], "18", "matrix revision");
+    assert_eq!(matrix["matrixVersion"], "19", "matrix revision");
     assert_eq!(
         profiles.keys().map(String::as_str).collect::<BTreeSet<_>>(),
         LANGUAGES.iter().copied().collect()
@@ -414,6 +414,7 @@ fn language_profile_matrix_json_contract() {
         let mut candidate = matrix.clone();
         let mut profile = enabled["profiles"]["javascript"].clone();
         profile["id"] = matrix["profiles"][*language]["id"].clone();
+        profile["wasmtimeVersion"] = matrix["profiles"][*language]["wasmtimeVersion"].clone();
         // Revision 16 fixes each profile's interface list; the gate is about evidence.
         profile["allowedInterfaces"] = matrix["profiles"][*language]["allowedInterfaces"].clone();
         candidate["profiles"][*language] = profile;
@@ -582,7 +583,7 @@ fn allowance_window_uses_recorded_boundaries() {
 // Reference contract predicate for consumers, not a worker runtime switch.
 // Real preflight must additionally retrieve and authenticate the pinned artifacts.
 fn scoped_alpha_eligible(matrix: &Value, installation: &Value, request: &Value) -> bool {
-    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "18" {
+    if validate(&schema(), matrix).is_err() || matrix["matrixVersion"] != "19" {
         return false;
     }
     let profile = &matrix["profiles"]["python"];
@@ -619,7 +620,7 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
     });
     let compiler = &matrix["profiles"]["python"]["evidence"]["januaryAlphaAllowance"]["compiler"];
     let measured_request = serde_json::json!({
-        "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"49.0.5",
+        "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"48.0.12",
         "compilerImage":compiler["image"], "componentDigest":compiler["componentDigest"],
         "componentSize":compiler["componentSize"]
     });
@@ -638,7 +639,7 @@ fn january_alpha_allowance_is_scoped_and_requires_exact_pins() {
         &measured_request
     ));
     let mut request = serde_json::json!({
-        "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"49.0.5",
+        "profile":"python-wasi-v1", "version":"0.25.1", "wasmtimeVersion":"48.0.12",
         "compilerImage": format!("fixture-only.invalid/compiler@sha256:{}", "a".repeat(64)),
         "componentDigest":format!("sha256:{}", "c".repeat(64)), "componentSize":123
     });
@@ -1381,7 +1382,7 @@ fn revision_17_changes_only_shared_recipe_identities() {
 #[test]
 fn revision_18_adds_helpers_without_changing_plain_imports_or_qualification() {
     let previous = fixture("valid", "revision-17");
-    let mut current = read_json(contracts().join("language-profile-matrix.json"));
+    let mut current = fixture("valid", "revision-18");
     validate(&schema(), &current).unwrap();
     assert_eq!(current["matrixVersion"], "18");
     let mut stale = previous.clone();
@@ -1422,4 +1423,35 @@ fn revision_18_adds_helpers_without_changing_plain_imports_or_qualification() {
             previous["profiles"][language]["evidence"][&allowance]["compiler"].clone();
     }
     assert_eq!(current, previous);
+}
+
+#[test]
+fn revision_19_changes_only_the_engine_and_keeps_previous_revision_valid() {
+    let previous = fixture("valid", "revision-18");
+    let mut current = read_json(contracts().join("language-profile-matrix.json"));
+    validate(&schema(), &previous).unwrap();
+    validate(&schema(), &current).unwrap();
+    assert_eq!(current, fixture("valid", "revision-19"));
+    assert_eq!(current["matrixVersion"], "19");
+    current["matrixVersion"] = previous["matrixVersion"].clone();
+    for language in LANGUAGES {
+        assert_eq!(current["profiles"][language]["wasmtimeVersion"], "48.0.12");
+        let bad = fixture("invalid", &format!("revision-19-{language}-former-engine"));
+        assert!(
+            validate(&schema(), &bad).is_err(),
+            "{language}: former engine"
+        );
+        current["profiles"][language]["wasmtimeVersion"] =
+            previous["profiles"][language]["wasmtimeVersion"].clone();
+    }
+    assert_eq!(current, previous);
+    let status = std::process::Command::new("python3")
+        .arg(contracts().join("../../worker/scripts/generate-engine-migration.py"))
+        .arg("--check")
+        .status()
+        .unwrap();
+    assert!(
+        status.success(),
+        "generated engine migration files are stale"
+    );
 }

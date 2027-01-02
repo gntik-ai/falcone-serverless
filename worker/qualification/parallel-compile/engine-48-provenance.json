@@ -1,0 +1,137 @@
+{
+  "issue": 572,
+  "date": "2027-01-02",
+  "baseline_source_commit": "4fefdbb0c4b0e11a3faa7bcd680c558f1aa74cd3",
+  "current_source": "issue worktree; exact lockfile, matrix and measurement source hashes below",
+  "engines": {
+    "baseline": "49.0.5",
+    "current": "48.0.12"
+  },
+  "build_profile": "development; dependencies opt-level=2; identical features and Rust 1.99.1",
+  "machine": {
+    "system": "Linux",
+    "node": "run-746d15fb7d564f3e-7-1",
+    "release": "7.0.0-43-generic",
+    "version": "#43-Ubuntu SMP PREEMPT_DYNAMIC Fri Oct 23 13:25:25 UTC 2026",
+    "machine": "x86_64",
+    "processor": ""
+  },
+  "cgroup_cpu_max": "200000 100000",
+  "compiler_threads": [
+    1,
+    2,
+    4
+  ],
+  "runs_per_engine_language_and_thread_count": 5,
+  "limits": {
+    "cpu_seconds": 120,
+    "address_space_bytes": 4294967296,
+    "wall_seconds": 300
+  },
+  "binaries_sha256": {
+    "49.0.5": "e11488e3d7c95113b1155c536048ab17bf5429a5eeece36e0507bdd1225efabc",
+    "48.0.12": "88387d227d9a5452118c30707b2f09789da46a5addc506f2fa6b471f2896bc74"
+  },
+  "components": {
+    "python": {
+      "artifactDigest": "sha256:4a4502d788b8ec2d11d6affba2364963dd57fc3f18d958829a566ce6fe9ac82d",
+      "componentSize": 18440741,
+      "sourceDigest": "sha256:8ac33f8f123b74f612af4db2adf0361084e88efd4231df736e30fbb68ce0ee2c"
+    },
+    "javascript": {
+      "artifactDigest": "sha256:f17b8cceebcd3448128f9a63348212a7ff8d813495fa4317d95f057fccc99ce4",
+      "componentSize": 12121675,
+      "sourceDigest": "sha256:f6d39d474c745f1c479b408544fca7bbbc3536dcdaafa65667e992d0f6e18bcc"
+    }
+  },
+  "builder_image": "ghcr.io/gntik-ai/falcone-function-builder@sha256:2fe0f20c06fb8ab945834ca11c683bda2f88203f2aafeb4197fc1533d3d6d907",
+  "fixture_provenance": "../../tests/fixtures/engine-migration/provenance.json",
+  "sha256": {
+    "Cargo.lock": "4a4e7f3c965a591777a29c4b0cb2b0870ba2620f550c6a86d9160811f9de45c5",
+    "docs/contracts/language-profile-matrix.json": "9acbcc1e352d93175e181b326e05a269d136235fa39d61961477262474517d2c",
+    "docs/contracts/language-profile-matrix.schema.json": "4014530e0730082810b527a18270604db144d3429af0e181a8bb853552b9b975",
+    "worker/qualification/parallel-compile/measure.py": "dd8f15e23244b4025ec350c73e9dfa2767b2235199830ceba1c4ec9814c5e1f3"
+  },
+  "audit": {
+    "tool_version": "0.22.1",
+    "mode": "--no-fetch --stale",
+    "advisories": 1729,
+    "packages": 297,
+    "wasmtime_exceptions": [],
+    "remaining_exceptions": [
+      "RUSTSEC-2026-0600",
+      "RUSTSEC-2026-0486",
+      "RUSTSEC-2024-0449"
+    ]
+  },
+  "cluster_fixture_builds": {
+    "namespace": "in-falcone-staging",
+    "namespace_mode": "shared",
+    "pods": 6,
+    "configmaps": 6,
+    "networkpolicies": 6,
+    "run_owned_objects_removed": true,
+    "installed_objects_modified": false
+  },
+  "baseline_failure": {
+    "name": "workspace_secrets::no_value_reaches_the_cache_settings_metrics_or_output_of_the_worker",
+    "before": "PASS with saved pre-change binaries (0.18 s)",
+    "after": "PASS through Cargo (0.26 s)",
+    "workspace_before": "60 s timeout; no failed test observed; reached execute_api_local",
+    "workspace_after": "deferred to platform by task instructions"
+  },
+  "image_qualification": "administrator must repeat with new pinned worker/builder images after Falcone accepts revision 19",
+  "deployment_started": false,
+  "deployment_queued": false,
+  "comparisons": [
+    {
+      "language": "javascript",
+      "threads": 1,
+      "baseline_median_seconds": 27.771692149341106,
+      "current_median_seconds": 25.143473549745977,
+      "ratio": 0.9053633971793295,
+      "passed": true
+    },
+    {
+      "language": "javascript",
+      "threads": 2,
+      "baseline_median_seconds": 16.30087943095714,
+      "current_median_seconds": 15.870204418897629,
+      "ratio": 0.9735796455716609,
+      "passed": true
+    },
+    {
+      "language": "javascript",
+      "threads": 4,
+      "baseline_median_seconds": 19.916794783435762,
+      "current_median_seconds": 18.29569514747709,
+      "ratio": 0.9186063995946329,
+      "passed": true
+    },
+    {
+      "language": "python",
+      "threads": 1,
+      "baseline_median_seconds": 20.37671525310725,
+      "current_median_seconds": 20.819699309766293,
+      "ratio": 1.0217397186522246,
+      "passed": true
+    },
+    {
+      "language": "python",
+      "threads": 2,
+      "baseline_median_seconds": 10.188680983148515,
+      "current_median_seconds": 10.792912168428302,
+      "ratio": 1.0593041617731627,
+      "passed": true
+    },
+    {
+      "language": "python",
+      "threads": 4,
+      "baseline_median_seconds": 13.409623494371772,
+      "current_median_seconds": 12.349470711313188,
+      "ratio": 0.9209408986386869,
+      "passed": true
+    }
+  ],
+  "measurements": "engine-48-measurements.jsonl"
+}

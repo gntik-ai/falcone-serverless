@@ -100,7 +100,7 @@ impl Prepared {
             Ok(handler) => {
                 let import_fuel = store.hostcall_fuel();
                 store.call_hook(move |mut store, hook| {
-                    // In 49.0.5 ReturningFromWasm runs before the component
+                    // In 48.0.12 ReturningFromWasm runs before the component
                     // result's LiftContext is created. Bound that eager copy,
                     // including errors, before automatic post-return cleanup.
                     // Restore the runtime's lazy-cursor allowance whenever
@@ -164,7 +164,7 @@ impl Prepared {
             }
             Err(trap) => {
                 self.store.data().note_trap(&trap);
-                // 49.0.5 keeps HostcallFuelExhausted private. Match its exact,
+                // 48.0.12 keeps HostcallFuelExhausted private. Match its exact,
                 // pinned engine diagnostic; never classify arbitrary guest text.
                 if trap.root_cause().to_string()
                     == "too much data is being copied between the host and the guest: fuel allocated for hostcalls has been exhausted"

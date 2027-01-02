@@ -7,7 +7,7 @@ use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-pub const WORKER_ENGINE: &str = "49.0.5";
+pub const WORKER_ENGINE: &str = "48.0.12";
 /// The documented termination budget.
 pub const BUDGET: Duration = Duration::from_millis(500);
 /// Generous waits for things that must happen; they bound a hang, never a measurement.

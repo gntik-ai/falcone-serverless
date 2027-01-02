@@ -422,7 +422,7 @@ pub fn run(
 /// Dependency tables and lockfile package names from b5e7330, with #277's
 /// worker-only call-hook feature for bounded return lifting and #568's parallel
 /// compilation feature, pinned Rayon dependency and five required packages
-/// (see WAS-01 README).
+/// (see WAS-01 README), and #572's exact 48.0.12 engine inventory.
 pub fn dependency_guard(root: &str, worker: &str, lock: &str) -> bool {
     fn tables(
         value: &toml::Value,

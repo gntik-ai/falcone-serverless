@@ -110,7 +110,7 @@ including realloc and post-return cleanup, and host imports retain the runtime's
 existing memory-based fuel allowance for lazy cursors. Import payload preflight
 still returns the WIT `limit-exceeded` error instead of trapping on cursor
 metadata, and in-limit logging fields and HTTP headers keep their existing budget.
-Wasmtime 49.0.5 keeps its fuel-exhaustion error type private; the execution path
+Wasmtime 48.0.12 keeps its fuel-exhaustion error type private; the execution path
 maps that exact pinned engine diagnostic to `buffer_limit_exceeded`.
 
 The local CLI is `falcone-serverless-worker execute COMPONENT PARAMS [LIMITS]`.

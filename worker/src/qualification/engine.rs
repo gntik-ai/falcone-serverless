@@ -7,6 +7,7 @@ pub fn build_engine() -> Result<Engine, String> {
     let mut config = Config::new();
     config
         .strategy(Strategy::Cranelift)
+        .wasm_wide_arithmetic(true)
         .consume_fuel(settings::CONSUME_FUEL)
         .epoch_interruption(settings::EPOCH_INTERRUPTION);
     Engine::new(&config).map_err(|error| error.to_string())
@@ -313,6 +314,42 @@ impl Drop for Ticker {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn successful_memory_growth_uses_default_zero_per_page_fuel_cost() {
+        let engine = super::build_engine().unwrap();
+        let module = wasmtime::Module::new(
+            &engine,
+            "(module (memory 1 101) (func (export \"run\") (result i32) i32.const 100 memory.grow))",
+        ).unwrap();
+        let mut store = super::build_store(&engine, crate::runner::Mode::Standard).unwrap();
+        store.set_fuel(1000).unwrap();
+        let instance = wasmtime::Instance::new(&mut store, &module, &[]).unwrap();
+        let run = instance
+            .get_typed_func::<(), i32>(&mut store, "run")
+            .unwrap();
+        assert_eq!(run.call(&mut store, ()).unwrap(), 1);
+        assert_eq!(1000 - store.get_fuel().unwrap(), 3);
+    }
+
+    #[test]
+    fn failed_memory_growth_returns_minus_one_without_per_page_fuel_charge() {
+        let engine = super::build_engine().unwrap();
+        for delta in [-1, 60_000] {
+            let module = wasmtime::Module::new(
+                &engine,
+                format!("(module (memory 1 101) (func (export \"run\") (result i32) i32.const {delta} memory.grow))"),
+            ).unwrap();
+            let mut store = super::build_store(&engine, crate::runner::Mode::Standard).unwrap();
+            store.set_fuel(10_000).unwrap();
+            let instance = wasmtime::Instance::new(&mut store, &module, &[]).unwrap();
+            let run = instance
+                .get_typed_func::<(), i32>(&mut store, "run")
+                .unwrap();
+            assert_eq!(run.call(&mut store, ()).unwrap(), -1);
+            assert_eq!(10_000 - store.get_fuel().unwrap(), 3);
+        }
+    }
+
     use super::*;
     use crate::runner::Mode;
 

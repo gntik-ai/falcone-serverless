@@ -1,0 +1,192 @@
+{
+  "builder_image": "ghcr.io/gntik-ai/falcone-function-builder@sha256:2fe0f20c06fb8ab945834ca11c683bda2f88203f2aafeb4197fc1533d3d6d907",
+  "engine": "49.0.5",
+  "components": {
+    "go": {
+      "result": {
+        "artifactDigest": "sha256:be578ccfb5a600da3efbded3881edee399e64499c5f8ddd32298db80e4b1f8ba",
+        "build": {
+          "compiler": {
+            "architecture": "linux/amd64",
+            "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "digest": "sha256:a6b0d5f6a0c858d526d48679971cb4e748bc96f8914848f459a9d3b170e1eb1a",
+            "kind": "toolchain",
+            "recipeDigest": "sha256:89d4c201835875c31ab7ac5ca7e0fa44ade53a89b847440e2ed3b7e2479b714e",
+            "tools": {
+              "binaryen": {
+                "integrity": "sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg==",
+                "version": "132.0.0"
+              },
+              "go": {
+                "sha256": "9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec",
+                "version": "1.26.11"
+              },
+              "tinygo": {
+                "sha256": "ed0f45543a49ff2a99120a5a1b8814a0750e1fda1a66f8e2a0a172576134aaf9",
+                "version": "0.44.0"
+              },
+              "wasm_tools": {
+                "sha256": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d",
+                "version": "1.258.3"
+              }
+            }
+          },
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "profile": "go-wasi-v1",
+          "typeChecked": true,
+          "wasmTools": "1.258.3",
+          "wasmtimeVersion": "49.0.5",
+          "wrapper": {
+            "digest": "sha256:de15d195f0f1d71ea54cf1645aa23945ca1979255ad9fb9a93a7879b0ce338fb",
+            "originalEntryPoint": "Main"
+          }
+        },
+        "componentSize": 475504,
+        "manifest": {
+          "artifactDigest": "sha256:be578ccfb5a600da3efbded3881edee399e64499c5f8ddd32298db80e4b1f8ba",
+          "budgets": {
+            "fuel": 100000000,
+            "maxHostCalls": 1024,
+            "memoryBytes": 268435456,
+            "timeoutMs": 30000
+          },
+          "effectiveConfiguration": {},
+          "engineVersion": "49.0.5",
+          "grants": [],
+          "imports": [
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/logging@0.2.0",
+            "wasi:random/random@0.2.0"
+          ],
+          "interfaceVersion": "0.2.0",
+          "languageProfile": {
+            "name": "go",
+            "version": "0.44.0"
+          },
+          "manifestVersion": "1",
+          "provenance": {
+            "digest": "sha256:3b51e08418b01b4d53690b4ebad456890d88144569427c52d6fc5501469a0881",
+            "ref": "urn:falcone:build-result:build"
+          },
+          "sbom": {
+            "digest": "sha256:578cac38bae931aa6c90164396e5d327196bb38a8e470713be96d21d2cc886b2",
+            "ref": "urn:falcone:compiler:go-versions.toml"
+          },
+          "wasiVersion": "0.2.0"
+        },
+        "sourceDigest": "sha256:04ace93ebd1192e85dc2e1fdfe229b8eea9ce6b652494a037280921e4c76fe35",
+        "status": "succeeded",
+        "version": 1
+      },
+      "xz_sha256": "7d7e50a2d9f2848db9df83398f74e21a5ad45d8656e42d211d91a35c6743a6b1"
+    },
+    "dotnet": {
+      "result": {
+        "artifactDigest": "sha256:111ac848063cfefc3d094088de45c00baedd9e80489ee7c0a2432940c667b654",
+        "build": {
+          "compiler": {
+            "architecture": "linux/amd64",
+            "baseImage": "ghcr.io/gntik-ai/falcone-python-alpha-compiler@sha256:d8c54a30e451fe5b96d44755b8fe8d05175ac91d8fa3a635763512ee398e31f4",
+            "digest": "sha256:0268d1d4f9397e642568de2be25d5c9a91b5ab6593a543e1d1377a2affd22c70",
+            "kind": "toolchain",
+            "recipeDigest": "sha256:59ec3563d7e5f676c7e8c452815601996b6ed7bf5c8e220b605215018a9ba5a7",
+            "tools": {
+              "binaryen": {
+                "integrity": "sha512-4Usg7yEvwO3FMso3Oov6qkOOHSod1IEv+boKkh77kTljM+eNBouqCTbqWswGzbG+vDNO/b/v2C4gfEh1WgB9Lg==",
+                "version": "132.0.0"
+              },
+              "componentize": {
+                "sha256": "25271eed912952e253b18b63bc4519f12f1c81639ea4f2e0481ed221553ec004",
+                "version": "0.8.0-preview00011"
+              },
+              "dotnet": {
+                "sha256": "cd7224fe8e8ba57c15f1601439ff8785a1a72b54ae5c89dd5302a32dcfbddf18",
+                "version": "10.0.403"
+              },
+              "ilcompiler": {
+                "sha256": "bb9ec27f3adfca69c80027537693bb63da1f23fe7b83b740d421b6d35e7274ad",
+                "version": "10.0.0-rc.1.26306.1"
+              },
+              "ilcompiler_runtime": {
+                "sha256": "c5140b04ca00ffb5f15a9e9256426a04edc0f23f670e45fe3e51163163461b3e",
+                "version": "10.0.0-rc.1.26306.1"
+              },
+              "ilcompiler_wasi": {
+                "sha256": "9fe5ee2725fbeb0dca2ded665f90da5a02988f4aa004916d3f85d127423daea6",
+                "version": "10.0.0-rc.1.26306.1"
+              },
+              "illink": {
+                "sha256": "e2a71b32b5c135dc2b0c87ea8fba6c9e677332e00bf959fbcdced239b825b75c",
+                "version": "10.0.14"
+              },
+              "wasi_sdk": {
+                "sha256": "87d1d1a2879d139cdc624b968efad3d4a97b8078cdff95e63ac88ecafd1a0171",
+                "version": "29.0"
+              },
+              "wasm_tools": {
+                "sha256": "99b486a9ddc19af0260cd5f98f3b709a60817a3acd20efc9c582d719caebbf6d",
+                "version": "1.258.3"
+              },
+              "wit_bindgen": {
+                "sha256": "1dc128cefad0e00fe199ba42051780422538b58cf7b6b2325ffb45e19b01383b",
+                "version": "0.8.0-preview00011"
+              }
+            }
+          },
+          "entryPoint": "falcone:host/handler@0.2.0#handle",
+          "profile": "dotnet-wasi-v1",
+          "typeChecked": true,
+          "wasmTools": "1.258.3",
+          "wasmtimeVersion": "49.0.5",
+          "wrapper": {
+            "digest": "sha256:e8faf5bb0c523a9acefca8f178cd126feb4dac551077191de9157e19f4f92e46",
+            "originalEntryPoint": "Main"
+          }
+        },
+        "componentSize": 3703472,
+        "manifest": {
+          "artifactDigest": "sha256:111ac848063cfefc3d094088de45c00baedd9e80489ee7c0a2432940c667b654",
+          "budgets": {
+            "fuel": 500000000,
+            "maxHostCalls": 1024,
+            "memoryBytes": 268435456,
+            "timeoutMs": 30000
+          },
+          "effectiveConfiguration": {},
+          "engineVersion": "49.0.5",
+          "grants": [],
+          "imports": [
+            "wasi:random/random@0.2.0",
+            "falcone:host/cancellation@0.2.0",
+            "falcone:host/logging@0.2.0"
+          ],
+          "interfaceVersion": "0.2.0",
+          "languageProfile": {
+            "name": "dotnet",
+            "version": "0.8.0-preview00011"
+          },
+          "manifestVersion": "1",
+          "provenance": {
+            "digest": "sha256:42102184f362f48dd9808c19d308456f9667df7283a93120dd4d12e24fab6fd7",
+            "ref": "urn:falcone:build-result:build"
+          },
+          "sbom": {
+            "digest": "sha256:0a848dbcf816f33bc50140ae1eb344e67bc04343ed530dc539d07a3764a0572f",
+            "ref": "urn:falcone:compiler:dotnet_versions.toml"
+          },
+          "wasiVersion": "0.2.0"
+        },
+        "sourceDigest": "sha256:773c5ceafae3b3a9dc9e1e7ebb349ec09b81be4055fbf9666ec01ebb11a6a5d8",
+        "status": "succeeded",
+        "version": 1
+      },
+      "xz_sha256": "00c8059a17fed8b3ae79a3c82a274171fa35930d88f39fa1bfbbfcd5f5208639"
+    }
+  },
+  "omitted_languages": [
+    "python",
+    "javascript",
+    "typescript",
+    "java"
+  ]
+}

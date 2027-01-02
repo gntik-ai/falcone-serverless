@@ -23,11 +23,13 @@ class SampleTests(unittest.TestCase):
         owner = (ROOT / 'docs/contracts/language-profile-matrix.json').read_bytes()
         mirror = (ROOT / 'worker/src/adapters/language-profile-matrix.json').read_bytes()
         self.assertEqual(owner, mirror)
-        self.assertEqual(self.matrix['matrixVersion'], '18')
+        self.assertEqual(self.matrix['matrixVersion'], '19')
         self.assertEqual(self.allowance['windowStart'], '2026-12-23')
         self.assertEqual(self.allowance['windowEndExclusive'], '2027-02-01')
         previous = json.loads(owner)
         previous['matrixVersion'] = '11'
+        for profile in previous['profiles'].values():
+            profile['wasmtimeVersion'] = '49.0.5'
         for language in ('go', 'java', 'dotnet'):
             profile = previous['profiles'][language]
             profile['allowedInterfaces'].remove('falcone:host/secrets@0.2.0')
@@ -66,7 +68,7 @@ class SampleTests(unittest.TestCase):
         self.assertEqual(result['exports'], ['exports', 'falcone:host/handler@0.2.0'])
         self.assertIsInstance(self.allowance['compiler'], dict)
         self.assertEqual(self.allowance['readiness'], 'pinned')
-        self.assertEqual(self.matrix['matrixVersion'], '18')
+        self.assertEqual(self.matrix['matrixVersion'], '19')
 
     def test_stub_wasi_removes_wasi_but_extra_export_still_blocks_pinning(self):
         result = inspect_wit((HERE / 'evidence/stub-sample.wit').read_text(), self.allowance)

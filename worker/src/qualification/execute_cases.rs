@@ -581,3 +581,42 @@ pub fn local_runner_security() {
     );
     assert!(Manifest::parse(br#"{"grants":[{"family":"http","interface":"falcone:host/http@0.1.0","scope":{"hosts":["*"]}}]}"#).is_err());
 }
+
+/// Failed growth must reach the limiter rather than exhaust fuel on its delta.
+#[cfg_attr(test, test)]
+pub fn failed_grow_preserves_memory_limit_error() {
+    let mut host = Host::new(Context::default(), Arc::new(Empty));
+    host.set_fuel(10_000);
+    let execution = execute(
+        &compiler(),
+        include_bytes!("execute_fixtures/failed-grow.wasm"),
+        host,
+        b"",
+    );
+    assert_eq!(
+        execution.outcome,
+        host::outcome::InvocationOutcome::GuestMemoryLimit
+    );
+    assert_eq!(
+        execution.result.unwrap_err().code,
+        "guest_memory_limit_exceeded"
+    );
+}
+
+/// Wasmtime 48 charges bulk-operation fuel before checking bounds.
+#[cfg_attr(test, test)]
+pub fn failed_bulk_operation_reports_fuel_exhaustion() {
+    let mut host = Host::new(Context::default(), Arc::new(Empty));
+    host.set_fuel(1_000_000_000);
+    let execution = execute(
+        &compiler(),
+        include_bytes!("execute_fixtures/failed-bulk.wasm"),
+        host,
+        b"",
+    );
+    assert_eq!(
+        execution.outcome,
+        host::outcome::InvocationOutcome::FuelExhausted
+    );
+    assert_eq!(execution.result.unwrap_err().code, "fuel_exhausted");
+}

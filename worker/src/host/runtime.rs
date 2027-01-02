@@ -1403,7 +1403,7 @@ mod deadline_tests {
 
     fn shared_engine_interleaving(recurring: bool) -> (Duration, bool) {
         let mut config = wasmtime::Config::new();
-        config.epoch_interruption(true);
+        config.wasm_wide_arithmetic(true).epoch_interruption(true);
         let engine = Engine::new(&config).unwrap();
         let module =
             wasmtime::Module::new(&engine, "(module (func (export \"run\") (loop br 0)))").unwrap();
