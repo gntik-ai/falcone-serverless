@@ -1,5 +1,5 @@
 {
-  "execute_api_fixtures.rs": "sha256:6da1472b49a465f2acd562e436d0c7fdc145786d0eec8985f2a88e5c07e92788",
+  "execute_api_fixtures.rs": "sha256:9f2634b25e7ea19b81db429b1a95f446f98639ede24cda0f156d965ddf1620cc",
   "host.wit": "sha256:d638248c783784917f9edf6286948bb74906e534633dbccd2a0852983ec9c17a",
   "service_identity.rs": "sha256:029a84486d50370e59d2e27b48dcf5e3844f2ab8c68158dcd2147a0bde36c4e8"
 }
