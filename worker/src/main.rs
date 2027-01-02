@@ -138,6 +138,7 @@ fn serve_command(path: &std::path::Path) -> Result<(), String> {
         Ipv4Addr::UNSPECIFIED,
         config.metrics_port,
     )));
+    server_config.compile_threads = config.compile_threads();
     server_config.ready_after_prepare = config.ready_after_prepare();
     server_config.cache_unused_after = config.cache_unused_after();
     server_config.cache_max_bytes = config.cache_max_bytes();

@@ -232,3 +232,15 @@ insecure randomness, environment, stdin, stderr, exit, clocks and polling.
 The store-wide memories(1), fuel, host-call, time and all other ceilings are unchanged.
 Tenant precompiled artifacts still fail precompiled_rejected. Go remains disabled
 and unverified until operator-run trusted build and cluster evidence exist.
+
+### Parallel compile scheduling
+
+The trusted compile child uses an explicitly sized pool of 1–8 threads selected
+by `compile_threads` (worker configuration versions 2 and 3). The serving engine
+sets `parallel_compilation(false)`. The child's glibc arena count is bounded to
+the same thread count to avoid allocator contention; one-thread compilation
+retains the former single arena. Scheduling and allocator arenas do not enter
+the cache key or change code-generation settings. CPU limits count the sum across all threads; address-space
+limits include thread stacks. The existing budgets and process kill/reap boundary
+remain in force. See the worker runtime configuration reference for quota defaults
+and the preparation log fields.

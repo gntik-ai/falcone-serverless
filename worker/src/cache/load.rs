@@ -64,7 +64,10 @@ macro_rules! witness {
 pub(super) fn engine() -> Result<Engine, Error> {
     let mut config = engine::Config::new();
     // Must match the trusted child and ENGINE_CONFIG; all other settings are pinned defaults.
-    config.consume_fuel(true).epoch_interruption(true);
+    config
+        .consume_fuel(true)
+        .epoch_interruption(true)
+        .parallel_compilation(false);
     Engine::new(&config).map_err(|_| super::error("trusted_cache_unavailable"))
 }
 
@@ -207,4 +210,12 @@ pub(super) fn verified(
         component,
         identity: None,
     })
+}
+
+#[cfg(test)]
+mod compile_policy_tests {
+    #[test]
+    fn serving_engine_disables_parallel_compilation() {
+        assert!(!super::engine().unwrap().get_parallel_compilation());
+    }
 }

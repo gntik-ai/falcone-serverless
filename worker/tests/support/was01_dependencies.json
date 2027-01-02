@@ -44,6 +44,9 @@
     "cranelift-native",
     "cranelift-srcgen",
     "crc32fast",
+    "crossbeam-deque",
+    "crossbeam-epoch",
+    "crossbeam-utils",
     "crypto-common",
     "data-encoding",
     "defmt",
@@ -165,6 +168,8 @@
     "rand_chacha",
     "rand_core",
     "rand_core",
+    "rayon",
+    "rayon-core",
     "redox_syscall",
     "ref-cast",
     "ref-cast-impl",
@@ -313,7 +318,8 @@
           "runtime",
           "std",
           "wat",
-          "component-model"
+          "component-model",
+          "parallel-compilation"
         ],
         "version": "=49.0.5"
       }
@@ -335,6 +341,7 @@
         ],
         "version": "=0.31.0"
       },
+      "rayon": "=1.12.0",
       "ring": "=0.17.14",
       "rustix": {
         "features": [

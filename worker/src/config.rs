@@ -79,6 +79,7 @@ pub struct ExecuteApiConfig {
     pub cache_max_bytes: u64,
     /// The longest readiness waits after a start for component preparation; 0 does not wait.
     pub ready_after_prepare_ms: u64,
+    pub compile_threads: Option<usize>,
     pub memory_cache_count: u64,
     pub memory_cache_bytes: u64,
 }
@@ -93,6 +94,7 @@ impl Default for ExecuteApiConfig {
             cache_unused_after_ms: 3_600_000,
             cache_max_bytes: 0,
             ready_after_prepare_ms: 0,
+            compile_threads: None,
             memory_cache_count: 16,
             memory_cache_bytes: 128 * 1024 * 1024,
         }
@@ -133,6 +135,15 @@ impl RuntimeConfig {
         (ms != 0).then(|| std::time::Duration::from_millis(ms))
     }
 
+    /// The versions 2 and 3 key `compile_threads`; defaults to the container CPU quota,
+    /// rounded down and clamped to 1–4, or 1 when the quota is absent or unreadable.
+    pub fn compile_threads(&self) -> usize {
+        self.execute_api
+            .as_ref()
+            .and_then(|extension| extension.compile_threads)
+            .unwrap_or_else(falcone_serverless_worker::compile_threads::container_threads)
+    }
+
     /// The `version = 2` key `ready_after_prepare_ms`; zero when absent.
     pub fn ready_after_prepare(&self) -> std::time::Duration {
         let extension = self.execute_api.clone().unwrap_or_default();
@@ -157,6 +168,7 @@ impl RuntimeConfig {
     pub fn effective(&self) -> Result<serde_json::Value, String> {
         let mut value = serde_json::to_value(self).map_err(|error| error.to_string())?;
         if let (Some(extension), Some(object)) = (&self.execute_api, value.as_object_mut()) {
+            object.insert("compile_threads".into(), self.compile_threads().into());
             object.insert("control_port".into(), extension.control_port.into());
             object.insert(
                 "artifact_trust_roots_path".into(),
@@ -333,6 +345,15 @@ pub fn load_from_str(input: &str) -> Result<RuntimeConfig, String> {
                 );
             }
             extension.secrets_endpoint = Some(url.to_owned());
+        }
+        if let Some(value) = table.remove("compile_threads") {
+            extension.compile_threads = Some(
+                value
+                    .as_integer()
+                    .and_then(|number| usize::try_from(number).ok())
+                    .filter(|number| (1..=8).contains(number))
+                    .ok_or("compile_threads: must be an integer from 1 to 8")?,
+            );
         }
         if let Some(value) = table.remove("ready_after_prepare_ms") {
             extension.ready_after_prepare_ms = value
@@ -1196,6 +1217,43 @@ mod identity_config_tests {
         assert_eq!(
             String::from_utf8(errors).unwrap().trim(),
             "service_identity: required to serve"
+        );
+    }
+}
+
+#[cfg(test)]
+mod compile_thread_tests {
+    const BASE: &str =
+        "pool_id = 'pool'\nfalcone_api_endpoint = 'a'\nfalcone_dispatcher_endpoint = 'd'\n";
+
+    #[test]
+    fn compile_threads_are_closed_bounded_and_effective_in_v2_and_v3() {
+        for version in [2, 3] {
+            let profiles = if version == 3 {
+                "[job_profiles.'python@1'.wasm]\nmax_runtime = 100\n[job_profiles.'python@1'.oci]\nmax_runtime = 100\n"
+            } else {
+                ""
+            };
+            for threads in [1, 2, 4, 8] {
+                let config = super::load_from_str(&format!(
+                    "version = {version}\n{BASE}compile_threads = {threads}\n{profiles}"
+                ))
+                .unwrap();
+                assert_eq!(config.compile_threads(), threads);
+                assert_eq!(config.effective().unwrap()["compile_threads"], threads);
+            }
+            for value in ["0", "9", "-1", "1.5", "'2'", "true"] {
+                let error = super::load_from_str(&format!(
+                    "version = {version}\n{BASE}compile_threads = {value}\n{profiles}"
+                ))
+                .unwrap_err();
+                assert_eq!(error, "compile_threads: must be an integer from 1 to 8");
+            }
+        }
+        assert!(
+            super::load_from_str(&format!("{BASE}compile_threads = 1"))
+                .unwrap_err()
+                .contains("compile_threads")
         );
     }
 }
