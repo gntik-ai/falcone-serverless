@@ -943,7 +943,13 @@ pub fn instantiate(
 ) -> wasmtime::Result<(Store<Host>, Instance)> {
     let component = Component::new(engine, source)?;
     let deadline = Instant::now() + host.contract.duration(Field::GuestDeadlineMs);
+    let fuel = host.fuel();
     let mut store = Store::new(engine, host);
+    // The local harness also accepts the production fuel-enabled engine.
+    // Initialize its budget before component initialization can execute code.
+    if store.get_fuel().is_ok() {
+        store.set_fuel(fuel)?;
+    }
     let instance = instantiate_in_store(engine, &component, &mut store, deadline)?;
     Ok((store, instance))
 }

@@ -175,6 +175,8 @@ fn main() -> std::process::ExitCode {
             capability_invocations::absent_grants_and_ambient_imports_fail_before_a_guest_start();
             capability_invocations::wasi_random_obeys_a_narrowed_host_to_guest_limit();
             capability_invocations::event_scope_and_oversized_lazy_arguments_are_checked_before_binding();
+            capability_invocations::canonical_abi_edges_and_overlapping_buffers_have_explicit_outcomes();
+            capability_invocations::host_call_from_realloc_traps_before_binding_and_fresh_call_works();
             capability_invocations::logging_is_ungated_and_record_lists_are_lifted_lazily();
             capability_invocations::structured_logging_redacts_guest_credentials_before_binding();
             capability_invocations::record_aggregate_accepts_the_ceiling_and_stops_at_first_excess(

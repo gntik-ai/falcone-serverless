@@ -1454,3 +1454,282 @@ fn narrow_wasi_import_gate() {
         "precompiled_rejected"
     );
 }
+
+/// Canonical ABI validation must precede the platform binding. Overlap is legal:
+/// the host owns copied arguments before canonical lowering writes the result.
+#[cfg_attr(test, test)]
+pub fn canonical_abi_edges_and_overlapping_buffers_have_explicit_outcomes() {
+    let _case = crate::capability_support::serial_case();
+    let engine = wasmtime::Engine::default();
+    let cases = [
+        (
+            "exact end and empty payload",
+            (65530, 6, 65536, 0, 0),
+            Some(0),
+        ),
+        ("string past end", (65531, 6, 0, 0, 0), None),
+        (
+            "empty unauthorized destination",
+            (65536, 0, 0, 0, 0),
+            Some(1),
+        ),
+        ("pointer past end", (65537, 1, 0, 0, 0), None),
+        (
+            "overlapping inputs and result",
+            (1024, 6, 1024, 6, 1024),
+            Some(0),
+        ),
+        ("invalid UTF-8", (64, 1, 0, 0, 0), Some(1)),
+        ("payload exactly at end", (1024, 6, 65535, 1, 0), Some(0)),
+        ("payload past end", (1024, 6, 65535, 2, 0), None),
+        ("wrapping payload address", (1024, 6, u32::MAX, 2, 0), None),
+    ];
+    for (name, args, expected) in cases {
+        let binding = Arc::new(Recording::default());
+        let context = Context {
+            grants: Grants {
+                topics: vec!["orders".into()],
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let (mut store, instance) = host::instantiate(
+            &engine,
+            include_str!("fixtures/capability-abi-edges.wat"),
+            Host::new(context, binding.clone()),
+        )
+        .unwrap();
+        let run = instance
+            .get_typed_func::<(u32, u32, u32, u32, u32), (u32,)>(&mut store, "run")
+            .unwrap();
+        let actual = run.call(&mut store, args);
+        match expected {
+            Some(code) => assert_eq!(actual.unwrap(), (code,), "{name}"),
+            None => assert!(actual.is_err(), "{name} must trap"),
+        }
+        assert_eq!(
+            binding.0.load(Ordering::SeqCst),
+            usize::from(expected == Some(0)),
+            "{name}"
+        );
+    }
+}
+
+#[cfg(test)]
+#[test]
+pub fn stale_and_wrong_type_handles_trap_before_binding_and_fresh_call_works() {
+    let _case = crate::capability_support::serial_case();
+    struct Reads(AtomicUsize);
+    impl Bindings for Reads {
+        fn call(&self, _: &Context, operation: Operation) -> Result<Reply, HostError> {
+            if matches!(operation, Operation::Start { .. }) {
+                return Ok(Reply::Execution("wrong-resource-marker".into()));
+            }
+            assert!(matches!(operation, Operation::Read { .. }));
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Ok(Reply::Data(vec![42]))
+        }
+    }
+    let engine = wasmtime::Engine::default();
+    let binding = Arc::new(Reads(AtomicUsize::new(0)));
+    for mode in [1, 2, 3] {
+        for (requested, succeeds) in [(mode, false), (0, true)] {
+            let context = Context {
+                grants: Grants {
+                    prefixes: vec!["objects/".into()],
+                    targets: vec!["invoice".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            };
+            let (mut store, instance) = host::instantiate(
+                &engine,
+                include_str!("fixtures/capability-stale-handles.wat"),
+                Host::new(context, binding.clone()),
+            )
+            .unwrap();
+            let run = instance
+                .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+                .unwrap();
+            let before = binding.0.load(Ordering::SeqCst);
+            let result = run.call(&mut store, (requested,));
+            if succeeds {
+                assert_eq!(result.unwrap(), (0,));
+                assert_eq!(binding.0.load(Ordering::SeqCst), before + 1);
+            } else {
+                assert!(result.is_err(), "stale handle mode {requested} must trap");
+                assert_eq!(binding.0.load(Ordering::SeqCst), before);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+pub fn ordinary_host_calls_have_1024_concurrent_callers_and_recover() {
+    use std::sync::{Condvar, Mutex};
+    use std::time::Duration;
+    let _case = crate::capability_support::serial_case();
+    struct Held {
+        release: (Mutex<bool>, Condvar),
+        entered: AtomicUsize,
+    }
+    impl Bindings for Held {
+        fn call(&self, _: &Context, operation: Operation) -> Result<Reply, HostError> {
+            assert!(matches!(operation, Operation::Publish { .. }));
+            self.entered.fetch_add(1, Ordering::SeqCst);
+            let (lock, wake) = &self.release;
+            let (_held, timeout) = wake
+                .wait_timeout_while(lock.lock().unwrap(), Duration::from_secs(30), |open| !*open)
+                .unwrap();
+            if timeout.timed_out() {
+                Err(HostError::Timeout)
+            } else {
+                Ok(Reply::Empty)
+            }
+        }
+    }
+    let engine = wasmtime::Engine::default();
+    let binding = Arc::new(Held {
+        release: (Mutex::new(false), Condvar::new()),
+        entered: AtomicUsize::new(0),
+    });
+    // Only ordinary mode zero is called. Reduce the exhaustion fixture's memory
+    // to one page so 1024 independent stores fit the local qualification budget.
+    let source = include_str!("fixtures/capability-events.wat").replace("4096 4096", "1 1");
+    let mut guests = Vec::new();
+    for _ in 0..1024 {
+        let mut host = Host::new(
+            Context {
+                grants: Grants {
+                    topics: vec!["orders".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            binding.clone(),
+        );
+        host.set_call_timeout(Duration::from_secs(30));
+        let (mut store, instance) = host::instantiate(&engine, &source, host).unwrap();
+        let run = instance
+            .get_typed_func::<(u32,), (u32,)>(&mut store, "run")
+            .unwrap();
+        guests.push((store, run));
+    }
+    let start = Arc::new((Mutex::new(false), Condvar::new()));
+    let started = Arc::new(AtomicUsize::new(0));
+    let completed = Arc::new(AtomicUsize::new(0));
+    let mut callers = Vec::new();
+    for (mut store, run) in guests {
+        let caller_start = start.clone();
+        let started = started.clone();
+        let completed = completed.clone();
+        let caller = std::thread::Builder::new().spawn(move || {
+            let (lock, wake) = &*caller_start;
+            drop(
+                wake.wait_while(lock.lock().unwrap(), |open| !*open)
+                    .unwrap(),
+            );
+            started.fetch_add(1, Ordering::SeqCst);
+            let result = run.call(&mut store, (0,));
+            completed.fetch_add(1, Ordering::SeqCst);
+            result
+        });
+        match caller {
+            Ok(caller) => callers.push(caller),
+            Err(error) => {
+                *start.0.lock().unwrap() = true;
+                start.1.notify_all();
+                *binding.release.0.lock().unwrap() = true;
+                binding.release.1.notify_all();
+                for caller in callers {
+                    let _ = caller.join();
+                }
+                panic!("cannot create 1024 concurrent callers: {error}");
+            }
+        }
+    }
+    *start.0.lock().unwrap() = true;
+    start.1.notify_all();
+    let pending = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        wait_for("all 1024 concurrent host callers", || {
+            started.load(Ordering::SeqCst) == 1024
+        });
+        wait_for("an admitted ordinary host call", || {
+            binding.entered.load(Ordering::SeqCst) > 0
+        });
+        assert_eq!(completed.load(Ordering::SeqCst), 0);
+    }));
+    *binding.release.0.lock().unwrap() = true;
+    binding.release.1.notify_all();
+    let outcomes: Vec<_> = callers
+        .into_iter()
+        .map(|caller| caller.join().unwrap().unwrap().0)
+        .collect();
+    if let Err(panic) = pending {
+        std::panic::resume_unwind(panic);
+    }
+    assert_eq!(outcomes.len(), 1024);
+    // Success, helper admission limit, or the bounded host deadline. Ordinary
+    // authorized values must never produce denial, cancellation or a trap.
+    assert!(outcomes.iter().all(|outcome| matches!(outcome, 0 | 2 | 3)));
+    let healthy = Arc::new(Recording::default());
+    let (mut store, run) = event_guest(
+        &engine,
+        Host::new(
+            Context {
+                grants: Grants {
+                    topics: vec!["orders".into()],
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+            healthy.clone(),
+        ),
+    );
+    assert_eq!(run.call(&mut store, (0,)).unwrap(), (0,));
+    assert_eq!(healthy.0.load(Ordering::SeqCst), 1);
+}
+
+#[cfg_attr(test, test)]
+pub fn host_call_from_realloc_traps_before_binding_and_fresh_call_works() {
+    let _case = crate::capability_support::serial_case();
+    let engine = wasmtime::Engine::default();
+    let binding = Arc::new(Recording::default());
+    let context = Context {
+        grants: Grants {
+            topics: vec!["orders".into()],
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let (mut store, instance) = host::instantiate(
+        &engine,
+        include_str!("fixtures/capability-realloc-callback.wat"),
+        Host::new(context.clone(), binding.clone()),
+    )
+    .unwrap();
+    let consume = instance
+        .get_typed_func::<(String,), ()>(&mut store, "consume")
+        .unwrap();
+    let error = consume
+        .call(&mut store, ("callback probe".into(),))
+        .unwrap_err();
+    assert_eq!(
+        error.downcast_ref::<wasmtime::Trap>(),
+        Some(&wasmtime::Trap::CannotLeaveComponent)
+    );
+    assert_eq!(binding.0.load(Ordering::SeqCst), 0);
+
+    let (mut store, instance) = host::instantiate(
+        &engine,
+        include_str!("fixtures/capability-abi-edges.wat"),
+        Host::new(context, binding.clone()),
+    )
+    .unwrap();
+    let run = instance
+        .get_typed_func::<(u32, u32, u32, u32, u32), (u32,)>(&mut store, "run")
+        .unwrap();
+    assert_eq!(run.call(&mut store, (1024, 6, 0, 0, 0)).unwrap(), (0,));
+    assert_eq!(binding.0.load(Ordering::SeqCst), 1);
+}

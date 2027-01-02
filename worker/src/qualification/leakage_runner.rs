@@ -50,7 +50,6 @@ fn production_crash() -> Result<u128, String> {
     let mut child = Guard(
         Command::new(executable.with_file_name("execute_api_production"))
             .args([
-                "--ignored",
                 "--exact",
                 "was03_worker_crash_recovers_without_replaying_the_killed_attempt",
                 "--nocapture",

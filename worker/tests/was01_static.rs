@@ -98,6 +98,7 @@ fn fixture_names_valid(names: &[String]) -> bool {
     names.sort();
     names
         == [
+            "capability-abi-edges.wat",
             "capability-checkpoint.wat",
             "capability-context.wat",
             "capability-events.wat",
@@ -106,6 +107,8 @@ fn fixture_names_valid(names: &[String]) -> bool {
             "capability-import.wat",
             "capability-logging.wat",
             "capability-random.wat",
+            "capability-realloc-callback.wat",
+            "capability-stale-handles.wat",
             "capability-storage.wat",
             "capability-table.wat",
             "capability-workflows.wat",
