@@ -51,7 +51,7 @@
       "name": "javascript-wasi-v1",
       "version": "1.41.0"
     },
-    "engine_version": "49.0.5",
+    "engine_version": "48.0.12",
     "wasi_version": "none",
     "interface_version": "0.2.0",
     "imports": [

@@ -65,15 +65,23 @@ matching the production execution budget; engines without fuel remain supported.
 The audit command is `sh worker/scripts/audit-dependencies.sh`. It pins
 cargo-audit 0.22.1 (RustSec 0.32 / cvss 2.2.0), compares its numeric version, and
 applies the dated exceptions in `worker/scripts/audit-exceptions.txt`. Expired or
-mismatched lockfile-version exceptions fail closed. Wasmtime remains 49.0.5: its listed advisories are deferred
-to the separately authorized engine move, expiring 31 January 2027. The kube-client
-exception covers disabled openssl-tls; this worker selects rustls-tls. The list
-also records the pinned rustix and transitive unsafe-libyaml warnings with
-configuration/reachability reasons and the same expiry. Serde/serde_core/
-serde_derive were updated to 1.0.230, serde_json to 1.0.157 and pin-project-lite to
-0.2.19. The command ran successfully to completion with cargo-audit 0.22.1,
-loaded 1,729 advisories and scanned 295 locked packages. This is an audit with
-explicit temporary exceptions, not an assertion that the engine is patched.
+mismatched lockfile-version exceptions fail closed. Issue #572 moves the engine
+to the supported Wasmtime 48.0.x line, pinned at 48.0.12. All 25 former engine
+exceptions (RUSTSEC-2026-0566–0573, 0633–0643, 0646–0648 and 0691–0693) are
+removed: the offline audit reports no open Wasmtime advisory. None of those
+25 remains unresolved by 48.0.12. The unrelated RUSTSEC-2026-0600 (kube-client),
+RUSTSEC-2026-0486 (rustix) and RUSTSEC-2024-0449 (unsafe-libyaml) exceptions
+remain, with their original reasons and 31 January 2027 expiry.
+
+For an offline sandbox run `sh worker/scripts/audit-dependencies.sh --offline`;
+this passes `--no-fetch --stale`, so the result describes the supplied local
+advisory database (1,729 advisories, 297 locked packages), not a newly fetched
+snapshot. The default command still fetches. At every worker release, run the
+#570 audit command against a fresh database and take the newest **48.0.x** patch.
+The long-term line receives 24 months of support, through **August 2028**;
+49 is unmaintained and ordinary intervening lines have only two months of
+support. A newer major needs a separate administrator decision. See
+[engine migration evidence](engine-48.md) for remaining qualification.
 
 Focused tests: `cargo test --locked -j 2 -p falcone-serverless-worker --test
 rc2_hostile_components --test capability_invocations -- --test-threads=2`.
@@ -87,8 +95,8 @@ audit are rerun with the final lockfile.
 | Evidence (2027-01-02; `-j 2`, `--test-threads=2`) | Result | Test duration |
 | --- | --- | --- |
 | `rc2_hostile_components` (five tests, including mixed hostile stream, 500 healthy calls and 502 production metrics scrapes) | PASS | 3.81 s |
-| Pinned dependency audit (1,729 advisories, 295 packages, 28 dated exceptions) | PASS | <10 s |
-| Audit wrapper with mock cargo: version parsing, 28 exception arguments, expiry and lockfile-version checks (not a dependency audit) | PASS | <1 s |
+| Pinned dependency audit (1,729 advisories, 297 packages, 3 dated exceptions) | PASS | <10 s |
+| Historical #570 audit wrapper with mock cargo: version parsing, 28 exception arguments, expiry and lockfile-version checks (not a dependency audit) | PASS | <1 s |
 | Prior focused `artifact_validation` / `cache_key_logic` | PASS, 20 / 24 tests | 5.63 / 5.75 s |
 | `capability_invocations` (including 1,024 concurrent callers, realloc callback trap and healthy follow-ups) | PASS, 32 tests | 6.32 s |
 | Prior focused `catalog_component_validation` / `code_cache` / `workspace_secrets` | PASS, 8 / 8 / 14 tests | <0.01 / 3.59 / 2.66 s |

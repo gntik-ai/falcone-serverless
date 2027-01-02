@@ -115,7 +115,10 @@ exporter is enabled. Issue #568 additionally enables Wasmtime's
 `parallel-compilation` feature, pins the worker's direct `rayon = "=1.12.0"`
 dependency for its explicitly sized compile pool, and adds exactly `rayon`, `rayon-core`,
 `crossbeam-deque`, `crossbeam-epoch` and `crossbeam-utils` to the locked package
-inventory. Existing dependency tables are intentional. Any other changed entry or added lock
+inventory. Issue #572 moves the exact engine pin to 48.0.12 and regenerates the
+inventory from its lockfile: the engine adds wasmparser/wasm-encoder 0.254.2
+alongside the independent validation 0.258.3 copies. Rayon remains 1.12.0 and all
+features remain exact. Existing dependency tables are intentional. Any other changed entry or added lock
 package requires an explicit review and guard update; the evidence report adds no
 dependencies. Fixture tests check that
 an added dependency or [[package]] is rejected.

@@ -48,6 +48,24 @@ impl host::Bindings for LoggingOnly {
 }
 
 #[test]
+fn builder_engine_matches_workspace_and_owner_matrix() {
+    let workspace: toml::Value = toml::from_str(include_str!("../../Cargo.toml")).unwrap();
+    let engine = artifact::cache_key::ENGINE_VERSION;
+    assert_eq!(engine, "48.0.12");
+    assert_eq!(
+        workspace["workspace"]["dependencies"]["wasmtime"]["version"].as_str(),
+        Some("=48.0.12")
+    );
+    let matrix: serde_json::Value = serde_json::from_str(include_str!(
+        "../../docs/contracts/language-profile-matrix.json"
+    ))
+    .unwrap();
+    for profile in matrix["profiles"].as_object().unwrap().values() {
+        assert_eq!(profile["wasmtimeVersion"], engine);
+    }
+}
+
+#[test]
 #[ignore = "requires components from the function-builder image regression suite"]
 fn builder_components() {
     run_cases(&PathBuf::from(
@@ -717,4 +735,106 @@ fn production_worker_excludes_capability_test_hook() {
         contains(&fs::read(std::env::current_exe().unwrap()).unwrap()),
         "positive control: test build must contain the hook"
     );
+}
+
+/// Stored raw components from the unchanged 49.0.5-era builder run without a
+/// build or a registry. Historical imports are checked against their recorded
+/// manifest, then admitted by the current worker; they need not import newer
+/// optional capabilities such as the clock.
+#[test]
+fn stored_builder_components_survive_engine_move() {
+    use sha2::{Digest, Sha256};
+    use std::process::Stdio;
+    let fixtures: [(&str, &[u8]); 2] = [
+        ("go", include_bytes!("fixtures/engine-migration/go.wasm.xz")),
+        (
+            "dotnet",
+            include_bytes!("fixtures/engine-migration/dotnet.wasm.xz"),
+        ),
+    ];
+    let provenance: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/engine-migration/provenance.json")).unwrap();
+    let cases: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/engine-migration/cases.json")).unwrap();
+    assert_eq!(provenance["engine"], "49.0.5");
+    assert_eq!(cases.as_array().unwrap().len(), fixtures.len());
+    assert_eq!(
+        provenance["components"].as_object().unwrap().len(),
+        fixtures.len()
+    );
+    assert_eq!(
+        provenance["omitted_languages"],
+        serde_json::json!(["python", "javascript", "typescript", "java"])
+    );
+    let directory =
+        Scratch(std::env::temp_dir().join(format!("engine-migration-{}", std::process::id())));
+    fs::create_dir_all(&directory.0).unwrap();
+    for (language, packed) in fixtures {
+        let record = &provenance["components"][language];
+        assert_eq!(format!("{:x}", Sha256::digest(packed)), record["xz_sha256"]);
+        let result = &record["result"];
+        assert_eq!(result["manifest"]["engineVersion"], "49.0.5");
+        let path = directory.0.join(format!("{language}.wasm"));
+        let mut unpack = Command::new("python3")
+            .args(["-c", include_str!("fixtures/engine-migration/unpack.py")])
+            .arg(&path)
+            .arg(result["artifactDigest"].as_str().unwrap())
+            .arg(result["componentSize"].as_u64().unwrap().to_string())
+            .stdin(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        unpack.stdin.take().unwrap().write_all(packed).unwrap();
+        let output = unpack.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let bytes = fs::read(&path).unwrap();
+        let case = cases
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|case| case["language"] == language)
+            .unwrap();
+        let (imports, loaded, _cache) = compile(&bytes, case);
+        let recorded: std::collections::BTreeSet<_> = result["manifest"]["imports"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(
+            imports
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>(),
+            recorded
+        );
+        for _ in 0..2 {
+            let logs = Arc::new(LoggingOnly::default());
+            let mut host = Host::new(sample_context(), logs.clone());
+            host.set_fuel(case["fuel"].as_u64().unwrap());
+            host.set_max_host_calls(
+                result["manifest"]["budgets"]["maxHostCalls"]
+                    .as_u64()
+                    .unwrap(),
+            );
+            host.set_until(Instant::now() + Duration::from_secs(30));
+            let output = host::execute(&loaded, host, &serde_json::to_vec(&case["input"]).unwrap())
+                .result
+                .unwrap();
+            assert_eq!(
+                serde_json::from_slice::<serde_json::Value>(&output).unwrap(),
+                case["expected"],
+                "{language}"
+            );
+            assert_eq!(
+                serde_json::to_value(&*logs.0.lock().unwrap()).unwrap(),
+                case["logs"],
+                "{language}"
+            );
+        }
+        eprintln!("PASS stored {language} component without rebuilding");
+    }
 }

@@ -53,6 +53,23 @@ fn pinned_versions_and_inventory() {
         .filter(|p| p["name"].as_str() == Some("wasmtime"))
         .collect();
     assert_eq!(packages.len(), 1);
+    for package in lock["package"].as_array().unwrap() {
+        let name = package["name"].as_str().unwrap();
+        let expected = if name.starts_with("wasmtime") || name.starts_with("pulley-") {
+            Some("48.0.12")
+        } else if name.starts_with("cranelift-") {
+            Some("0.135.12")
+        } else if ["wasm-metadata", "wasmprinter", "wit-component"].contains(&name) {
+            Some("0.254.2")
+        } else if name == "rayon" {
+            Some("1.12.0")
+        } else {
+            None
+        };
+        if let Some(expected) = expected {
+            assert_eq!(package["version"].as_str(), Some(expected), "{name}");
+        }
+    }
     assert_eq!(
         packages[0]["version"].as_str(),
         requirement.strip_prefix('=')

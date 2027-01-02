@@ -64,7 +64,9 @@ macro_rules! witness {
 pub(super) fn engine() -> Result<Engine, Error> {
     let mut config = engine::Config::new();
     // Must match the trusted child and ENGINE_CONFIG; all other settings are pinned defaults.
+    // Preserve 49.0.5 acceptance: 48 defaults wide arithmetic to disabled.
     config
+        .wasm_wide_arithmetic(true)
         .consume_fuel(true)
         .epoch_interruption(true)
         .parallel_compilation(false);

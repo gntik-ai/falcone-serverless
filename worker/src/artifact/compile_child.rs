@@ -32,7 +32,9 @@ fn main() -> ExitCode {
     };
     let mut config = engine::Config::new();
     // Keep in sync with cache_key::ENGINE_CONFIG; all other options are pinned defaults.
+    // Preserve 49.0.5 acceptance: 48 defaults wide arithmetic to disabled.
     config
+        .wasm_wide_arithmetic(true)
         .consume_fuel(true)
         .epoch_interruption(true)
         .parallel_compilation(threads > 1);

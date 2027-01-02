@@ -244,7 +244,7 @@ pub fn guest_memory_exhaustion_is_typed_and_a_following_fixture_succeeds() {
 #[cfg_attr(test, test)]
 pub fn never_yielding_guest_obeys_the_configured_deadline() {
     let mut config = engine::Config::new();
-    config.epoch_interruption(true);
+    config.wasm_wide_arithmetic(true).epoch_interruption(true);
     let engine = engine::Engine::new(&config).unwrap();
     let binding = Arc::new(Storage {
         calls: std::sync::atomic::AtomicUsize::new(0),
@@ -302,7 +302,7 @@ fn uncertain_followed_by_trap(mode: u32) {
         ..Default::default()
     };
     let mut config = engine::Config::new();
-    config.epoch_interruption(true);
+    config.wasm_wide_arithmetic(true).epoch_interruption(true);
     let engine = engine::Engine::new(&config).unwrap();
     let (mut store, instance) = host::instantiate(
         &engine,
@@ -462,7 +462,7 @@ pub fn binding_timeout_is_cancelled_only_for_reads() {
 /// One run of the clock fixture: `calls` readings, or readings without end for 0.
 fn run_clock(host: Host, calls: u32) -> (engine::Result<(u32,)>, host::outcome::InvocationOutcome) {
     let mut config = engine::Config::new();
-    config.epoch_interruption(true);
+    config.wasm_wide_arithmetic(true).epoch_interruption(true);
     let engine = engine::Engine::new(&config).unwrap();
     let (mut store, instance) =
         host::instantiate(&engine, include_str!("limits_fixtures/clock.wat"), host).unwrap();

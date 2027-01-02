@@ -256,7 +256,7 @@ fn untrusted_entries_are_misses_before_any_native_load() {
                 m["provenance"].as_object_mut().unwrap().remove("producer");
             }),
             "wrong_engine" => rewrite_manifest(&mut entry, |m| {
-                m["provenance"]["engine_version"] = "49.0.6".into()
+                m["provenance"]["engine_version"] = "49.0.5".into()
             }),
             "wrong_config" => rewrite_manifest(&mut entry, |m| {
                 m["provenance"]["config_hash"] = serde_json::to_value([0_u8; 32]).unwrap()
@@ -344,17 +344,17 @@ fn untrusted_entries_are_misses_before_any_native_load() {
 #[test]
 fn identity_is_stable_and_changes_for_every_contract_input() {
     use artifact::cache_key::CacheKey;
-    let original = CacheKey::new([1; 32], "49.0.5", "x86_64", "fuel;epoch", "0.1.0").unwrap();
+    let original = CacheKey::new([1; 32], "48.0.12", "x86_64", "fuel;epoch", "0.1.0").unwrap();
     assert_eq!(
         original,
-        CacheKey::new([1; 32], "49.0.5", "x86_64", "fuel;epoch", "0.1.0").unwrap()
+        CacheKey::new([1; 32], "48.0.12", "x86_64", "fuel;epoch", "0.1.0").unwrap()
     );
     for (digest, engine, target, config, interface) in [
-        ([2; 32], "49.0.5", "x86_64", "fuel;epoch", "0.1.0"),
-        ([1; 32], "49.0.6", "x86_64", "fuel;epoch", "0.1.0"),
-        ([1; 32], "49.0.5", "aarch64", "fuel;epoch", "0.1.0"),
-        ([1; 32], "49.0.5", "x86_64", "epoch", "0.1.0"),
-        ([1; 32], "49.0.5", "x86_64", "fuel;epoch", "0.2.0"),
+        ([2; 32], "48.0.12", "x86_64", "fuel;epoch", "0.1.0"),
+        ([1; 32], "49.0.5", "x86_64", "fuel;epoch", "0.1.0"),
+        ([1; 32], "48.0.12", "aarch64", "fuel;epoch", "0.1.0"),
+        ([1; 32], "48.0.12", "x86_64", "epoch", "0.1.0"),
+        ([1; 32], "48.0.12", "x86_64", "fuel;epoch", "0.2.0"),
     ] {
         assert_ne!(
             original,

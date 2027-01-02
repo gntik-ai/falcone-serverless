@@ -18,7 +18,7 @@
       "function_revision": "rev-synthetic-0003",
       "runtime_mode": "wasm",
       "artifact_digest": "sha256:f1ddc5e62e3a9cab94e751a7e89ff4c5e02c1cee8aac0e31e91bcdfaa6eb5a25",
-      "wasmtime_version": "49.0.5",
+      "wasmtime_version": "48.0.12",
       "language_profile": {
         "name": "javascript-profile-synthetic",
         "version": "2026.11.0"

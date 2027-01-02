@@ -1,5 +1,9 @@
 # Parallel compiler qualification (#568)
 
+The measurements below are historical evidence for Wasmtime 49.0.5. The
+[48.0.12 migration](../../../docs/qualification/rc2/engine-48.md) has separate
+paired measurements and deliberately prepares former-engine cache entries anew.
+
 The `compile-cache-qualification` runner includes the shared
 `parallel_compile_cases.rs` cases: four-thread aggregate CPU, address-space,
 deadline and active cancellation enforcement, reap/recovery, unchanged cache
@@ -237,3 +241,29 @@ the top still requires the eventual worker image digest.
 All four run-owned pods (the benchmark pod and three quota cases) were deleted.
 A label-scoped namespace check confirmed that none remained; no namespace,
 installed worker, Secret or unrelated object was changed.
+
+
+## Long-term engine comparison (#572)
+
+The stored Go/.NET components carry pre-migration 49.0.5 builder manifests.
+Python and JavaScript benchmark inputs were omitted to meet the publication size
+limit (as were TypeScript and Java compatibility inputs). The administrator must
+retain the original Python/JavaScript raw components matching the digests in
+`engine-48-provenance.json` under `/tmp/engine-components` before repeating:
+
+```sh
+python3 worker/qualification/parallel-compile/compare_engines.py \
+  --baseline-child /path/to/49.0.5/artifact-compile-child \
+  --current-child /path/to/48.0.12/artifact-compile-child \
+  --python /tmp/engine-components/python.wasm \
+  --javascript /tmp/engine-components/javascript.wasm --runs 5 --threads 1 2 4
+```
+
+Build both trusted children on the same machine with the same profile and
+features. Do not retain 49.0.5 as a dependency of the migrated workspace. The
+comparison alternates engines, uses identical bytes, thread counts and unchanged
+resource ceilings, and fails if any child fails, produces empty output, or a
+new median exceeds 1.15 times its paired baseline. Output equality across engine
+versions is not required: each engine has a separate cache identity. Record the
+build profile with the binary/source hashes and complete emitted JSON lines.
+See [the migration evidence](../../../docs/qualification/rc2/engine-48.md).

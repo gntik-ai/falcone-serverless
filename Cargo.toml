@@ -9,10 +9,11 @@ publish = false
 repository = "https://github.com/gntik-ai/falcone-serverless"
 
 # Crates for WAS-01 (#115): Wasmtime qualification runner. The engine is pinned exactly to
-# the newest release published before 2026-10-17; wasmparser matches the wasm-tools family
-# wasmtime uses. The worker sandbox is offline and only reads crates already in Cargo.lock.
+# the long-term 48.0.x line (supported through August 2028). The validation
+# wasmparser pin is independent of the engine's internal wasm-tools family.
+# The worker sandbox is offline and only reads crates already in Cargo.lock.
 [workspace.dependencies]
-wasmtime = { version = "=49.0.5", default-features = false, features = ["cranelift", "runtime", "std", "wat", "component-model", "parallel-compilation"] }
+wasmtime = { version = "=48.0.12", default-features = false, features = ["cranelift", "runtime", "std", "wat", "component-model", "parallel-compilation"] }
 serde_json = "1.0.154"
 toml = { version = "1.1.8", default-features = false, features = ["std", "serde", "parse"] }
 wasmparser = "=0.258.3"

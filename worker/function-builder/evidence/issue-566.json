@@ -6,8 +6,8 @@
   "securityQualified": false,
   "contractChange": "Conditional Go, Java and .NET HTTP and secret facades through existing WIT host interfaces.",
   "digests": {
-    "docs/contracts/language-profile-matrix.json": "sha256:0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c",
-    "docs/contracts/language-profile-matrix.schema.json": "sha256:6b8d568136aede13c41e219a953b3040f9f04eef0518b6125552f5638f10065f",
+    "docs/contracts/language-profile-matrix.json": "sha256:9acbcc1e352d93175e181b326e05a269d136235fa39d61961477262474517d2c",
+    "docs/contracts/language-profile-matrix.schema.json": "sha256:4014530e0730082810b527a18270604db144d3429af0e181a8bb853552b9b975",
     "worker/function-builder/Dockerfile": "sha256:bec200e616820f3602fc7d984d21ce61566027301dc57ecd2748e6a5c9ff387e",
     "worker/function-builder/Falcone.java": "sha256:61012fdac3f538930707ea3e84529820a841c1b0de2e207cfc65db605d05c512",
     "worker/function-builder/FalconeBridge.java": "sha256:07366cbbbb608e6c721c9bc3b506abfd1e80fc0b434081b90963b2f38c12bc36",
@@ -64,7 +64,7 @@
     "worker/qualification/python/component_metadata.py": "sha256:67c6eea94bab2c093927b987a4bada06ef8954743245525aa58166ff07a92c37",
     "worker/src/adapters/compat_go.rs": "sha256:0b7e015c392e06766f5c95c1d815a0ea231630d9a33f7534187550020db20aee",
     "worker/src/adapters/javascript/wrapper.mjs": "sha256:8e3f69b3344f64cb1d3a0a9d28916bc2b099c62d2b20987af033ee7f5fb166c9",
-    "worker/src/adapters/language-profile-matrix.json": "sha256:0c05ee67279aee873c1ce1f58cfdb1c9089bf59c93ee42d2da4bcbe32433125c",
+    "worker/src/adapters/language-profile-matrix.json": "sha256:9acbcc1e352d93175e181b326e05a269d136235fa39d61961477262474517d2c",
     "worker/wit/clock.wit": "sha256:4a07073e840dd2cc2f5aa7f7cc87176fca53257a64cae18e7408dbebf22e37b0",
     "worker/wit/host.wit": "sha256:d638248c783784917f9edf6286948bb74906e534633dbccd2a0852983ec9c17a",
     "worker/wit/secrets.wit": "sha256:e456b268ca3db595688bb56deab8704d1f0e98da7d874049f176a3f3d9bbe6c7"
@@ -188,5 +188,6 @@
       "componentSize": 4162568,
       "recipeDigest": "sha256:7d5d991649a8705c71f2db6f67d160b9b575d508f2905bed7baf8cd88735a584"
     }
-  }
+  },
+  "contractInventoryRefresh": "Issue #572: current contract hashes only; matrixVersion 18 and all runtime evidence describe the historical run."
 }

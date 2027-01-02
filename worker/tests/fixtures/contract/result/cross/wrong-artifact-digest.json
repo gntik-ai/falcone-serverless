@@ -22,7 +22,7 @@
       "function_revision": "rev-synthetic-0003",
       "runtime_mode": "wasm",
       "artifact_digest": "sha256:d9298a10d1b0735837dc4bd85dac641b0f3cef27a47e5d53a54f2f3f5b2fcffa",
-      "wasmtime_version": "49.0.5",
+      "wasmtime_version": "48.0.12",
       "language_profile": {
         "name": "javascript-profile-synthetic",
         "version": "2026.11.0"

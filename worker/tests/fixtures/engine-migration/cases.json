@@ -1,0 +1,26 @@
+[
+  {
+    "language": "go",
+    "component": "go.wasm",
+    "input": {
+      "value": 42
+    },
+    "expected": {
+      "value": 42
+    },
+    "logs": [],
+    "fuel": 100000000
+  },
+  {
+    "language": "dotnet",
+    "component": "dotnet.wasm",
+    "input": {
+      "value": 42
+    },
+    "expected": {
+      "value": 42
+    },
+    "logs": [],
+    "fuel": 500000000
+  }
+]

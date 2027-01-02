@@ -145,3 +145,14 @@ fn parallel_compilation_preserves_limits_and_other_function_deadlines() {
         std::path::Path::new(env!("CARGO_BIN_EXE_artifact-compile-child")),
     );
 }
+
+#[test]
+fn wide_arithmetic_fixture_matches_source() {
+    assert_eq!(
+        wat::parse_str(include_str!(
+            "../src/qualification/execute_fixtures/wide-arithmetic.wat"
+        ))
+        .unwrap(),
+        include_bytes!("../src/qualification/execute_fixtures/wide-arithmetic.wasm")
+    );
+}

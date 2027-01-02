@@ -1,0 +1,1 @@
+import java.util.Map; public class Function { public static Object main(Map<String,Object> p) { return p; } }

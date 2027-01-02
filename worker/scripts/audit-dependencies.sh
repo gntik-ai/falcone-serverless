@@ -11,7 +11,20 @@ if [ "$actual" != "$expected" ]; then
 fi
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 today=$(date -u +%F)
+if [ "$#" -gt 1 ]; then
+    echo "Usage: $0 [--offline]" >&2
+    exit 2
+fi
+offline=false
+case "${1:-}" in
+    --offline) offline=true ;;
+    "") ;;
+    *) echo "Usage: $0 [--offline]" >&2; exit 2 ;;
+esac
 set -- --file "$root/Cargo.lock" --deny warnings
+if [ "$offline" = true ]; then
+    set -- "$@" --no-fetch --stale
+fi
 while IFS='|' read -r advisory package version expires reason; do
     case "$advisory" in ''|'#'*) continue ;; esac
     if [ -z "$package" ] || [ -z "$version" ] || [ -z "$reason" ] || ! date -u -d "$expires" +%F >/dev/null 2>&1; then
