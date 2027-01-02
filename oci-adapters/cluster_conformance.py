@@ -21,8 +21,13 @@ def kubectl(*args, data=None, check=True):
 
 
 def pod(namespace, run, language, image):
-    command = (["/opt/java/openjdk/bin/java", "-XX:-UsePerfData", "-cp", "/app", "Example"]
-               if language == "java" else ["/usr/share/dotnet/dotnet", "/app/Adapter.dll"])
+    commands = {
+        "java": ["/opt/java/openjdk/bin/java", "-XX:-UsePerfData", "-cp", "/app", "Example"],
+        "dotnet": ["/usr/share/dotnet/dotnet", "/app/Adapter.dll"],
+        "python": ["/usr/local/bin/python3", "-B", "/app/adapter.py", "/app/example.py"],
+        "node": ["/usr/local/bin/node", "/app/adapter.mjs", "/app/example.mjs"],
+    }
+    command = commands[language]
     return {
         "apiVersion": "v1", "kind": "Pod",
         "metadata": {"name": f"oci-{language}-{run}", "namespace": namespace,
@@ -65,7 +70,7 @@ def main():
         print("SKIP: FS_OCI_ADAPTER_CONFORMANCE=1 and FS_TEST_CLUSTER required")
         return
     images = {language: os.environ[f"OCI_{language.upper()}_QUALIFICATION_IMAGE"]
-              for language in ("java", "dotnet")}
+              for language in os.environ.get("OCI_LANGUAGES", "java dotnet python node").split()}
     for image in images.values():
         if not re.fullmatch(r"[^\s@]+@sha256:[0-9a-f]{64}", image):
             raise ValueError("qualification images must use registry digests")

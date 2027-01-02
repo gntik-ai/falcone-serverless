@@ -30,7 +30,11 @@ fn bases_are_pinned_and_proposals_validate() {
     let proposals: Vec<Value> =
         serde_json::from_slice(&fs::read(root().join("oci-adapters/proposed-bases.json")).unwrap())
             .unwrap();
-    assert_eq!(proposals.len(), 2);
+    assert_eq!(proposals.len(), 4);
+    for proposal in &proposals {
+        assert!(validator.is_valid(&proposal["entry"]));
+        assert_eq!(proposal["entry"]["lifecycle"]["status"], "draft");
+    }
     for (index, (language, build, build_digest, runtime, runtime_digest)) in pins.iter().enumerate()
     {
         let source =
@@ -77,4 +81,58 @@ fn operator_cluster_conformance() {
             .unwrap()
             .success()
     );
+}
+
+// Conformance inspects all loopback listeners: other adapter processes must not
+// open or close sockets during its ownership check.
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    LOCK.lock().unwrap()
+}
+
+#[test]
+fn python_node_process_regressions() {
+    let _serial = serial();
+    let status = Command::new("python3")
+        .args([
+            "-B",
+            "-m",
+            "unittest",
+            "discover",
+            "-s",
+            "oci-adapters",
+            "-p",
+            "test_reference_adapters.py",
+        ])
+        .current_dir(root())
+        .status()
+        .expect("python3 is required for OCI adapter regressions");
+    assert!(
+        status.success(),
+        "Python/Node OCI adapter regressions failed (python3 and node required)"
+    );
+}
+
+#[test]
+fn python_node_contract_process_conformance() {
+    let _serial = serial();
+    for (runtime, language, extension) in [("python3", "python", "py"), ("node", "node", "mjs")] {
+        let executable = std::env::split_paths(&std::env::var_os("PATH").expect("PATH required"))
+            .map(|path| path.join(runtime))
+            .find(|path| path.is_file())
+            .unwrap_or_else(|| panic!("{runtime} is required for process conformance"));
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        drop(listener);
+        let status = Command::new(env!("CARGO_BIN_EXE_oci-function-conformance"))
+            .env("PORT", port.to_string())
+            .args(["process", "--"])
+            .arg(executable)
+            .arg(root().join(format!("oci-adapters/{language}/adapter.{extension}")))
+            .arg(root().join(format!("oci-adapters/{language}/example.{extension}")))
+            .current_dir(root())
+            .status()
+            .expect("process conformance tester must run");
+        assert!(status.success(), "{language} process conformance failed");
+    }
 }

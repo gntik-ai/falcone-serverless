@@ -1,0 +1,7 @@
+{
+  "name": "falcone-crc32-example",
+  "version": "1.0.0",
+  "dependencies": {
+    "@node-rs/crc32": "1.10.8"
+  }
+}
