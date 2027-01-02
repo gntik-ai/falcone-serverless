@@ -936,12 +936,14 @@ fn signatures_are_required_even_for_cached_artifacts() {
     }
 }
 
-/// Explicitly invoked by the WAS-03 qualification runner, which owns this worker process.
+/// Runs locally by default and is also invoked by the WAS-03 qualification runner.
 /// Never attempts to kill an externally supplied API target.
 #[test]
-#[ignore = "WAS-03 process-owner exercise; invoke explicitly"]
 fn was03_worker_crash_recovers_without_replaying_the_killed_attempt() {
-    assert!(std::env::var_os("EXECUTE_API_TARGET").is_none());
+    if std::env::var_os("EXECUTE_API_TARGET").is_some() {
+        eprintln!("SKIPPED: process-loss test owns a local worker; external API target supplied");
+        return;
+    }
     let mut target = Target::start();
     let spin = Spec::blocking(&target.add(&spin()));
     let probe = Spec::new(&target.add(&success()));
@@ -995,8 +997,8 @@ fn was03_worker_crash_recovers_without_replaying_the_killed_attempt() {
     }
     for index in 0..CONCURRENCY {
         assert_eq!(
-            target.cancel(&format!("act-crash-{index}")).status,
-            404,
+            code(&target.cancel(&format!("act-crash-{index}"))),
+            (404, "not_found".into(), "unknown_execution".into()),
             "killed attempt was replayed"
         );
     }
@@ -1007,6 +1009,124 @@ fn was03_worker_crash_recovers_without_replaying_the_killed_attempt() {
         "{}",
         json!({"case_id":"worker-crash", "result":"passed", "recovery_ms":recovery.elapsed().as_millis()})
     );
+}
+
+#[test]
+fn rc2_worker_killed_during_compilation_restarts_on_the_same_cache() {
+    use rustix::process::{Pid, Signal, kill_process};
+    if std::env::var_os("EXECUTE_API_TARGET").is_some() {
+        eprintln!("SKIPPED: compile-loss test must own its local worker");
+        return;
+    }
+    // Keep compilation observable without a production fault-injection hook.
+    // These are ordinary valid functions, not a malformed-input probe.
+    let functions =
+        "(func (param i32) (result i32) local.get 0 i32.const 1 i32.add)".repeat(20_000);
+    let bytes = guest_with(
+        &[],
+        64,
+        &[(1024, OK_JSON)],
+        &functions,
+        "",
+        &ret(OK_JSON.len()),
+    );
+    let mut target = Target::start();
+    let spec = Spec::new(&target.add(&bytes));
+    let mut socket = connect(target.execute);
+    let body = spec.request().to_string();
+    let authorization = identity::authorization();
+    write!(socket, "POST /v1/execute HTTP/1.1\r\nAuthorization: {authorization}\r\nHost: worker\r\nContent-Length: {}\r\n\r\n{}", body.len(), body).unwrap();
+
+    let worker_pid = target._worker.as_ref().unwrap().0.id();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let compiler = loop {
+        // The compiler is started from a worker helper thread, so inspect all
+        // tasks' children rather than only the main thread's children file.
+        let tasks = std::fs::read_dir(format!("/proc/{worker_pid}/task")).unwrap();
+        let mut found = None;
+        for task in tasks {
+            let children =
+                std::fs::read_to_string(task.unwrap().path().join("children")).unwrap_or_default();
+            for child in children.split_whitespace() {
+                let executable = std::fs::read_link(format!("/proc/{child}/exe"));
+                if executable.is_ok_and(|path| {
+                    path.file_name()
+                        .is_some_and(|name| name == "artifact-compile-child")
+                }) {
+                    let pid = Pid::from_raw(child.parse().unwrap()).unwrap();
+                    if kill_process(pid, Signal::STOP).is_ok() {
+                        found = Some(pid);
+                        break;
+                    }
+                }
+            }
+            if found.is_some() {
+                break;
+            }
+        }
+        if let Some(pid) = found {
+            break pid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "no active compiler child observed"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    };
+    // Ensure an assertion failure cannot leave a stopped orphan behind.
+    struct Compiler(Pid);
+    impl Drop for Compiler {
+        fn drop(&mut self) {
+            let _ = kill_process(self.0, Signal::KILL);
+        }
+    }
+    let compiler = Compiler(compiler);
+    let worker = &mut target._worker.as_mut().unwrap().0;
+    worker.kill().unwrap();
+    assert!(!worker.wait().unwrap().success());
+    drop(compiler);
+    if let Some(reply) = read_reply(socket) {
+        assert_ne!(reply.json()["status"], "success");
+    }
+    let cache = target.scratch.as_ref().unwrap().join("cache");
+    assert!(
+        std::fs::read_dir(&cache).unwrap().all(|entry| {
+            entry
+                .unwrap()
+                .path()
+                .extension()
+                .is_none_or(|extension| extension != "cache")
+        }),
+        "interrupted compilation published a cache entry"
+    );
+    target._worker = Some(Killed(
+        std::process::Command::new(worker_binary())
+            .arg("serve")
+            .arg(target.scratch.as_ref().unwrap().join("worker.toml"))
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .unwrap(),
+    ));
+    let deadline = Instant::now() + LONG;
+    while TcpStream::connect(target.execute).is_err() || TcpStream::connect(target.control).is_err()
+    {
+        assert!(Instant::now() < deadline, "worker did not restart");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert_eq!(
+        code(&target.cancel(&spec.activation)),
+        (404, "not_found".into(), "unknown_execution".into())
+    );
+    let healthy = Spec::new(&target.add(&success()));
+    let reply = target.run(&healthy);
+    assert_eq!(reply.status, 200, "{}", text(&reply));
+    assert_eq!(reply.json()["status"], "success");
+    let retried = spec.with(|spec| spec.activation.push_str("-fresh"));
+    let reply = target.run(&retried);
+    assert_eq!(reply.status, 200, "{}", text(&reply));
+    assert_eq!(reply.json()["status"], "success");
 }
 
 #[test]
