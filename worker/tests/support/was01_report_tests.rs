@@ -1104,6 +1104,25 @@ fn documentation_names_the_entire_inventory_and_dependency_guard_is_pinned_to_ba
     let lock = include_str!("../../../Cargo.lock");
     use super::was01_report::dependency_guard;
     assert!(dependency_guard(root, worker, lock));
+    // #568 permits the exact parallel-compilation feature and its package set.
+    assert!(!dependency_guard(
+        root,
+        &worker.replace("rayon = \"=1.12.0\"", "rayon = \"=1.13.0\""),
+        lock
+    ));
+    assert!(!dependency_guard(
+        &root.replace(
+            ", \"parallel-compilation\"",
+            ", \"parallel-compilation\", \"async\""
+        ),
+        worker,
+        lock
+    ));
+    assert!(!dependency_guard(
+        root,
+        worker,
+        &lock.replace("name = \"rayon\"", "name = \"unexpected-rayon\"")
+    ));
     // #508 permits only this exact already-locked production TLS dependency.
     assert!(!dependency_guard(
         root,

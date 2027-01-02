@@ -111,7 +111,11 @@ it adds no packages, changes no versions and leaves Cargo.lock unchanged.
 The #485 administrator decision (2026-12-17) additionally approves the exact
 OpenTelemetry API/SDK 0.31.0 trace-only inputs and their locked transitive
 packages. The dependency inventory includes this reviewed addition; no external
-exporter is enabled. Existing dependency tables are intentional. Any other changed entry or added lock
+exporter is enabled. Issue #568 additionally enables Wasmtime's
+`parallel-compilation` feature, pins the worker's direct `rayon = "=1.12.0"`
+dependency for its explicitly sized compile pool, and adds exactly `rayon`, `rayon-core`,
+`crossbeam-deque`, `crossbeam-epoch` and `crossbeam-utils` to the locked package
+inventory. Existing dependency tables are intentional. Any other changed entry or added lock
 package requires an explicit review and guard update; the evidence report adds no
 dependencies. Fixture tests check that
 an added dependency or [[package]] is rejected.
